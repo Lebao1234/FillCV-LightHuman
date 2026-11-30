@@ -1,6 +1,7 @@
 """Giai đoạn a) — đọc chữ trong PDF bằng PyMuPDF: từng dòng kèm vị trí, cỡ chữ, in đậm/nghiêng, cột, ký hiệu đầu dòng.
 
-Không OCR: PDF không có lớp chữ (bản scan) hoặc chữ lỗi mã hoá -> TextQualityError để chuyển sang nhập tay.
+Không tự OCR: PDF không có lớp chữ (bản scan) hoặc chữ lỗi mã hoá -> TextQualityError; extractor.py bắt lỗi này và thử
+OCR (ocr.py) nếu máy chủ có Tesseract, không thì chuyển nhập tay. `layout_page` / `finalize_lines` dùng chung với OCR.
 """
 import re
 from dataclasses import dataclass, field
@@ -14,6 +15,8 @@ _NUMBERED = re.compile(r"^\s*(?:\d{1,2}|[a-z])[.)]\s+(?=\S)")
 _PAGE_NO = re.compile(r"^\s*(?:trang|page)?\s*\d{1,2}\s*(?:/|of|trên)\s*\d{1,2}\s*$", re.IGNORECASE)
 _WATERMARK = re.compile(r"^\s*©")                 # dòng bản quyền của trang tạo CV ("© <tên trang>") — không phải nội dung
 MIN_COLUMN_REGION = 0.4        # vùng 2 cột phía dưới khối đầu trang phải chứa ít nhất tỉ lệ này số chữ của trang
+SUBCOLUMN_MIN_REGION = 0.15    # vùng 2 cột con trong một cột (Học vấn | Thành tích) chỉ cần tỉ lệ này, nhưng phải bắt đầu ở tiêu đề
+SUBCOLUMN_MIN_SIDE = 0.03      # ... và một bên được ngắn (Học vấn 3 dòng cạnh Thành tích dài): đã bắt buộc mỗi bên có tiêu đề
 HEADING_MAX_WORDS = 8          # dòng dài hơn thì không xét là tiêu đề mục khi kiểm tra 2 cột
 REGION_MAX_CROSSING = 1        # ... và gần như không dòng nào cắt ngang khe (lưới thẻ 2 cột giữa CV 1 cột thì có)
 MIN_CHARS = 80                 # ít hơn số ký tự này trên cả file -> coi như không có lớp chữ
@@ -109,13 +112,18 @@ def _raw_lines(page, page_no: int) -> list[Line]:
     return out
 
 
+# Khoá cột của dòng để gộp/sắp xếp: (cột trang, cột con trong cột đó; -1 = không thuộc cột con nào)
+def _col_key(ln: Line) -> tuple[int, int]:
+    return (ln.col, getattr(ln, "_subcol", -1))
+
+
 # Gộp các dòng nằm cùng hàng TRONG CÙNG CỘT (PyMuPDF hay tách "Công ty ...   01/2019 - Nay" thành 2 khối)
 def _merge_same_row(lines: list[Line]) -> list[Line]:
-    lines = sorted(lines, key=lambda l: (l.col, round((l.y0 + l.y1) / 2), l.x0))
+    lines = sorted(lines, key=lambda l: (*_col_key(l), round((l.y0 + l.y1) / 2), l.x0))
     out: list[Line] = []
     for ln in lines:
         prev = out[-1] if out else None
-        same_row = (prev is not None and prev.col == ln.col
+        same_row = (prev is not None and _col_key(prev) == _col_key(ln)
                     and abs((prev.y0 + prev.y1) / 2 - (ln.y0 + ln.y1) / 2) < min(prev.size, ln.size) * 0.45)
         if same_row and ln.x0 >= prev.x1 - 1:
             sep = "\t" if ln.x0 - prev.x1 > max(ln.size * 1.5, 12) else ("" if prev.text.endswith(" ") else " ")
@@ -131,8 +139,10 @@ def _merge_same_row(lines: list[Line]) -> list[Line]:
 
 
 # Tìm khe dọc chia trang thành 2 cột (CV có sidebar); không có -> None
-def _find_gutter(lines: list[Line], width: float, max_crossing: int | None = None) -> float | None:
-    """`max_crossing`: số dòng tối đa được cắt ngang khe (mặc định 8% số dòng — đủ cho cả trang)."""
+def _find_gutter(lines: list[Line], width: float, max_crossing: int | None = None,
+                 min_side: float | None = None) -> float | None:
+    """`max_crossing`: số dòng tối đa được cắt ngang khe (mặc định 8% số dòng — đủ cho cả trang).
+    `min_side`: tỉ lệ chữ tối thiểu của mỗi bên khe (mặc định 15% cả trang / 10% một vùng)."""
     total = sum(len(l.text) for l in lines)
     if total < 200 or len(lines) < 12:
         return None
@@ -142,7 +152,8 @@ def _find_gutter(lines: list[Line], width: float, max_crossing: int | None = Non
         left = sum(len(l.text) for l in lines if l.x1 <= x + 2)
         right = sum(len(l.text) for l in lines if l.x0 >= x - 2)
         limit = max(2, len(lines) * 0.08) if max_crossing is None else max_crossing
-        if len(crossing) > limit or min(left, right) < total * 0.15:
+        min_ratio = min_side if min_side is not None else (0.15 if max_crossing is None else 0.10)
+        if len(crossing) > limit or min(left, right) < total * min_ratio:
             continue
         score = min(left, right) - 50 * len(crossing)
         if best is None or score > best[0]:
@@ -151,31 +162,40 @@ def _find_gutter(lines: list[Line], width: float, max_crossing: int | None = Non
 
 
 # Tìm khe 2 cột cho cả trang, hoặc cho phần dưới một khối đầu trang trải ngang; trả (khe, y bắt đầu vùng 2 cột)
-def _find_columns(lines: list[Line], width: float) -> tuple[float | None, float]:
+def _find_columns(lines: list[Line], width: float, min_region: float = MIN_COLUMN_REGION,
+                  heading_top: bool = False, min_side: float | None = None) -> tuple[float | None, float]:
     """Nhiều mẫu CV có khối đầu trang toàn chiều ngang (tên, liên hệ, đoạn giới thiệu) rồi mới chia 2 cột:
     khối đó cắt ngang mọi khe nên tìm khe trên cả trang thất bại. Khi đó thử lần lượt từ trên xuống, lấy vùng
     LỚN NHẤT (bắt đầu sớm nhất) có khe và chiếm ít nhất MIN_COLUMN_REGION số chữ của trang.
     Vùng chỉ được nhận là 2 cột khi MỖI cột có ít nhất một tiêu đề mục (khớp bảng từ khoá) — sidebar thật luôn có;
-    lưới thẻ 2 cột, bảng nhiều cột hay cột ngày tháng căn phải trong CV 1 cột thì không."""
+    lưới thẻ 2 cột, bảng nhiều cột hay cột ngày tháng căn phải trong CV 1 cột thì không.
+    `heading_top`: vùng chỉ được bắt đầu ở hàng có tiêu đề mục (dùng cho cột con, khi `min_region` thấp)."""
     gutter = _find_gutter(lines, width)
     if gutter is not None or not lines:
         return gutter, float("-inf")
     total = sum(len(ln.text) for ln in lines)
     for y in sorted({round(ln.y0) for ln in lines}):
         region = [ln for ln in lines if ln.y0 >= y - 1]
-        if sum(len(ln.text) for ln in region) < total * MIN_COLUMN_REGION:
+        if sum(len(ln.text) for ln in region) < total * min_region:
             break
-        gutter = _find_gutter(region, width, REGION_MAX_CROSSING)   # vùng nhỏ: 2 cột thật không có đoạn trải ngang
+        if heading_top and not any(round(ln.y0) == y and _is_heading(ln) for ln in lines):
+            continue
+        gutter = _find_gutter(region, width, REGION_MAX_CROSSING, min_side)   # vùng nhỏ: 2 cột thật không có đoạn trải ngang
         if gutter is not None and _both_columns_have_heading(region, gutter):
             return gutter, y - 1
     return None, float("-inf")
+
+
+# Dòng ngắn khớp bảng tiêu đề mục
+def _is_heading(ln: Line) -> bool:
+    return len(ln.text.split()) <= HEADING_MAX_WORDS and bool(rulebook.match_heading(ln.text))
 
 
 # Mỗi bên khe có ít nhất một dòng là tiêu đề mục (khớp bảng từ khoá)
 def _both_columns_have_heading(lines: list[Line], gutter: float) -> bool:
     sides = set()
     for ln in lines:
-        if len(ln.text.split()) <= HEADING_MAX_WORDS and rulebook.match_heading(ln.text):
+        if _is_heading(ln):
             sides.add(0 if ln.x1 <= gutter + 2 else (1 if ln.x0 >= gutter - 2 else -1))
     return {0, 1} <= sides
 
@@ -192,16 +212,16 @@ def _assign_cols(lines: list[Line], gutter: float | None, top: float = float("-i
 # Sắp thứ tự đọc: dòng toàn chiều ngang chia trang thành các đoạn; trong đoạn đọc hết cột trái rồi cột phải
 def _reading_order(lines: list[Line]) -> list[Line]:
     lines = sorted(lines, key=lambda l: (l.y0, l.x0))
-    if all(l.col == -1 for l in lines):
+    if all(l.col == -1 and getattr(l, "_subcol", -1) == -1 for l in lines):
         return lines
     out, chunk = [], []
     for l in lines:
-        if l.col == -1:
-            out += sorted(chunk, key=lambda c: (c.col, c.y0, c.x0)) + [l]
+        if l.col == -1 and getattr(l, "_subcol", -1) == -1:
+            out += sorted(chunk, key=lambda c: (*_col_key(c), c.y0, c.x0)) + [l]
             chunk = []
         else:
             chunk.append(l)
-    return out + sorted(chunk, key=lambda c: (c.col, c.y0, c.x0))
+    return out + sorted(chunk, key=lambda c: (*_col_key(c), c.y0, c.x0))
 
 
 # Bỏ ký hiệu đầu dòng / số thứ tự, đánh dấu dòng là gạch đầu dòng
@@ -241,15 +261,72 @@ def read_lines(pdf_bytes: bytes, max_pages: int | None = None) -> tuple[list[Lin
             raise TooManyPagesError(f"CV dài {doc.page_count} trang, vượt giới hạn {max_pages} trang của bộ đọc "
                                     "tự động — hãy nhập tay, đối chiếu tab CV gốc.")
         for i, page in enumerate(doc):
-            raw = _raw_lines(page, i)
-            raw = [l for l in raw if not _WATERMARK.match(l.text)]
-            gutter, top = _find_columns(raw, page.rect.width)
-            info["two_columns"] |= gutter is not None
-            _assign_cols(raw, gutter, top)
-            for l in _reading_order(_merge_same_row(raw)):
-                l._edge = l.y0 < page.rect.height * 0.08 or l.y1 > page.rect.height * 0.92
-                if not _PAGE_NO.match(l.text):
-                    lines.append(l)
+            lines += layout_page(_raw_lines(page, i), page.rect.width, page.rect.height, info)
+    return finalize_lines(lines, info)
+
+
+# Tách dòng chứa "\t" thành các ô (ưu tiên toạ độ từng đoạn từ OCR nếu có, không thì chia đều)
+def _split_tabs(ln: Line) -> list[Line]:
+    if "\t" not in ln.text or ln.x1 <= ln.x0:
+        return [ln]
+    parts = [p.strip() for p in ln.text.split("\t") if p.strip()]
+    if len(parts) < 2:
+        return [ln]
+    tab_xs = getattr(ln, "_tab_xs", None)
+    if tab_xs and len(tab_xs) == len(parts):
+        return [Line(p, [Span(p, ln.bold, ln.italic)], x0, ln.y0, x1, ln.y1, ln.page, ln.size, ln.col, ln.bullet)
+                for p, (x0, x1) in zip(parts, tab_xs)]
+    span_w = ln.x1 - ln.x0
+    step = span_w / len(parts)
+    return [Line(p, [Span(p, ln.bold, ln.italic)],
+                 ln.x0 + i * step + (2 if i > 0 else 0), ln.y0,
+                 ln.x0 + (i + 1) * step - (2 if i + 1 < len(parts) else 0), ln.y1,
+                 ln.page, ln.size, ln.col, ln.bullet)
+            for i, p in enumerate(parts)]
+
+
+# Phát hiện vùng 2 cột con nằm trong cùng một cột (vd Học vấn | Thành tích nổi bật ở cuối cột phải)
+def _split_subcolumns(raw: list[Line], width: float, info: dict) -> list[Line]:
+    out: list[Line] = []
+    for col_id in sorted({l.col for l in raw}):
+        col_lines = [l for l in raw if l.col == col_id]
+        expanded = [p for l in col_lines for p in _split_tabs(l)]
+        sub_gutter, sub_top = _find_columns(expanded, width, SUBCOLUMN_MIN_REGION, heading_top=True,
+                                            min_side=SUBCOLUMN_MIN_SIDE)
+        if sub_gutter is None:
+            out.extend(col_lines)
+            continue
+        info["two_columns"] = True
+        for l in col_lines:
+            if l.y0 < sub_top:
+                out.append(l)
+            else:
+                for p in _split_tabs(l):
+                    p._subcol = 0 if p.x1 <= sub_gutter + 2 else (1 if p.x0 >= sub_gutter - 2 else -1)
+                    out.append(p)
+    return out
+
+
+# Xếp các dòng thô của MỘT trang theo thứ tự đọc: bỏ dòng bản quyền, nhận 2 cột, gộp mảnh cùng hàng, bỏ số trang
+def layout_page(raw: list[Line], width: float, height: float, info: dict, gutter: float | None = None) -> list[Line]:
+    """Dùng chung cho PDF (dòng từ lớp chữ) và OCR (dòng từ Tesseract). `info["two_columns"]` được cập nhật.
+    `gutter`: khe cột đã biết trước (OCR thấy thanh bên nền tối) -> dùng luôn, không dò khe theo chữ."""
+    raw = [l for l in raw if not _WATERMARK.match(l.text)]
+    gutter, top = (gutter, float("-inf")) if gutter is not None else _find_columns(raw, width)
+    info["two_columns"] |= gutter is not None
+    _assign_cols(raw, gutter, top)
+    raw = _split_subcolumns(raw, width, info)
+    out = []
+    for l in _reading_order(_merge_same_row(raw)):
+        l._edge = l.y0 < height * 0.08 or l.y1 > height * 0.92
+        if not _PAGE_NO.match(l.text):
+            out.append(l)
+    return out
+
+
+# Hoàn thiện danh sách dòng của cả tài liệu: bỏ dòng lặp đầu/cuối trang, gán lề cột, kiểm tra chất lượng chữ, bỏ ký hiệu
+def finalize_lines(lines: list[Line], info: dict, source: str = "pdf") -> tuple[list[Line], dict]:
+    """`source`: "pdf" (lớp chữ có sẵn) hoặc "ocr" (chữ do nhận dạng ảnh) — chỉ khác câu báo lỗi chất lượng."""
     lines = _drop_running_lines(lines)
     edges: dict[tuple, list[float]] = {}                 # lề trái/phải của từng cột trên từng trang (cả tài liệu)
     for l in lines:
@@ -260,11 +337,17 @@ def read_lines(pdf_bytes: bytes, max_pages: int | None = None) -> tuple[list[Lin
     text = "".join(l.text for l in lines)
     info["chars"] = len(text.strip())
     if info["chars"] < MIN_CHARS:
+        if source == "ocr":
+            raise TextQualityError("Không nhận dạng được đủ chữ trong ảnh CV (ảnh quá mờ, quá nhỏ hoặc không phải CV) — "
+                                   "hãy chụp/quét lại rõ nét, hoặc nhập tay, đối chiếu tab CV gốc.")
         raise TextQualityError("PDF không có lớp chữ (có thể là bản scan/ảnh) nên chưa đọc tự động được — "
                                "hãy nhập tay, đối chiếu tab CV gốc.")
     bad = sum(1 for c in text if c == "�" or (ord(c) < 32 and c not in "\t\n"))
     pua = len(_PUA.findall(text))
     if (bad + max(0, pua - len(lines))) / max(len(text), 1) > MAX_BAD_RATIO:
+        if source == "ocr":
+            raise TextQualityError("Chữ nhận dạng từ ảnh có quá nhiều ký tự lỗi — hãy chụp/quét lại rõ nét, "
+                                   "hoặc nhập tay, đối chiếu tab CV gốc.")
         raise TextQualityError("Chữ trong PDF bị lỗi mã hoá font nên đọc không chính xác — hãy nhập tay, "
                                "hoặc xuất lại CV thành PDF từ Word rồi gửi lại.")
     for l in lines:

@@ -1,7 +1,8 @@
-"""Bộ trích xuất theo luật cho CV dạng PDF có lớp chữ (không AI, không mạng). Đăng ký tên "rules".
+"""Bộ trích xuất theo luật cho CV dạng PDF có lớp chữ, ảnh (PNG/JPG) và PDF scan qua OCR offline (không AI, không mạng).
+Đăng ký tên "rules".
 
 Giai đoạn (mỗi giai đoạn = một bước thật trên màn hình chờ):
-  read     đọc chữ + vị trí/cỡ chữ/đậm/nghiêng, nhận 2 cột     (pdf_text.py)
+  read     đọc chữ + vị trí/cỡ chữ/đậm/nghiêng, nhận 2 cột     (pdf_text.py; ảnh/PDF scan: ocr.py + Tesseract)
   sections tách mục theo tiêu đề, tìm họ tên + chức danh       (sections.py, personal.py)
   privacy  bỏ thông tin nhạy cảm theo nhãn, lấy năm sinh/giới tính/mong muốn/lương (personal.py)
   content  tách công việc, học vấn, kỹ năng... + chọn loại mục (content.py)
@@ -16,15 +17,41 @@ from services.extraction import manual
 from services.extraction.rules import translation
 from services.extraction.rules.pdf_text import Line, TextQualityError, TooManyPagesError, read_lines
 from services.extraction import base
-from services.extraction.rules import analysis, content, personal, rulebook, sections
+from services.extraction.rules import analysis, content, ocr, personal, rulebook, sections
+
+# Nhóm mục dùng để gộp/sắp xếp: khoá trong bảng tiêu đề (extraction_rules.toml) -> nhóm
+SECTION_GROUP_BY_KEY = {"summary": "summary", "experience": "experience", "career_path": "experience",
+                        "education": "education", "skills": "skills", "tools": "skills", "competencies": "skills",
+                        "languages": "skills"}
+# Từ khoá đoán nhóm CHỈ cho tiêu đề lạ (không có trong bảng, key None) — mục đã khớp bảng thì tin key/type,
+# để "Người giới thiệu" (references) không bị nhận nhầm thành "giới thiệu" (summary)
+SECTION_GROUP_HINTS = (
+    ("summary", ("muc tieu", "gioi thieu", "about me", "career objective", "summary", "profile", "tom tat")),
+    ("experience", ("kinh nghiem", "work experience", "employment", "qua trinh lam viec", "lich su lam viec",
+                    "lo trinh su nghiep")),
+    ("education", ("hoc van", "education", "trinh do", "dao tao", "bang cap")),
+    ("skills", ("ky nang", "skill", "cong cu", "tool", "nang luc", "ngoai ngu", "language", "tin hoc")),
+)
+# Thứ tự mục trong hồ sơ: mục tiêu -> kinh nghiệm -> học vấn -> kỹ năng -> các mục khác
+SECTION_ORDER = {"summary": 1, "experience": 2, "education": 3, "skills": 4}
 
 NOTE_AUTO = "Hồ sơ do bộ đọc tự động (theo luật) dựng từ PDF — đối chiếu với CV gốc trước khi gửi khách."
+
+
+# Nhóm của một mục thô (summary / experience / education / skills) hoặc None nếu thuộc nhóm "các mục khác"
+def _section_group(r: sections.RawSection) -> str | None:
+    if r.key is not None:
+        return SECTION_GROUP_BY_KEY.get(r.key)
+    if r.type in ("experience", "career_path", "education"):
+        return SECTION_GROUP_BY_KEY[r.type]
+    title = rulebook.norm(r.title)
+    return next((group for group, hints in SECTION_GROUP_HINTS if any(h in title for h in hints)), None)
 
 
 # Bộ trích xuất theo luật
 class RulesExtractor:
     name = "rules"
-    stages = (base.Stage("read", "Đọc chữ trong PDF"),
+    stages = (base.Stage("read", "Đọc chữ trong CV"),
               base.Stage("sections", "Tách các mục, tìm họ tên và chức danh"),
               base.Stage("privacy", "Lọc thông tin nhạy cảm (SĐT, email, địa chỉ, ngày sinh...)"),
               base.Stage("content", "Tách công việc, học vấn, kỹ năng"),
@@ -40,24 +67,35 @@ class RulesExtractor:
         today = doc.today or date.today()
         runs: list[base.StageRun] = []
         with base.stage_run(runs, self.stages[0], progress) as run:
-            if Path(doc.filename).suffix.lower() != ".pdf":
+            suffix = Path(doc.filename).suffix.lower()
+            if suffix != ".pdf" and suffix not in settings.IMAGE_EXTENSIONS:
                 manual.probe_file(doc.data, doc.filename)          # file hỏng -> lỗi rõ ràng
-                run.status, run.detail = "skip", "không phải PDF"
-                return self._fallback(runs, "Bộ đọc tự động hiện chỉ đọc CV dạng PDF có lớp chữ. Hãy xuất CV "
-                                            "thành PDF rồi gửi lại, hoặc nhập tay theo khung bên dưới.")
-            try:
-                lines, info = read_lines(doc.data, settings.max_cv_pages())
-            except TooManyPagesError as e:
-                run.status, run.detail = "skip", "quá số trang cho phép"
-                return self._fallback(runs, str(e))
-            except TextQualityError as e:
-                run.status, run.detail = "skip", "không có lớp chữ hoặc chữ lỗi"
-                return self._fallback(runs, str(e))
-            except Exception as e:
-                raise base.ExtractionError("File CV bị hỏng hoặc không đúng định dạng PDF. Hãy mở file, lưu lại "
-                                           "thành PDF rồi gửi lại.") from e
+                run.status, run.detail = "skip", "chưa đọc được định dạng này"
+                return self._fallback(runs, "Bộ đọc tự động chưa đọc được CV dạng DOCX. Hãy xuất CV thành PDF hoặc "
+                                            "chụp/lưu thành ảnh rồi gửi lại, hoặc nhập tay theo khung bên dưới.")
+            if suffix in settings.IMAGE_EXTENSIONS:
+                manual.probe_file(doc.data, doc.filename)          # ảnh hỏng -> lỗi rõ ràng
+                got = self._read_by_ocr(doc, run, "")
+            else:
+                got = self._read_picture_pdf(doc, run)             # PDF là ảnh chụp: ưu tiên OCR của mình
+                try:
+                    if got is None:
+                        got = read_lines(doc.data, settings.max_cv_pages())
+                except TooManyPagesError as e:
+                    run.status, run.detail = "skip", "quá số trang cho phép"
+                    return self._fallback(runs, str(e))
+                except TextQualityError as e:
+                    # PDF scan hoặc chữ lỗi mã hoá: máy chủ có OCR thì nhận dạng từ ảnh từng trang, không thì nhập tay
+                    got = self._read_by_ocr(doc, run, str(e))
+                except Exception as e:
+                    raise base.ExtractionError("File CV bị hỏng hoặc không đúng định dạng PDF. Hãy mở file, lưu lại "
+                                               "thành PDF rồi gửi lại.") from e
+            if isinstance(got, str):                               # chuỗi = lý do phải chuyển nhập tay
+                return self._fallback(runs, got)
+            lines, info = got
             lines, info["translated"], dropped = translation.clean_lines(lines)
             run.detail = f"{info['pages']} trang, {len(lines)} dòng" + (", 2 cột" if info["two_columns"] else "") \
+                + (f", OCR tin cậy {info['ocr_conf']:.0f}%" if info.get("ocr") else "") \
                 + (f", bỏ {dropped} dòng/phần dịch tiếng Anh" if info["translated"] else "")
         with base.stage_run(runs, self.stages[1], progress) as run:
             pre, raws = sections.split_sections(lines)
@@ -75,10 +113,14 @@ class RulesExtractor:
             personal.strip_personal(pre, pid, ident, did)
             for r in raws:
                 r.lines = personal.strip_personal(r.lines, pid, ident, did)
-            raws = [r for r in raws if r.type != "personal"]
+            # bỏ mục thông tin cá nhân và mục chỉ còn rỗng sau khi lọc (vd dòng chức danh bị nhận nhầm là tiêu đề,
+            # bên dưới chỉ có các dòng liên hệ đã cắt) — mục rỗng không có ích trong PDF
+            raws = [r for r in raws if r.type != "personal" and any(l.text.strip() for l in r.lines)]
             run.detail = f"bỏ {len(ident.removed)} loại thông tin"
         with base.stage_run(runs, self.stages[3], progress) as run:
             cv, notes, conf = self._assemble(raws, ident, lines, info, today)
+            if info.get("ocr"):
+                cv["full_name"] = ocr.fix_surname(cv["full_name"])   # OCR hay rơi dấu họ in hoa ("NGUYÊN" -> "NGUYỄN")
             run.detail = f"{sum(len(s.get('jobs', [])) for s in cv['sections'])} công việc"
         with base.stage_run(runs, self.stages[4], progress) as run:
             removed: set[str] = set(ident.removed)
@@ -110,13 +152,44 @@ class RulesExtractor:
         return base.ExtractionResult(cv=cv, warnings=warnings, confidence=conf, stages=runs,
                                      backend=f"{self.name}-{self.version}")
 
+    # PDF chỉ chứa ảnh chụp (có thể kèm lớp chữ sai dấu do app chụp gắn): đọc bằng OCR; không được thì None để dùng lớp chữ
+    def _read_picture_pdf(self, doc: base.SourceDoc, run: base.StageRun):
+        if not (ocr.available() and ocr.pdf_is_picture(doc.data)):
+            return None
+        got = self._read_by_ocr(doc, run, "")
+        if isinstance(got, str):
+            run.status, run.detail = "ok", ""
+            return None
+        return got
+
+    # Đọc CV ảnh / PDF scan bằng OCR; trả (dòng, thông tin) hoặc CHUỖI lý do phải nhập tay (không ném lỗi)
+    def _read_by_ocr(self, doc: base.SourceDoc, run: base.StageRun, pdf_reason: str):
+        if not ocr.available():
+            run.status = "skip"
+            run.detail = "chưa bật nhận dạng chữ (OCR)"
+            return pdf_reason or ("Máy chủ chưa bật bộ nhận dạng chữ (OCR) nên chưa đọc được CV dạng ảnh — hãy gửi "
+                                  "bản PDF, hoặc nhập tay theo khung bên dưới.")
+        try:
+            return ocr.read_lines_ocr(doc.data, doc.filename, settings.max_cv_pages())
+        except TextQualityError as e:                              # gồm cả TooManyPagesError
+            run.status, run.detail = "skip", "ảnh khó đọc hoặc quá giới hạn"
+            return str(e)
+        except Exception as e:
+            raise base.ExtractionError("File CV bị hỏng hoặc không đúng định dạng. Hãy mở file, lưu lại thành PDF "
+                                       "rồi gửi lại.") from e
+
     # Ghép khối nhận diện + các mục thành hồ sơ đúng schema; trả (cv, cảnh báo, độ tin cậy)
     def _assemble(self, raws: list[sections.RawSection], ident: personal.Identity, lines: list[Line], info: dict,
                   today: date) -> tuple[dict, list[tuple[str, str]], dict[str, float]]:
         notes: list[tuple[str, str]] = []
         conf: dict[str, float] = {}
         self_created: list[str] = []
-        other = [NOTE_AUTO]
+        other = [NOTE_AUTO.replace("dựng từ PDF", "dựng từ ảnh CV") if info.get("ocr") else NOTE_AUTO]
+        if info.get("ocr"):
+            msg = (f"CV đọc từ ảnh bằng nhận dạng chữ (OCR, độ tin cậy {info['ocr_conf']:.0f}%) — chữ có thể sai dấu, "
+                   "sai số hoặc lẫn ký tự lạ; đối chiếu kỹ từng mục với CV gốc")
+            other.append(msg)
+            notes.append(("", msg))
         lang = analysis.detect_language(" ".join(l.text for r in raws for l in r.lines), [r.lang for r in raws])
         if lang == "bilingual_vi_en":
             vi_keys = {r.key for r in raws if r.lang == "vi"}
@@ -128,11 +201,7 @@ class RulesExtractor:
         # Chuẩn hoá và gộp mục "Giới thiệu" -> "Mục tiêu nghề nghiệp"
         target_summary_title = "Career Objective" if lang == "en" else "Mục tiêu nghề nghiệp"
 
-        def _is_summary_raw(r: sections.RawSection) -> bool:
-            norm_t = rulebook.norm(r.title)
-            return r.key == "summary" or any(w in norm_t for w in ("muc tieu", "gioi thieu", "about me", "career objective", "summary", "profile", "tom tat"))
-
-        summary_raw = next((r for r in raws if _is_summary_raw(r)), None)
+        summary_raw = next((r for r in raws if _section_group(r) == "summary"), None)
 
         if ident.intro:
             if summary_raw:
@@ -145,7 +214,7 @@ class RulesExtractor:
 
         # Đổi tất cả tiêu đề mục dạng summary / giới thiệu thành tiêu đề chuẩn
         for r in raws:
-            if _is_summary_raw(r):
+            if _section_group(r) == "summary":
                 r.title = target_summary_title
                 r.key = "summary"
 
@@ -157,25 +226,8 @@ class RulesExtractor:
                 raws[first_idx].lines.extend(raws[extra_idx].lines)
             raws = [r for idx, r in enumerate(raws) if idx not in summary_indices[1:]]
 
-        # Sắp xếp raws theo thứ tự chuẩn hoá:
-        # 1. Mục tiêu nghề nghiệp
-        # 2. Kinh nghiệm làm việc
-        # 3. Học vấn
-        # 4. Kĩ năng
-        # 5. Các mục còn lại (giữ nguyên thứ tự tương đối)
-        def _section_priority(r: sections.RawSection) -> int:
-            norm_t = rulebook.norm(r.title)
-            if r.key == "summary" or any(w in norm_t for w in ("muc tieu", "gioi thieu", "about me", "career objective", "summary", "profile", "tom tat")):
-                return 1
-            if r.key in ("experience", "career_path") or r.type in ("experience", "career_path") or any(w in norm_t for w in ("kinh nghiem", "work experience", "employment", "qua trinh lam viec", "lich su lam viec", "lo trinh su nghiep")):
-                return 2
-            if r.key == "education" or r.type == "education" or any(w in norm_t for w in ("hoc van", "education", "trinh do", "dao tao", "bang cap")):
-                return 3
-            if r.key in ("skills", "tools", "competencies", "languages") or any(w in norm_t for w in ("ky nang", "skill", "cong cu", "tool", "nang luc", "ngoai ngu", "language", "tin hoc")):
-                return 4
-            return 5
-
-        raws = sorted(raws, key=_section_priority)
+        # Sắp xếp theo thứ tự chuẩn hoá (SECTION_ORDER); các mục còn lại giữ nguyên thứ tự tương đối
+        raws = sorted(raws, key=lambda r: SECTION_ORDER.get(_section_group(r), len(SECTION_ORDER) + 1))
         self._removed_by_sections: set[str] = set()
         built_sections = []
         for r in raws:

@@ -119,6 +119,33 @@ def max_cv_pages() -> int:
     return _env_int("MAX_CV_PAGES", 20)
 
 
+# Bật/tắt nhận dạng chữ (OCR) cho CV dạng ảnh và PDF scan
+def ocr_enabled() -> bool:
+    """OCR_ENABLED=0 để tắt hẳn OCR (CV ảnh/PDF scan chuyển khung nhập tay). Mặc định bật; máy chủ không cài
+    Tesseract thì tự coi như không có OCR."""
+    return os.getenv("OCR_ENABLED", "1").strip().lower() not in {"0", "false", "no", "off"}
+
+
+# Ngôn ngữ nhận dạng của Tesseract
+def ocr_langs() -> str:
+    """Mã ngôn ngữ Tesseract nối bằng dấu +. OCR_LANGS; mặc định "vie" (cần gói vie; gói eng để đọc lại CV tiếng Anh).
+    Không đặt "vie+eng": đo trên CV thật, trộn hai ngôn ngữ làm mất dấu nhiều chữ Việt (đúng 95% so với 99%)."""
+    return os.getenv("OCR_LANGS", "vie").strip() or "vie"
+
+
+# Thời gian tối đa nhận dạng một trang
+def ocr_timeout() -> int:
+    """Số giây tối đa cho Tesseract đọc MỘT trang (quá hạn -> bỏ, chuyển nhập tay). OCR_TIMEOUT; mặc định 60."""
+    return _env_int("OCR_TIMEOUT", 60)
+
+
+# Độ tin cậy trung bình tối thiểu để nhận kết quả OCR
+def ocr_min_confidence() -> int:
+    """Độ tin cậy trung bình của Tesseract (0-100) thấp hơn mức này -> coi ảnh quá khó đọc, chuyển nhập tay.
+    OCR_MIN_CONFIDENCE; mặc định 50."""
+    return _env_int("OCR_MIN_CONFIDENCE", 50)
+
+
 # Bộ trích xuất CV đang dùng (services/extraction/base.BACKENDS)
 def extractor_name() -> str:
     """Tên bộ trích xuất CV. CV_EXTRACTOR (biến môi trường); mặc định "rules" (đọc PDF theo luật).

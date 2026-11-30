@@ -118,7 +118,7 @@ Mở `http://localhost` (nginx, chỉ mở cho chính máy này). PDF đã xuấ
 
 1. **Nạp CV** (cột trái, khung *Trạng thái bóc tách CV*): kéo thả hoặc bấm để chọn file CV (PDF, DOCX, PNG, JPG, tối đa 20 MB). Nhập *Tên dự án*, *Vị trí ứng tuyển* (không bắt buộc), chọn *Ngôn ngữ xuất hồ sơ*, rồi bấm **Bắt đầu bóc tách CV**.
    - Thanh tiến trình hiện các bước đang chạy thật. Xong sẽ có các thẻ: ứng viên đã nhận diện, thông tin đã loại bỏ, lương mong muốn (chỉ nội bộ), mục hệ thống tự lập, lưu ý tuyển dụng, mục cần xem lại, và **tin nhắn tóm tắt** để sao chép.
-   - Bộ trích xuất mặc định là `rules` (không AI, không mạng). Hiện chỉ đọc tự động **PDF có lớp chữ** (chưa OCR). DOCX, ảnh, PDF scan hoặc PDF lỗi font sẽ ra **khung trống để nhập tay** kèm lý do.
+   - Bộ trích xuất mặc định là `rules` (không AI, không mạng). Đọc tự động **PDF có lớp chữ**, **ảnh PNG/JPG** và **PDF scan / PDF lỗi font** (qua nhận dạng chữ OCR offline bằng Tesseract cài trong Docker, không gọi mạng — chữ nhận dạng từ ảnh có thể sai dấu/số nên hồ sơ có ghi chú đối chiếu kỹ). DOCX, ảnh quá mờ/nghiêng hoặc máy chủ chưa có OCR sẽ ra **khung trống để nhập tay** kèm lý do.
 2. **Xem và sửa** (cột phải, khung *Hồ sơ PDF*):
    - Tab **Bản PDF**: xem trước PDF, checklist chất lượng, đổi ngôn ngữ.
    - Tab **Chỉnh sửa nội dung**: sửa từng mục, thay hoặc bỏ ảnh. Phần không chắc chắn có nhãn **Cần xem**. Sửa xong bấm **Cập nhật PDF**.
@@ -373,6 +373,10 @@ Không đặt thì dùng mặc định. Dự án **không đọc** file `.env`; 
 | `EXTRACT_QUEUE_TIMEOUT` | `300` | Giây chờ tối đa khi xếp hàng đọc CV |
 | `MAX_UPLOAD_MB` | `20` | Dung lượng tối đa file tải lên; **phải khớp** `client_max_body_size` trong `nginx/conf.d/fillcv.conf` |
 | `MAX_CV_PAGES` | `20` | Số trang tối đa được đọc tự động và xem trước |
+| `OCR_ENABLED` | `1` | `0` để tắt OCR (CV ảnh/PDF scan chuyển nhập tay); máy chủ không có Tesseract thì tự coi như tắt |
+| `OCR_LANGS` | `vie` | Ngôn ngữ nhận dạng chính của Tesseract (cần gói `vie`; CV gần như không có dấu tiếng Việt được tự đọc lại bằng `eng`). Không đặt `vie+eng`: trộn hai ngôn ngữ làm rơi dấu chữ Việt (đúng 95% so với 99% khi đo trên CV thật) |
+| `OCR_TIMEOUT` | `60` | Số giây tối đa đọc MỘT trang ảnh |
+| `OCR_MIN_CONFIDENCE` | `50` | Độ tin cậy trung bình (0-100) thấp hơn mức này -> ảnh quá khó đọc, chuyển nhập tay |
 | `OUTPUT_RETENTION_DAYS` | `30` | Số ngày giữ PDF + JSON đã xuất (`0` = không tự xoá) |
 | `OUTPUT_DIR` | `data/output` | Thư mục lưu PDF + JSON |
 | `LOG_DIR` | `data/logs` | Thư mục log |

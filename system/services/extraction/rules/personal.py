@@ -257,6 +257,18 @@ def strip_personal(lines: list[Line], personal_ids: set[int], ident: Identity,
             if not is_next_label and _apply_label(label, text, kind, ident, wish, personal, desired):
                 continue
         lab = content.label_of(text)
+        if (not lab or not label_kind(lab[0])) and personal:
+            # OCR hay đọc biểu tượng trước nhãn thành ký tự rác ("^1 Năm sinh: 1992", "Õ Địa chỉ: ...")
+            m_icon = re.match(r"^(?:[^\w\s]\S{0,2}|[A-ZÀ-Ỹ]\s+(?=[A-ZÀ-Ỹa-zà-ỹ]{2,}))\s*(.+)$", text)
+            if m_icon:
+                cand = content.label_of(m_icon.group(1))
+                if cand and label_kind(cand[0]):
+                    lab = cand
+        if not lab and personal:
+            # OCR đôi khi mất dấu ':' sau nhãn liên hệ ("Email chaunguyen19x@gmailcom")
+            m_email = re.match(r"^(?:email|e-mail)\s+(\S+@\S+)$", text, re.IGNORECASE)
+            if m_email:
+                lab = ("Email", m_email.group(1))
         if lab:
             kind = label_kind(lab[0])
             if kind and (kind not in ("wish", "title", "name", "ignore") or personal):

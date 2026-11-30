@@ -19,8 +19,8 @@ en = ["career objective", "objective", "objectives", "summary", "professional su
 
 [headings.highlights]
 type = "bullets"
-vi = ["thanh tich noi bat", "diem noi bat", "thanh tuu", "thanh tich", "giai thuong", "danh hieu",
-      "giai thuong va thanh tich", "thanh tich va giai thuong"]
+vi = ["thanh tich noi bat", "thanh tuu noi bat", "diem noi bat", "thanh tuu", "thanh tich", "giai thuong", "danh hieu",
+      "giai thuong va thanh tich", "thanh tich va giai thuong", "thanh tuu va giai thuong", "giai thuong va thanh tuu"]
 en = ["key achievements", "achievements", "highlights", "awards", "honors", "honors and awards"]
 
 [headings.competencies]
@@ -112,8 +112,8 @@ remove = ["dien thoai", "dt", "sdt", "so dien thoai", "di dong", "so di dong", "
           "telephone", "cell", "hotline", "email", "e-mail", "mail", "zalo", "facebook", "fb", "linkedin", "skype",
           "telegram", "instagram", "tiktok", "website", "web", "portfolio", "github", "behance", "blog",
           "dia chi", "dia chi lien he", "dia chi lien lac", "dia chi thuong tru", "dia chi tam tru", "noi o",
-          "cho o", "cho o hien tai", "noi o hien tai", "noi o hien nay", "address", "current address",
-          "home address", "que quan", "nguyen quan", "que", "ho khau", "ho khau thuong tru", "thuong tru",
+          "cho o", "cho o hien tai", "noi o hien tai", "noi o hien nay", "address", "current address", "location",
+          "dia diem", "home address", "que quan", "nguyen quan", "que", "ho khau", "ho khau thuong tru", "thuong tru",
           "tam tru", "noi sinh", "place of birth", "hometown", "tinh trang hon nhan", "hon nhan",
           "tinh trang gia dinh", "gia dinh", "marital status", "quoc tich", "nationality", "dan toc", "ton giao",
           "cmnd", "cccd", "so cmnd", "so cccd", "cmnd/cccd", "can cuoc", "can cuoc cong dan", "id",
@@ -147,7 +147,7 @@ social = ["zalo", "facebook", "fb", "linkedin", "skype", "telegram", "instagram"
 link = ["website", "web", "portfolio", "github", "behance", "blog"]
 address = ["dia chi", "dia chi lien he", "dia chi lien lac", "dia chi thuong tru", "dia chi tam tru", "noi o", "cho o",
            "cho o hien tai", "noi o hien tai", "noi o hien nay", "address", "current address", "home address",
-           "tam tru"]
+           "location", "dia diem", "tam tru"]
 hometown = ["que quan", "nguyen quan", "que", "ho khau", "ho khau thuong tru", "thuong tru", "noi sinh",
             "place of birth", "hometown"]
 marital = ["tinh trang hon nhan", "hon nhan", "tinh trang gia dinh", "gia dinh", "marital status"]

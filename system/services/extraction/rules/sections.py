@@ -18,7 +18,9 @@ from services.extraction.rules import dates
 
 MAX_HEADING_WORDS = 8
 STANDOUT_SIZE = 1.15          # tiêu đề nổi bật: cỡ chữ >= 115% thân bài (hoặc in đậm / in hoa)
-SPLIT_HEADING_LOOKAHEAD = 4   # tìm nửa sau của tiêu đề bị ngắt dòng trong số dòng kế tiếp này
+UPPER_HEADINGS_MIN = 3        # từ 3 tiêu đề khớp từ khoá trở lên...
+UPPER_HEADINGS_SHARE = 0.8    # ... và >= 80% viết HOA thì tiêu đề viết thường bị coi là ý trong mục
+SPLIT_HEADING_LOOKAHEAD = 4  # tìm nửa sau của tiêu đề bị ngắt dòng trong số dòng kế tiếp này
 
 
 # Một mục thô: tiêu đề + các dòng nội dung (chưa dựng theo schema)
@@ -140,6 +142,11 @@ def split_sections(lines: list[Line]) -> tuple[list[Line], list[RawSection]]:
     # CV có tiêu đề nổi bật -> dòng khớp từ khoá nhưng trông như thân bài là nhãn trong mục ("Thành tựu:")
     if any(h and not h[3] and _standout(ln, body) for ln, h in zip(lines, hits)):
         hits = [h if not h or h[3] or _standout(ln, body) else None for ln, h in zip(lines, hits)]
+    # CV có tiêu đề viết HOA (gần như tất cả) -> dòng viết thường khớp từ khoá là một ý trong mục ("Tin học văn phòng"
+    # trong mục KỸ NĂNG), không mở mục mới. Cần cho CV đọc bằng OCR: không có cờ đậm và cỡ chữ ước lượng dao động.
+    heads = [l for l, h in zip(lines, hits) if h and not h[3]]
+    if len(heads) >= UPPER_HEADINGS_MIN and sum(l.upper for l in heads) >= UPPER_HEADINGS_SHARE * len(heads):
+        hits = [None if h and not h[3] and not l.upper else h for l, h in zip(lines, hits)]
     styles = {_style(l) for l, h in zip(lines, hits) if h and not h[3] and not _ambiguous(l.text)}
     # Tiêu đề "nhập nhằng" chỉ được nhận khi cùng kiểu chữ với các tiêu đề rõ ràng (không thì là nhãn trong công việc)
     hits = [None if h and styles and _ambiguous(l.text) and _style(l) not in styles else h
@@ -174,12 +181,16 @@ def split_sections(lines: list[Line]) -> tuple[list[Line], list[RawSection]]:
                                           line.col))
             if line.col == -1:
                 in_col.clear()       # mục mới ngoài vùng 2 cột -> hết phần tiếp nối của các cột trang trước
-        elif styles and _looks_like_heading(line, styles, nxt):
+        elif styles and not (out and out[-1].type == "experience") and _looks_like_heading(line, styles, nxt):
             out.append(RawSection(_clean_title(line.text), None, "auto", "?", confidence=0.6,
                                   reason="tiêu đề mục không có trong bảng từ khoá — loại mục được đoán theo nội dung"))
             if line.col == -1:
                 in_col.clear()
         elif out:
+            # Đầu cột phải trang 1 (trước tiêu đề đầu tiên của cột phải) là khối tên/liên hệ -> đưa vào `pre`, không nhét vào mục cuối cột trái
+            if line.page == 0 and line.col > 0 and line.col not in in_col and all(c < line.col for c in in_col):
+                pre.append(line)
+                continue
             out[-1].lines.append(line)
         else:
             pre.append(line)

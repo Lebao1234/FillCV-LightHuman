@@ -4,6 +4,7 @@ chọn `type` cho mục. Không đoán bừa: thiếu thì để trống và ghi
 import re
 from dataclasses import dataclass, field, replace
 from datetime import date
+from statistics import median
 
 from services.extraction.rules import rulebook
 from services.extraction.rules.pdf_text import Line, Span, marked_text
@@ -62,6 +63,9 @@ def logical_items(lines: list[Line]) -> list[Item]:
     chạm gần lề phải (bị ngắt vì hết chỗ), và không phải dòng "Nhãn:"/dòng có khoảng thời gian."""
     items: list[Item] = []
     prev: Line | None = None
+    # Khoảng cách dòng điển hình của mục: CV giãn dòng rộng (gấp ~2 lần chữ) vẫn nối được dòng bị xuống hàng
+    gaps = [b.y0 - a.y1 for a, b in zip(lines, lines[1:]) if b.page == a.page and b.col == a.col and b.y0 - a.y1 > 0]
+    typical_gap = median(gaps) if len(gaps) >= 3 else 0.0
     for l in lines:
         cont = False
         # câu bị ngắt sang trang sau: dòng đầu trang mới bắt đầu bằng chữ thường
@@ -70,7 +74,7 @@ def logical_items(lines: list[Line]) -> list[Item]:
                 and (l.page == prev.page or next_page) and l.col == prev.col):
             lo, hi = (prev.left, prev.right) if prev.right > prev.left else (prev.x0, prev.x1)
             full = prev.x1 >= hi - 0.12 * max(hi - lo, 1)
-            close = next_page or (l.y0 - prev.y1) < l.size * 0.9
+            close = next_page or (l.y0 - prev.y1) < max(l.size * 0.9, typical_gap * 1.25)
             fresh = label_of(l.text) is not None or _has_range(l.text) or prev.text.rstrip().endswith(":")
             cont = (full and close and not fresh and "\t" not in prev.text and prev.bold == l.bold
                     if l.bold or prev.bold else full and close and not fresh and "\t" not in prev.text)
@@ -421,7 +425,7 @@ def build_education(raw: RawSection, items: list[Item], today: date) -> Built:
         return built
     entries: list[list[Item]] = []
     for it in items:
-        if not entries or it.bullet or it.first.bold or dates.find_period(it.plain, today):
+        if not entries or (it.bullet and not _edu_label(it.plain)) or it.first.bold or dates.find_period(it.plain, today):
             if entries and not it.bullet and not dates.find_period(it.plain, today) and len(entries[-1]) == 1 \
                     and dates.find_period(entries[-1][0].plain, today) and not entries[-1][0].plain.strip(" 0123456789/–-"):
                 entries[-1].append(it)                           # dòng chỉ có năm, tên trường ở dòng sau

@@ -41,20 +41,20 @@ body {
   flex: none;
 }
 
-/* Khối bên phải co giãn được: địa chỉ dài tự xuống dòng thay vì đẩy sát logo */
+/* Khối bên phải co giãn được; mỗi dòng thông tin công ty giữ trên MỘT hàng (địa chỉ không để "Minh" rớt xuống riêng) */
 .brand .right {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 5mm;
+  gap: 3mm;
   flex: 1 1 auto;
   min-width: 0;
 }
 
 .brand .co {
-  font-size: 9pt;
+  font-size: 8.5pt;
   line-height: 1.55;
-  padding-right: 5mm;
+  padding-right: 3mm;
   border-right: 0.8pt solid var(--line);
   flex: 0 1 auto;
   min-width: 0;
@@ -83,6 +83,7 @@ body {
 
 .brand .co .val {
   min-width: 0;
+  white-space: nowrap;
 }
 
 .brand .doc {

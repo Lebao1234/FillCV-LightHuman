@@ -1,0 +1,639 @@
+"""Nhận dạng chữ (OCR) offline cho CV dạng ảnh và PDF scan — gọi chương trình Tesseract cài trên máy chủ (không mạng).
+
+Luồng: ảnh -> tiền xử lý (xoay theo EXIF, xoá bóng, nắn nghiêng, đưa về cỡ ~300 DPI) -> `tesseract ... tsv` -> từng từ kèm
+vị trí và độ tin cậy -> ghép thành các `Line` giống hệt dòng của bộ đọc PDF -> dùng chung phần nhận 2 cột, dọn dòng
+(`pdf_text.layout_page` / `finalize_lines`) và toàn bộ giai đoạn phía sau. Không ghi nội dung chữ nhận dạng vào log.
+
+Không dùng lớp OCR của PyMuPDF: nó làm mất khoảng trắng sau một số chữ có dấu ("Kếtoán", "Phụtrách"); gọi thẳng
+Tesseract thì đúng ("Kế toán", "Phụ trách").
+"""
+import functools
+import io
+import logging
+import os
+import re
+import shutil
+import statistics
+import subprocess
+import time
+
+from infra import settings
+from services.extraction.rules import pdf_text, rulebook
+from services.extraction.rules.pdf_text import Line, Span, TextQualityError, TooManyPagesError
+
+TIMEOUT_MESSAGE = ("Nhận dạng chữ trong ảnh mất quá lâu nên đã dừng — hãy gửi bản PDF hoặc ảnh nhỏ hơn, "
+                   "hoặc nhập tay, đối chiếu tab CV gốc.")
+TOO_LARGE_MESSAGE = ("Ảnh/trang CV quá lớn để nhận dạng chữ — hãy gửi ảnh nhỏ hơn hoặc bản PDF khổ A4, "
+                     "hoặc nhập tay, đối chiếu tab CV gốc.")
+
+log = logging.getLogger("app")
+
+OCR_DPI = 300                  # DPI báo cho Tesseract; ảnh được co/giãn về cỡ tương ứng khổ A4
+PAGE_WIDTH_PT = 595.0          # bề rộng trang quy chiếu (A4, điểm) để toạ độ/cỡ chữ OCR cùng thang với PDF
+LONG_SIDE_MIN = 2200           # cạnh dài của ảnh nhỏ hơn mức này (px) thì phóng to
+LONG_SIDE_MAX = 3600           # lớn hơn thì thu nhỏ (giữ thời gian đọc ổn định)
+MAX_UPSCALE = 3.0              # không phóng to quá số lần này (ảnh quá nhỏ phóng nữa cũng không rõ thêm)
+MAX_PIXELS = 50_000_000        # ảnh nhiều điểm ảnh hơn mức này bị từ chối (chống ảnh "bom" làm đầy bộ nhớ)
+BORDER = 30                # lề trắng thêm quanh ảnh trước khi đọc (Tesseract đọc kém chữ sát mép)
+SIDEBAR_MIN_HEIGHT = 0.5   # mảng tối cao từ 50% trang và hẹp không quá 50% trang là thanh bên (một cột riêng)
+SIDEBAR_MAX_WIDTH = 0.5
+PANEL_SCAN_WIDTH = 400     # độ rộng ảnh thu nhỏ khi dò mảng nền tối
+PANEL_DARK_LEVEL = 90      # độ sáng (0-255) dưới mức này coi là nền tối
+PANEL_MIN_AREA = 0.04      # mảng nền tối chiếm từ 4% đến 85% diện tích trang mới đảo màu riêng
+PANEL_MAX_AREA = 0.85
+PANEL_FILL = 0.8           # tỉ lệ điểm tối trong khung bao tối thiểu để coi là mảng đặc
+ICON_MIN_SIZE = 0.025      # biểu tượng lớn cần xoá: khối gần vuông cao 2.5%-9% bề rộng trang...
+ICON_MAX_SIZE = 0.09
+ICON_NEIGHBOR = 1.5        # ... có chữ bên phải trong khoảng 1.5 lần chiều cao khối...
+ICON_TEXT_RATIO = 0.75     # ... và chữ đó thấp hơn 75% chiều cao khối
+ICON_CLOSE = 0.005         # cỡ phép đóng (tỉ lệ bề rộng trang) để gom nét rời của biểu tượng
+ICON_INK_LEVEL = 200       # nét nhạt hơn mực chữ (vòng tròn quanh biểu tượng) vẫn tính
+RECOVER_WORD_GAP = 0.012   # đọc bù: nét cách nhau dưới tỉ lệ bề rộng trang này coi là cùng dòng
+RECOVER_MIN_H = 0.008      # dòng cần đọc bù cao từ 0.8% đến 6% bề rộng trang (6%: dòng có biểu tượng lớn đầu dòng)
+RECOVER_MAX_H = 0.06
+RECOVER_MIN_INK = 0.08     # tỉ lệ điểm mực tối thiểu trong khung (khung gần trống là bóng/nhiễu)
+RECOVER_MIN_CONF = 60      # kết quả đọc bù có độ tin cậy dưới mức này thì bỏ (hình vẽ đọc ra rác)
+RECOVER_MAX_LINES = 40     # tối đa số dòng đọc bù mỗi lượt (giữ thời gian đọc ổn định)
+RECOVER_MIN_SECONDS = 2.0  # còn ít hơn ngần này giây trong hạn chót của trang thì thôi đọc bù (giữ thời gian cho lượt chính)
+MIN_RENDER_DPI = 100       # trang PDF quá khổ phải dựng dưới mức DPI này mới vừa MAX_PIXELS -> từ chối (chữ quá nhỏ để đọc)
+PICTURE_COVER = 0.8       # ảnh phủ từ 80% diện tích trang trở lên coi là trang ảnh
+MIN_WORDS = 15                 # ít từ hơn mức này -> ảnh không phải CV hoặc không đọc được
+TAB_GAP = 1.6                  # khoảng cách giữa 2 từ lớn hơn (số lần chiều cao chữ) thì coi là cột khác (vd ngày tháng)
+SKEW_RANGE = 8.0               # nắn nghiêng trong khoảng ±8 độ
+SKEW_MIN = 0.4                 # lệch dưới mức này (độ) thì khỏi xoay
+ENGLISH_LANG = "eng"           # gói ngôn ngữ cho lượt đọc lại khi CV viết bằng tiếng Anh
+ENGLISH_MIN_WORDS = 40         # chỉ đoán ngôn ngữ khi trang có ít nhất ngần này từ
+ENGLISH_MAX_VI_RATIO = 0.04    # tỉ lệ từ có dấu tiếng Việt thấp hơn mức này -> thử đọc lại bằng tiếng Anh
+BULLET_MAX_HEIGHT = 0.55       # ký hiệu cao dưới tỉ lệ này so với chữ cùng dòng (và ngắn <= 3 ký tự) là dấu đầu dòng
+JUNK_MAX_CONF = 40             # từ <= 2 ký tự có độ tin cậy dưới mức này coi là rác (viền ảnh, hoạ tiết)
+KEEP_SYMBOLS = set("-–—&+/|:@%.,")   # ký hiệu đứng riêng vẫn giữ (gạch nối, &, dấu hai chấm...)
+
+
+# Đường dẫn chương trình Tesseract (None nếu máy chủ chưa cài)
+@functools.lru_cache(maxsize=1)
+def _tesseract_path() -> str | None:
+    return shutil.which("tesseract")
+
+
+# Các gói ngôn ngữ Tesseract đang cài trên máy chủ
+@functools.lru_cache(maxsize=1)
+def _installed_langs() -> frozenset[str]:
+    exe = _tesseract_path()
+    if not exe:
+        return frozenset()
+    try:
+        out = subprocess.run([exe, "--list-langs"], capture_output=True, timeout=15, text=True, encoding="utf-8")
+    except (OSError, subprocess.SubprocessError):
+        return frozenset()
+    return frozenset(l.strip() for l in out.stdout.splitlines()[1:] if l.strip())
+
+
+# OCR dùng được không: bật trong cấu hình, có chương trình Tesseract và đủ gói ngôn ngữ yêu cầu
+def available() -> bool:
+    if not settings.ocr_enabled() or not _tesseract_path():
+        return False
+    return set(settings.ocr_langs().split("+")) <= _installed_langs()
+
+
+# Xoá nhớ tạm về Tesseract (dùng trong test khi đổi PATH / cấu hình)
+def reset_cache() -> None:
+    _tesseract_path.cache_clear()
+    _installed_langs.cache_clear()
+
+
+# Đưa ảnh về cỡ hợp lý: nhỏ thì phóng to (chữ nhỏ Tesseract đọc kém), quá lớn thì thu nhỏ
+def _fit_size(gray):
+    import cv2
+
+    h, w = gray.shape[:2]
+    long_side = max(h, w)
+    if long_side < LONG_SIDE_MIN:
+        scale = min(MAX_UPSCALE, LONG_SIDE_MIN / long_side)
+        return cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+    if long_side > LONG_SIDE_MAX:
+        scale = LONG_SIDE_MAX / long_side
+        return cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    return gray
+
+
+# Tìm các mảng nền tối chữ sáng (thanh bên, dải đầu trang của CV thiết kế); trả khung bao [(x0, y0, x1, y1)] theo điểm ảnh
+def _dark_panels(gray) -> list[tuple[int, int, int, int]]:
+    import cv2
+    import numpy as np
+
+    h, w = gray.shape
+    scale = PANEL_SCAN_WIDTH / w if w > PANEL_SCAN_WIDTH else 1.0
+    small = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else gray
+    # làm mờ để nét chữ mảnh tan vào nền: chỉ mảng đặc màu tối mới còn lại
+    dark = (cv2.GaussianBlur(small, (0, 0), sigmaX=3) < PANEL_DARK_LEVEL).astype(np.uint8)
+    contours, _ = cv2.findContours(dark, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    page_area = small.shape[0] * small.shape[1]
+    boxes = []
+    for c in contours:
+        x, y, bw, bh = cv2.boundingRect(c)
+        if bw * bh < PANEL_MIN_AREA * page_area or bw * bh > PANEL_MAX_AREA * page_area:
+            continue                                           # quá nhỏ (ảnh, ô màu) hoặc cả trang tối (xử lý ở nơi khác)
+        if dark[y:y + bh, x:x + bw].mean() < PANEL_FILL:
+            continue                                           # không đặc: hình dạng bất kỳ, không phải mảng nền
+        boxes.append(tuple(int(v / scale) for v in (x, y, x + bw, y + bh)))
+    return boxes
+
+
+# Đảo màu riêng từng mảng nền tối để cả trang đồng nhất nền sáng chữ tối
+def _invert_boxes(gray, boxes):
+    out = gray.copy()
+    for x0, y0, x1, y1 in boxes:
+        out[y0:y1, x0:x1] = 255 - out[y0:y1, x0:x1]
+    return out
+
+
+# Xoá bóng / ánh sáng không đều của ảnh chụp; ảnh nền tối chữ sáng thì đảo màu
+def _flatten_background(gray):
+    import cv2
+    import numpy as np
+
+    if np.median(gray) < 100:
+        gray = 255 - gray
+    h, w = gray.shape
+    k = max(9, (min(h, w) // 80) | 1)
+    # dãn nở xoá nét chữ mảnh -> còn lại nền; làm mờ mạnh để ra mặt phẳng sáng, rồi chia để san đều
+    background = cv2.dilate(gray, np.ones((k, k), np.uint8))
+    background = cv2.GaussianBlur(background, (0, 0), sigmaX=max(10, min(h, w) / 30))
+    flat = cv2.divide(gray, background, scale=255)
+    if np.ptp(flat) < 16:                                      # ảnh gần như một màu (trang trắng): không kéo giãn tương phản
+        return np.full_like(gray, 255)
+    return cv2.normalize(flat, None, 0, 255, cv2.NORM_MINMAX)
+
+
+# Xoay ảnh quanh tâm một góc (độ, dương = ngược chiều kim đồng hồ); phần trống tô theo `border`
+def _rotate(img, angle: float, border: int, interpolation):
+    import cv2
+
+    h, w = img.shape[:2]
+    m = cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1.0)
+    return cv2.warpAffine(img, m, (w, h), flags=interpolation, borderMode=cv2.BORDER_CONSTANT, borderValue=border)
+
+
+# Ước lượng độ nghiêng của trang (độ) bằng cách tìm góc làm các dòng chữ "thẳng hàng" nhất
+def _estimate_skew(gray) -> float:
+    import cv2
+    import numpy as np
+
+    h, w = gray.shape
+    scale = min(1.0, 900 / max(h, w))
+    small = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else gray
+    ink = cv2.threshold(small, 0, 255, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)[1]
+
+    # Điểm "thẳng hàng" của trang khi xoay một góc (càng cao càng thẳng)
+    def score(angle: float) -> float:
+        # dòng chữ nằm ngang thì tổng điểm ảnh mực theo từng hàng dao động mạnh (hàng chữ / khe giữa hai dòng)
+        return float(np.var(_rotate(ink, angle, 0, cv2.INTER_NEAREST).sum(axis=1)))
+
+    coarse = max(np.arange(-SKEW_RANGE, SKEW_RANGE + 0.01, 0.5), key=score)
+    fine = max(np.arange(coarse - 0.5, coarse + 0.51, 0.1), key=score)
+    return float(fine)
+
+
+# Nắn thẳng ảnh bị nghiêng (chụp lệch); lệch quá ít thì giữ nguyên
+def _deskew(gray):
+    import cv2
+
+    angle = _estimate_skew(gray)
+    if abs(angle) < SKEW_MIN:
+        return gray
+    return _rotate(gray, angle, 255, cv2.INTER_CUBIC)
+
+
+# Xoá các thanh ngang đặc (thanh tiến độ kỹ năng) để Tesseract không đọc nhầm thành chữ rác
+def _mask_bars(gray):
+    import cv2
+    import numpy as np
+
+    ink = (gray < 150).astype(np.uint8)
+    # RETR_LIST (không phải EXTERNAL): mép mảng nền đã đảo màu hay thành một khung tối bao quanh cả thanh bên,
+    # lấy đường viền ngoài cùng thì các thanh nằm trong khung không bao giờ được xét
+    cnts, _ = cv2.findContours(ink, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+    out = gray
+    for c in cnts:
+        x, y, bw, bh = cv2.boundingRect(c)
+        if bw >= 4 * bh and 8 <= bh <= 60 and ink[y:y + bh, x:x + bw].mean() > 0.85:
+            if out is gray:
+                out = gray.copy()
+            cv2.rectangle(out, (x, y), (x + bw, y + bh), 255, -1)
+    return out
+
+
+# Xoá biểu tượng lớn đứng trước chữ (bánh răng, cúp... trước tiêu đề/ý của CV thiết kế): Tesseract coi dòng chứa nó
+# là hình và bỏ luôn chữ bên cạnh ("KỸ NĂNG" mất hẳn). Biểu tượng = khối gần vuông CAO HƠN HẲN chữ ngay bên phải;
+# chữ to như họ tên ("LÊ VĂN AN") có từ bên cạnh cao bằng nó nên không bị xoá.
+def _mask_icons(gray):
+    import cv2
+    import numpy as np
+
+    page_w = gray.shape[1]
+    k = max(3, int(page_w * ICON_CLOSE) | 1)
+    # gom các nét rời của một biểu tượng (vòng tròn nhạt, răng cưa) thành một khối; chữ trong từ cũng gom thành khối từ
+    ink = cv2.morphologyEx((gray < ICON_INK_LEVEL).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((k, k), np.uint8))
+    cnts, _ = cv2.findContours(ink, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+    boxes = [cv2.boundingRect(c) for c in cnts]
+    out = gray
+    for x, y, bw, bh in boxes:
+        if not (ICON_MIN_SIZE * page_w <= bh <= ICON_MAX_SIZE * page_w and 0.8 <= bw / bh <= 1.25):
+            continue
+        mid = y + bh / 2
+        right = [b for b in boxes if x + bw <= b[0] <= x + bw + bh * ICON_NEIGHBOR and b[1] <= mid <= b[1] + b[3]]
+        if not right:
+            continue                                           # không có chữ bên phải: không phải biểu tượng đầu dòng
+        nearest = min(right, key=lambda b: b[0])
+        if nearest[3] > bh * ICON_TEXT_RATIO:
+            continue                                           # chữ bên cạnh cao ngang: chữ cái to, không phải biểu tượng
+        if out is gray:
+            out = gray.copy()
+        cv2.rectangle(out, (x, y), (x + bw, y + bh), 255, -1)
+    return out
+
+
+# Chuẩn bị ảnh cho Tesseract và tìm các mảng nền tối cần đọc riêng; trả (ảnh xám PIL, khung các mảng trên ảnh đó)
+def prepare_page(data: bytes):
+    """Ảnh đã xoay theo EXIF, bỏ nền trong suốt, đúng cỡ, đảo màu mảng tối, xoá bóng, nắn nghiêng, thêm lề trắng.
+    Ảnh phải nắn nghiêng thì khung mảng tối không còn khớp -> trả danh sách rỗng (đọc cả trang một lượt)."""
+    import cv2
+    import numpy as np
+    from PIL import Image, ImageOps
+
+    im = Image.open(io.BytesIO(data))                          # chỉ đọc phần đầu file, chưa giải mã điểm ảnh
+    if im.width * im.height > MAX_PIXELS:
+        raise TextQualityError(TOO_LARGE_MESSAGE)
+    im = ImageOps.exif_transpose(im)
+    if im.mode in ("RGBA", "LA", "P"):
+        rgba = im.convert("RGBA")
+        base = Image.new("RGBA", rgba.size, "white")
+        base.alpha_composite(rgba)
+        im = base
+    rgb = _fit_size(np.asarray(im.convert("RGB")))
+    lum = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    boxes = _dark_panels(lum)
+    inv = _invert_boxes(rgb, boxes)
+    if not boxes and np.median(lum) < 100:
+        inv = 255 - inv
+    # Lấy kênh tối nhất (min R,G,B) để chữ màu sáng (vàng cam, xanh nhạt) trên nền sáng vẫn giữ độ tương phản
+    gray = _mask_bars(inv.min(axis=2))
+    flat = _mask_bars(_flatten_background(gray))
+    # Tăng tương phản quanh nền trắng (255) để chữ màu nhạt (vàng cam) đậm rõ hơn khi Tesseract nhị phân hoá
+    flat = np.clip((flat.astype(np.float32) - 255.0) * 1.5 + 255.0, 0, 255).astype(np.uint8)
+    # Thanh kỹ năng nhiều màu trên mảng nền tối chỉ đậm hẳn sau khi làm phẳng nền + tăng tương phản -> xoá thêm lượt nữa
+    flat = _mask_icons(_mask_bars(flat))
+    straight = _deskew(flat)
+    if straight is not flat:
+        boxes = []
+    boxes = [(x0 + BORDER, y0 + BORDER, x1 + BORDER, y1 + BORDER) for x0, y0, x1, y1 in boxes]
+    return ImageOps.expand(Image.fromarray(straight), border=BORDER, fill=255), boxes
+
+
+# Chuẩn bị ảnh cho Tesseract (chỉ lấy ảnh, không cần khung các mảng nền tối)
+def prepare_image(data: bytes):
+    """Trả ảnh xám PIL. Ảnh hỏng / quá lớn -> ném lỗi (probe_file đã bắt trước đó)."""
+    return prepare_page(data)[0]
+
+
+# Số giây còn lại tới hạn chót (mốc time.monotonic()); không có hạn chót -> OCR_TIMEOUT cho một lần gọi
+def _remaining(deadline: float | None) -> float:
+    return settings.ocr_timeout() if deadline is None else deadline - time.monotonic()
+
+
+# Chạy Tesseract một lần trên một ảnh, trả danh sách từ [{block, par, line, word, x, y, w, h, conf, text}]
+def run_tesseract(img, langs: str | None = None, psm: int = 3, deadline: float | None = None) -> list[dict]:
+    """`deadline`: hạn chót chung của cả trang — lần gọi này chỉ được dùng phần thời gian còn lại."""
+    exe = _tesseract_path()
+    if not exe:
+        raise TextQualityError("Máy chủ chưa cài bộ nhận dạng chữ (OCR) nên chưa đọc được CV dạng ảnh — "
+                               "hãy gửi bản PDF, hoặc nhập tay, đối chiếu tab CV gốc.")
+    timeout = _remaining(deadline)
+    if timeout <= 0:
+        raise TextQualityError(TIMEOUT_MESSAGE)
+    buf = io.BytesIO()
+    img.save(buf, "PNG", compress_level=1)
+    cmd = [exe, "stdin", "stdout", "-l", langs or settings.ocr_langs(), "--oem", "1", "--psm", str(psm), "--dpi", str(OCR_DPI), "tsv"]
+    env = {**os.environ, "OMP_THREAD_LIMIT": "1"}              # 1 luồng/lượt: nhiều lượt đọc cùng lúc không tranh CPU
+    try:
+        done = subprocess.run(cmd, input=buf.getvalue(), capture_output=True, timeout=timeout, env=env)
+    except subprocess.TimeoutExpired:
+        raise TextQualityError(TIMEOUT_MESSAGE) from None
+    if done.returncode != 0:
+        log.warning("Tesseract thoát với mã %s", done.returncode)        # không ghi stderr/stdout (có thể chứa chữ CV)
+        raise TextQualityError("Bộ nhận dạng chữ (OCR) gặp lỗi khi đọc ảnh — hãy gửi bản PDF, hoặc nhập tay, "
+                               "đối chiếu tab CV gốc.")
+    return parse_tsv(done.stdout.decode("utf-8", "replace"))
+
+
+# Đọc bảng TSV của Tesseract thành danh sách từ (chỉ lấy dòng cấp "từ", có chữ và độ tin cậy hợp lệ)
+def parse_tsv(tsv: str) -> list[dict]:
+    words = []
+    for row in tsv.splitlines()[1:]:
+        cols = row.split("\t")
+        if len(cols) < 12 or cols[0] != "5":
+            continue
+        text = cols[11].strip()
+        try:
+            conf = float(cols[10])
+            if not text or conf < 0:
+                continue
+            words.append({"block": int(cols[2]), "par": int(cols[3]), "line": int(cols[4]), "word": int(cols[5]),
+                          "x": int(cols[6]), "y": int(cols[7]), "w": int(cols[8]), "h": int(cols[9]),
+                          "conf": conf, "text": text})
+        except ValueError:
+            continue
+    return words
+
+
+# Độ tin cậy trung bình (0-100), mỗi từ tính theo số chữ cái để từ dài nặng hơn ký hiệu lẻ
+def mean_confidence(words: list[dict]) -> float:
+    weight = [(max(1, sum(c.isalnum() for c in w["text"])), w["conf"]) for w in words]
+    total = sum(n for n, _ in weight)
+    return sum(n * c for n, c in weight) / total if total else 0.0
+
+
+# Nhóm từ theo dòng của Tesseract: {(vùng, lượt đọc, block, par, line): [từ theo thứ tự]}
+def _group_lines(words: list[dict]) -> dict[tuple, list[dict]]:
+    """`region` (0 = phần còn lại của trang, k = mảng nền tối thứ k) và `pass` (0 = lượt chính, k = dòng đọc bù thứ k)
+    được gắn khi ghép kết quả nhiều lần gọi Tesseract — mỗi lần gọi đều đánh số block lại từ 1."""
+    groups: dict[tuple, list[dict]] = {}
+    for w in words:
+        key = (w.get("region", 0), w.get("pass", 0), w["block"], w["par"], w["line"])
+        groups.setdefault(key, []).append(w)
+    for ws in groups.values():
+        ws.sort(key=lambda w: w["word"])
+    return groups
+
+
+# Sửa dấu "/" của ngày bị đọc nhầm thành I, l, | hoặc 1: "07I2026" / "0612026" -> "07/2026" (chỉ khi khớp đúng mẫu tháng-năm)
+def _fix_date_token(text: str) -> str:
+    m = re.fullmatch(r"(0[1-9]|1[0-2])[Il|1](19[5-9]\d|20[0-4]\d)", text)
+    return f"{m.group(1)}/{m.group(2)}" if m else text
+
+
+# Dòng dạng "<ký hiệu ngắn> TIÊU ĐỀ IN HOA": ký hiệu đầu dòng là biểu tượng của tiêu đề (CV thiết kế), không phải chữ
+def _icon_before_heading(ws: list[dict]) -> bool:
+    """Biểu tượng đọc ra chữ thường/ký hiệu ("e", "@") -> bỏ. Đọc ra chữ HOA ("(ÉP", "ĐI") thì dễ nhầm với chữ đầu
+    tiêu đề ("KỸ NĂNG") -> chỉ bỏ khi phần còn lại khớp bảng tiêu đề còn cả dòng thì không."""
+    if len(ws) < 2 or len(ws[0]["text"]) > 3:
+        return False
+    # ký hiệu rời giữa biểu tượng và tiêu đề ("@ : MỤC TIÊU") bỏ qua; chính nó bị bỏ ở lượt xét kế tiếp
+    rest = [w["text"] for w in ws[1:] if any(c.isalnum() for c in w["text"])]
+    if not rest or not all(t.isalpha() and t.isupper() and len(t) >= 2 for t in rest):
+        return False
+    known = bool(rulebook.match_heading(" ".join(rest)))
+    if not ws[0]["text"].isupper():
+        return len(rest) >= 2 or known
+    return known and not rulebook.match_heading(" ".join([ws[0]["text"], *rest]))
+
+
+# Làm sạch kết quả Tesseract: đổi dấu đầu dòng bị đọc nhầm ("e", "se", "¢"...) về "•", bỏ rác quanh khung ảnh/hoạ tiết, sửa ngày
+def clean_words(words: list[dict]) -> list[dict]:
+    """Dấu đầu dòng nhận ra theo KÍCH THƯỚC (rất thấp so với chữ cùng dòng) chứ không theo ký tự, vì mỗi CV vẽ một kiểu."""
+    out = []
+    for ws in _group_lines(words).values():
+        body = [w["h"] for w in ws if len(w["text"]) >= 3 and w["conf"] >= 50] or [w["h"] for w in ws]
+        ref = statistics.median(body)
+        prev = None
+        for i, w in enumerate(ws):
+            gap = w["x"] - (prev["x"] + prev["w"]) if prev else 1 << 30
+            starts_item = prev is None or gap > ref * TAB_GAP
+            if starts_item:
+                # Tách đoạn tới TAB_GAP kế tiếp để kiểm tra "<biểu tượng> TIÊU ĐỀ IN HOA" (kể cả ở đầu dòng hoặc cột bên)
+                seg = [w]
+                for nxt in ws[i + 1:]:
+                    if nxt["x"] - (seg[-1]["x"] + seg[-1]["w"]) > ref * TAB_GAP:
+                        break
+                    seg.append(nxt)
+                if _icon_before_heading(seg):
+                    continue
+            if len(w["text"]) <= 3 and w["h"] < ref * BULLET_MAX_HEIGHT and starts_item and i + 1 < len(ws):
+                w = {**w, "text": "•", "conf": 100.0}                  # dấu đầu dòng (ký hiệu nhỏ đứng đầu mục)
+            elif not any(c.isalnum() for c in w["text"]) and w["text"] not in KEEP_SYMBOLS:
+                continue                                                # ký hiệu lạ đứng riêng: rác
+            elif len(w["text"]) <= 2 and w["conf"] < JUNK_MAX_CONF:
+                continue                                                # ngắn + độ tin cậy thấp: rác
+            else:
+                w = {**w, "text": _fix_date_token(w["text"])}
+            out.append(w)
+            prev = w
+    return out
+
+
+# Họ phổ biến bị OCR rơi/sai dấu ở chữ in hoa -> dạng đúng (chỉ những họ không nhập nhằng khi bỏ dấu)
+SURNAMES = {"nguyen": "Nguyễn", "tran": "Trần", "pham": "Phạm", "dang": "Đặng", "bui": "Bùi"}
+
+
+# Sửa dấu của họ ở đầu họ tên khi CV đọc từ ảnh ("NGUYÊN QUỐC BẢO" -> "NGUYỄN QUỐC BẢO"); tên khác giữ nguyên
+def fix_surname(full_name: str) -> str:
+    import unicodedata
+
+    parts = full_name.split(" ", 1)
+    plain = "".join(c for c in unicodedata.normalize("NFD", parts[0].replace("Đ", "D").replace("đ", "d"))
+                    if not unicodedata.combining(c)).lower()
+    if len(parts) < 2 or plain not in SURNAMES:
+        return full_name
+    fixed = SURNAMES[plain]
+    return (fixed.upper() if parts[0].isupper() else fixed) + " " + parts[1]
+
+
+# Ghép các từ thành dòng chữ giống dòng của bộ đọc PDF (toạ độ + cỡ chữ quy về thang điểm của trang A4)
+def words_to_lines(words: list[dict], scale: float, page_no: int = 0) -> list[Line]:
+    out = []
+    for ws in _group_lines(words).values():
+        height = statistics.median([w["h"] for w in ws if w["text"] != "•"] or [w["h"] for w in ws])
+        text = ws[0]["text"]
+        seg_x0, seg_x1 = ws[0]["x"], ws[0]["x"] + ws[0]["w"]
+        tab_xs: list[tuple[float, float]] = []
+        after_bullet = False
+        for prev, cur in zip(ws, ws[1:]):
+            gap = cur["x"] - (prev["x"] + prev["w"])
+            if cur["text"] == "•" and gap > height * TAB_GAP:
+                tab_xs.append((seg_x0 * scale, seg_x1 * scale))
+                seg_x0, seg_x1 = cur["x"] + cur["w"], cur["x"] + cur["w"]
+                text += "\t"                                         # dấu đầu dòng của ô/cột kế bên: chỉ giữ chỗ ngăn cột
+                after_bullet = True
+                continue
+            if not after_bullet and gap > height * TAB_GAP:
+                tab_xs.append((seg_x0 * scale, seg_x1 * scale))
+                seg_x0, seg_x1 = cur["x"], cur["x"] + cur["w"]
+                text += "\t" + cur["text"]
+            else:
+                if after_bullet:
+                    seg_x0 = cur["x"]
+                seg_x1 = max(seg_x1, cur["x"] + cur["w"])
+                text += ("" if after_bullet else " ") + cur["text"]
+            after_bullet = False
+        tab_xs.append((seg_x0 * scale, seg_x1 * scale))
+        x0, y0 = min(w["x"] for w in ws) * scale, min(w["y"] for w in ws) * scale
+        x1, y1 = max(w["x"] + w["w"] for w in ws) * scale, max(w["y"] + w["h"] for w in ws) * scale
+        # hộp từ gồm cả nét trên/dưới nên cao hơn cỡ chữ thật khoảng 15%
+        ln = Line(text, [Span(text)], x0, y0, x1, y1, page_no, round(height * scale / 1.15, 1))
+        if len(tab_xs) >= 2:
+            ln._tab_xs = tab_xs
+        out.append(ln)
+    return out
+
+
+# Tỉ lệ từ có dấu tiếng Việt trong các từ chữ cái của trang (dùng đoán CV có phải tiếng Anh không)
+def _vietnamese_ratio(words: list[dict]) -> float:
+    from services.extraction.rules.translation import has_vi
+
+    alpha = [w for w in words if len(w["text"]) >= 3 and w["text"].isalpha()]
+    return sum(1 for w in alpha if has_vi(w["text"])) / len(alpha) if alpha else 1.0
+
+
+# Các vùng trông như dòng chữ (nét mực xếp ngang) mà lượt đọc chính KHÔNG có từ nào phủ lên; trả khung [(x0, y0, x1, y1)]
+def _missed_lines(img, words: list[dict], page_w: int) -> list[tuple[int, int, int, int]]:
+    """Tesseract (--psm 3) coi vùng cạnh biểu tượng/hình vẽ là hình và bỏ cả dòng chữ ("KỸ NĂNG", khối học vấn
+    cạnh hình chiếc cúp). Ở đây chỉ tìm chỗ bị bỏ: nét mực chưa phủ -> gom theo chiều ngang thành dòng."""
+    import cv2
+    import numpy as np
+
+    gray = np.asarray(img)
+    ink = (gray < 150).astype(np.uint8)
+    for w in words:                                            # xoá phần đã đọc được (nới khung 30% chiều cao chữ)
+        pad = int(w["h"] * 0.3) + 2
+        ink[max(0, w["y"] - pad):w["y"] + w["h"] + pad, max(0, w["x"] - pad):w["x"] + w["w"] + pad] = 0
+    gap = max(3, int(page_w * RECOVER_WORD_GAP))
+    rows = cv2.dilate(ink, np.ones((3, gap), np.uint8))       # nối các chữ cùng dòng (không nối sang dòng trên/dưới)
+    cnts, _ = cv2.findContours(rows, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    out = []
+    for c in cnts:
+        x, y, bw, bh = cv2.boundingRect(c)
+        if not (RECOVER_MIN_H * page_w <= bh <= RECOVER_MAX_H * page_w and bw >= 2 * bh):
+            continue                                           # nét lẻ, đường kẻ, hình lớn: không phải dòng chữ
+        if ink[y:y + bh, x:x + bw].mean() < RECOVER_MIN_INK:
+            continue
+        out.append((x, y, x + bw, y + bh))
+    return out[:RECOVER_MAX_LINES]
+
+
+# Kết quả đọc bù dùng được không: đủ độ tin cậy và có ít nhất một từ thật (>= 2 chữ/số), không phải rác hình vẽ
+def _usable_recovery(words: list[dict]) -> bool:
+    return (bool(words) and mean_confidence(words) >= RECOVER_MIN_CONF
+            and any(sum(c.isalnum() for c in w["text"]) >= 2 for w in words))
+
+
+# Lượt đọc chính (--psm 3) + đọc bù từng dòng bị bỏ sót (--psm 7, một dòng chữ); từ đọc bù mang `pass` riêng
+def _ocr_with_recovery(img, page_w: int, deadline: float | None, langs: str | None = None) -> list[dict]:
+    """`page_w`: bề rộng ảnh CẢ TRANG (ảnh truyền vào có thể chỉ là một mảng cắt ra) để ngưỡng theo tỉ lệ trang đúng.
+    Đọc bù chỉ chạy khi còn thời gian trong hạn chót của trang; hết giờ thì giữ kết quả lượt chính."""
+    from PIL import ImageOps
+
+    words = run_tesseract(img, langs, deadline=deadline)
+    for k, (x0, y0, x1, y1) in enumerate(_missed_lines(img, words, page_w), start=1):
+        if _remaining(deadline) < RECOVER_MIN_SECONDS:
+            break
+        pad = (y1 - y0) // 2
+        left, top = max(0, x0 - pad), max(0, y0 - pad)
+        box = (left, top, min(img.width, x1 + pad), min(img.height, y1 + pad))   # không cắt ra ngoài ảnh (PIL tô đen)
+        got = run_tesseract(ImageOps.expand(img.crop(box), border=BORDER, fill=255), langs, psm=7, deadline=deadline)
+        if _usable_recovery(got):
+            words += [{**w, "x": w["x"] + left - BORDER, "y": w["y"] + top - BORDER, "pass": k} for w in got]
+    return words
+
+
+# Đọc một trang: ưu tiên mô hình tiếng Việt (đọc dấu tốt hơn khi KHÔNG trộn tiếng Anh); trang gần như không có dấu
+# (CV tiếng Anh) thì đọc lại bằng mô hình tiếng Anh và giữ bản có độ tin cậy cao hơn
+def _read_page(img, deadline: float | None, page_w: int | None = None) -> list[dict]:
+    page_w = page_w or img.width
+    words = clean_words(_ocr_with_recovery(img, page_w, deadline))
+    if (len(words) >= ENGLISH_MIN_WORDS and _vietnamese_ratio(words) < ENGLISH_MAX_VI_RATIO
+            and ENGLISH_LANG in _installed_langs() and settings.ocr_langs() != ENGLISH_LANG):
+        english = clean_words(_ocr_with_recovery(img, page_w, deadline, ENGLISH_LANG))
+        if mean_confidence(english) > mean_confidence(words):
+            return english
+    return words
+
+
+# Đọc trang có mảng nền tối: đọc RIÊNG từng mảng và phần còn lại để Tesseract không ghép chữ hai vùng vào một dòng
+def _read_regions(img, boxes: list[tuple[int, int, int, int]],
+                  deadline: float | None) -> tuple[list[dict], float | None]:
+    """Trả (từ theo toạ độ ảnh cả trang, vị trí khe cột theo điểm ảnh nếu có thanh bên)."""
+    from PIL import ImageDraw, ImageOps
+
+    if not boxes:
+        return _read_page(img, deadline), None
+    rest = img.copy()
+    draw = ImageDraw.Draw(rest)
+    for box in boxes:
+        draw.rectangle(box, fill=255)
+    words = _read_page(rest, deadline)
+    gutter = None
+    for k, (x0, y0, x1, y1) in enumerate(boxes, start=1):
+        crop = ImageOps.expand(img.crop((x0, y0, x1, y1)), border=BORDER, fill=255)
+        for w in _read_page(crop, deadline, img.width):
+            words.append({**w, "x": w["x"] + x0 - BORDER, "y": w["y"] + y0 - BORDER, "region": k})
+        if y1 - y0 >= img.height * SIDEBAR_MIN_HEIGHT and x1 - x0 <= img.width * SIDEBAR_MAX_WIDTH:
+            gutter = float(x1 if (x0 + x1) / 2 < img.width / 2 else x0)
+    return words, gutter
+
+
+# PDF chỉ là ảnh chụp/quét: mỗi trang có một ảnh phủ gần hết trang (lớp chữ nếu có là do app chụp tự gắn, hay sai dấu)
+def pdf_is_picture(data: bytes) -> bool:
+    """True khi MỌI trang có một ảnh phủ >= PICTURE_COVER diện tích trang. Lỗi đọc file -> False."""
+    import pymupdf as fitz
+
+    try:
+        with fitz.open(stream=data, filetype="pdf") as doc:
+            if doc.page_count == 0:
+                return False
+            for page in doc:
+                area = max(page.rect.width * page.rect.height, 1.0)
+                biggest = max((abs((fitz.Rect(i["bbox"]) & page.rect).get_area()) for i in page.get_image_info()),
+                              default=0.0)
+                if biggest / area < PICTURE_COVER:
+                    return False
+        return True
+    except Exception:
+        return False
+
+
+# DPI dựng một trang PDF (khổ tính bằng điểm, 72 điểm = 1 inch): OCR_DPI, hạ xuống nếu ảnh sẽ vượt MAX_PIXELS
+def _render_dpi(width_pt: float, height_pt: float) -> int:
+    """Kiểm tra TRƯỚC khi dựng: PDF nhỏ có thể khai báo khổ trang khổng lồ (dựng 300 DPI sẽ cần hàng GB bộ nhớ).
+    Phải hạ dưới MIN_RENDER_DPI mới vừa -> TextQualityError."""
+    area_in2 = max(width_pt, 1.0) * max(height_pt, 1.0) / 72 ** 2
+    dpi = min(OCR_DPI, int((MAX_PIXELS / area_in2) ** 0.5))
+    if dpi < MIN_RENDER_DPI:
+        raise TextQualityError(TOO_LARGE_MESSAGE)
+    return dpi
+
+
+# Ảnh từng trang của file: ảnh đơn -> 1 trang; PDF -> dựng từng trang thành ảnh (đã kiểm tra số trang trước)
+def _page_images(data: bytes, filename: str, max_pages: int | None) -> list[bytes]:
+    if not filename.lower().endswith(".pdf"):
+        return [data]
+    import pymupdf as fitz
+
+    with fitz.open(stream=data, filetype="pdf") as doc:
+        if max_pages and doc.page_count > max_pages:
+            raise TooManyPagesError(f"CV dài {doc.page_count} trang, vượt giới hạn {max_pages} trang của bộ đọc "
+                                    "tự động — hãy nhập tay, đối chiếu tab CV gốc.")
+        return [page.get_pixmap(dpi=_render_dpi(page.rect.width, page.rect.height)).tobytes("png") for page in doc]
+
+
+# Đọc CV ảnh / PDF scan bằng OCR thành danh sách dòng như read_lines của PDF; ảnh khó đọc -> TextQualityError
+def read_lines_ocr(data: bytes, filename: str, max_pages: int | None = None) -> tuple[list[Line], dict]:
+    """Trả (dòng, thông tin: pages, two_columns, chars, ocr=True, ocr_conf, ocr_words)."""
+    info = {"pages": 0, "two_columns": False, "chars": 0, "ocr": True, "ocr_conf": 0.0, "ocr_words": 0}
+    lines: list[Line] = []
+    all_words: list[dict] = []
+    for i, png in enumerate(_page_images(data, filename, max_pages)):
+        deadline = time.monotonic() + settings.ocr_timeout()   # OCR_TIMEOUT là hạn cho CẢ trang (mọi lượt đọc)
+        img, boxes = prepare_page(png)
+        words, gutter = _read_regions(img, boxes, deadline)
+        all_words += words
+        scale = PAGE_WIDTH_PT / img.width
+        lines += pdf_text.layout_page(words_to_lines(words, scale, i), PAGE_WIDTH_PT, img.height * scale, info,
+                                      gutter=gutter * scale if gutter is not None else None)
+        info["pages"] = i + 1
+    info["ocr_words"], info["ocr_conf"] = len(all_words), round(mean_confidence(all_words), 1)
+    log.info("OCR xong: %d trang, %d từ, độ tin cậy %.0f%%", info["pages"], info["ocr_words"], info["ocr_conf"])
+    if info["ocr_words"] < MIN_WORDS or info["ocr_conf"] < settings.ocr_min_confidence():
+        raise TextQualityError(f"Ảnh CV khó đọc (độ tin cậy nhận dạng chỉ {info['ocr_conf']:.0f}%) — ảnh có thể mờ, "
+                               "tối, nghiêng nhiều hoặc quá nhỏ. Hãy chụp/quét lại rõ nét, gửi bản PDF, hoặc nhập tay, "
+                               "đối chiếu tab CV gốc.")
+    return pdf_text.finalize_lines(lines, info, source="ocr")

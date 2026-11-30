@@ -178,8 +178,8 @@ body { font-family:"Times New Roman","Liberation Serif",Times,serif; color:var(-
 /* Header */
 .brand { display:flex; align-items:center; justify-content:space-between; padding-bottom:3.5mm; border-bottom:2pt solid var(--navy); }
 .brand img { height:15mm; }
-.brand .right { display:flex; align-items:center; gap:5mm; }
-.brand .co { font-size:9pt; line-height:1.55; padding-right:5mm; border-right:0.8pt solid var(--line); }
+.brand .right { display:flex; align-items:center; gap:3mm; }
+.brand .co { font-size:8.5pt; line-height:1.55; padding-right:3mm; border-right:0.8pt solid var(--line); }
 .brand .co .lbl { color:var(--navy); font-weight:bold; display:inline-block; width:16mm; }
 .brand .doc { text-align:right; font-size:9pt; color:var(--muted); letter-spacing:.06em; text-transform:uppercase; line-height:1.5; }
 .brand .doc b { color:var(--navy); font-size:10.5pt; letter-spacing:.1em; }
