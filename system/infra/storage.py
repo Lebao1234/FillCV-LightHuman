@@ -8,6 +8,8 @@ import os
 import time
 from pathlib import Path
 
+from infra.logging_setup import log_error
+
 log = logging.getLogger("storage")   # giữ tên cũ cho log
 
 DEFAULT_RETENTION_DAYS = 30
@@ -41,8 +43,10 @@ def delete_expired_files(folder: Path, days: int, now: float | None = None) -> l
             try:
                 f.unlink()
                 deleted.append(f)
-            except OSError:
-                log.exception("Không xoá được một file hết hạn trong %s", folder)
+            except OSError as e:
+                # không kèm vết gọi: thông điệp OSError chứa tên file (họ tên ứng viên)
+                log_error(log, "EXPIRED_FILE_DELETE_FAILED", "Không xoá được một file hết hạn trong %s (%s)", folder,
+                          type(e).__name__, exc_info=False)
     if deleted:
         # Chỉ ghi số lượng — tên file là họ tên ứng viên (S6)
         log.info("Đã xoá %d file hồ sơ (PDF/JSON) quá %d ngày trong %s", len(deleted), days, folder)

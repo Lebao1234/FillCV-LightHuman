@@ -13,12 +13,12 @@ export default function Header({ logoB64, companyName = 'Light Human' }) {
         )}
         <div className="id flex items-center gap-4 min-w-0">
           <div className="sep w-px h-7 bg-line hidden sm:block" />
-          <div className="name font-semibold text-ink text-lg tracking-[-0.01em]">
+          <h1 className="name m-0 font-semibold text-ink text-lg tracking-[-0.01em]">
             Hồ sơ ứng viên
             <small className="block text-xs text-muted font-normal mt-0.5">
-              Làm lại CV theo chuẩn Light Human để gửi khách hàng
+              Làm lại CV theo mẫu Light Human để gửi khách hàng
             </small>
-          </div>
+          </h1>
         </div>
       </div>
     </header>

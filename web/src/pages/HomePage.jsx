@@ -18,21 +18,25 @@ function langNoteFor(cv, pdfLang, translation) {
   return `CV gốc ${names[source]} và máy chủ chưa dịch được sang ${names[pdfLang]}: bản này chỉ đổi nhãn và tiêu đề mục, nội dung vẫn là ${names[source]}.`
 }
 
-// Trang chính (/): nạp CV, theo dõi bóc tách; khung phải có 3 tab: bản PDF, CV gốc, chỉnh sửa nội dung
+// Trang chính (/): cột trái nạp CV rồi chỉnh sửa nội dung; cột phải có 2 tab: bản PDF, CV gốc
 export default function HomePage() {
   const {
     isExtracting, isBuildingPdf, queuePos, queueWhat, activeStep, stageLabels, cvData, originalName,
     project, position, pdfLang, elapsedSeconds, summary, error, structureErrors, violations,
     handleSubmitCv, handleReset, isBusy, activeTab, setActiveTab, handleTabKeyDown, pdfData, pdfStatus,
-    handleBuildPdf, runId, keepContact, checkedGenerated, setCheckedGenerated, reviewed, setReviewed,
+    handleBuildPdf, runId, keepContact, formatMode = 'template', reviewed, setReviewed,
     handleChangeLang, handleChangeKeepContact, handleCvChange, setProject, setPosition, photoUrl, setPhotoUrl,
     isDirty, savedAt, handleSaveEdits, handleRevert, translation, isTranslating, translateReport,
     translateError,
   } = useOutletContext()
 
+  const isHeaderFooterOnly = formatMode === 'header_footer'
+  const hasOutput = Boolean(cvData) || (isHeaderFooterOnly && Boolean(pdfData))
+  const showForm = Boolean(cvData) && !isHeaderFooterOnly && !isExtracting
+
   return (
-    <main className="app-grid grid grid-cols-1 lg:grid-cols-[5fr_7fr] gap-6 lg:gap-8 items-start">
-      {/* Cột trái: Trạng thái bóc tách CV (Stateful Pipeline & Dashboard) */}
+    <main className="app-grid grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8 items-start">
+      {/* Cột trái: Đọc CV ứng viên (Stateful Pipeline & Dashboard) */}
       <section className="col-left min-w-0 flex flex-col">
         <ExtractionPanel
           isExtracting={isExtracting}
@@ -48,6 +52,8 @@ export default function HomePage() {
           position={position}
           pdfLang={pdfLang}
           keepContact={keepContact}
+          formatMode={formatMode}
+          hasPdf={Boolean(pdfData)}
           elapsedSeconds={elapsedSeconds}
           summary={summary}
           error={error}
@@ -55,15 +61,45 @@ export default function HomePage() {
           violations={violations}
           onSubmitCv={handleSubmitCv}
           onReset={handleReset}
-        />
+        >
+          {/* Đọc xong: form chỉnh sửa nằm ngay cột trái, cột phải chỉ xem bản PDF / CV gốc */}
+          {showForm && (
+            <ProfileForm
+              cv={cvData}
+              onChangeCv={handleCvChange}
+              project={project}
+              onChangeProject={setProject}
+              position={position}
+              onChangePosition={setPosition}
+              runId={runId}
+              photoUrl={photoUrl}
+              onChangePhoto={setPhotoUrl}
+              isDirty={isDirty}
+              isSaving={isBuildingPdf}
+              savedAt={savedAt}
+              saveError={error}
+              structureErrors={structureErrors}
+              violations={violations}
+              onSave={handleSaveEdits}
+              onRevert={handleRevert}
+              onViewPdf={activeTab !== 'pdf' ? () => setActiveTab('pdf') : undefined}
+              translationAvailable={Boolean(translation?.available)}
+              isTranslating={isTranslating}
+              translateReport={translateReport}
+              translateError={translateError}
+              lang={pdfLang}
+              onChangeLang={handleChangeLang}
+            />
+          )}
+        </ExtractionPanel>
       </section>
 
       {/* Cột phải: Hồ sơ PDF & Các tab chức năng */}
-      <section className="col-right min-w-0 flex flex-col">
+      <section className="col-right min-w-0 flex flex-col lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
         <div className="lh-ph flex items-center justify-between h-10 mb-3">
-          <div className="h text-md font-semibold text-ink uppercase tracking-[0.06em] flex items-center gap-2 after:content-[''] after:w-3.5 after:h-0.5 after:bg-gold">
+          <h2 className="h">
             Hồ sơ PDF
-          </div>
+          </h2>
         </div>
 
         {isBusy ? (
@@ -74,7 +110,7 @@ export default function HomePage() {
             queueWhat={queueWhat || (isBuildingPdf ? 'dựng PDF' : 'đọc CV')}
             labels={stageLabels}
           />
-        ) : !cvData ? (
+        ) : !hasOutput ? (
           <StageScreen busy={false} />
         ) : (
           <div>
@@ -115,48 +151,17 @@ export default function HomePage() {
                   violations={violations}
                   status={pdfStatus}
                   isBuilding={isBuildingPdf}
-                  onUpdatePdf={() => handleBuildPdf(cvData, runId, project, position, pdfLang, keepContact)}
-                  checkedGenerated={checkedGenerated}
-                  setCheckedGenerated={setCheckedGenerated}
+                  onUpdatePdf={() => handleBuildPdf(cvData, runId, project, position, pdfLang, keepContact, formatMode)}
                   reviewed={reviewed}
                   setReviewed={setReviewed}
                   pdfLang={pdfLang}
                   onChangeLang={handleChangeLang}
                   isTranslating={isTranslating}
                   translateError={translateError}
-                  langNote={langNoteFor(cvData, pdfLang, translation)}
+                  langNote={isHeaderFooterOnly ? '' : langNoteFor(cvData, pdfLang, translation)}
                   keepContact={keepContact}
-                  contactMissing={!(cvData.facts || []).some((f) => CONTACT_LABELS.includes(f.label))}
+                  contactMissing={!isHeaderFooterOnly && !(cvData?.facts || []).some((f) => CONTACT_LABELS.includes(f.label))}
                   onChangeKeepContact={handleChangeKeepContact}
-                />
-              )}
-
-              {activeTab === 'edit' && (
-                <ProfileForm
-                  cv={cvData}
-                  onChangeCv={handleCvChange}
-                  project={project}
-                  onChangeProject={setProject}
-                  position={position}
-                  onChangePosition={setPosition}
-                  runId={runId}
-                  photoUrl={photoUrl}
-                  onChangePhoto={setPhotoUrl}
-                  isDirty={isDirty}
-                  isSaving={isBuildingPdf}
-                  savedAt={savedAt}
-                  saveError={error}
-                  structureErrors={structureErrors}
-                  violations={violations}
-                  onSave={handleSaveEdits}
-                  onRevert={handleRevert}
-                  onViewPdf={() => setActiveTab('pdf')}
-                  translationAvailable={Boolean(translation?.available)}
-                  isTranslating={isTranslating}
-                  translateReport={translateReport}
-                  translateError={translateError}
-                  lang={pdfLang}
-                  onChangeLang={handleChangeLang}
                 />
               )}
 

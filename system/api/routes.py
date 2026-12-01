@@ -42,6 +42,17 @@ def _cache_preview(pdf_hash: str, page: int, png_bytes: bytes) -> None:
     _preview_cache[(pdf_hash, page)] = png_bytes
 
 
+# JSON báo lỗi phía máy chủ: câu tiếng Việt + mã loại lỗi + mã riêng của lần lỗi (tìm được trong app_errors.jsonl)
+def _server_error(message: str, code: str, error_id: str | None, status_code: int = 500) -> JSONResponse:
+    return JSONResponse({"error": message, "error_code": code, "error_id": error_id}, status_code=status_code)
+
+
+# Câu báo lỗi dựng PDF cho người dùng: chỉ dùng thông điệp viết sẵn của RenderError, lỗi khác dùng câu chung
+def _render_message(exc: Exception, fallback: str) -> str:
+    """Không trả str(exc) của lỗi bất kỳ: có thể chứa đường dẫn máy chủ hoặc nội dung hồ sơ."""
+    return str(exc) if isinstance(exc, render.RenderError) else fallback
+
+
 # Kiểm tra sức khoẻ của ứng dụng
 async def health(request: Request) -> JSONResponse:
     """Kiểm tra server còn sống, thay thế /_stcore/health của Streamlit."""
@@ -57,7 +68,7 @@ async def get_config(request: Request) -> JSONResponse:
         cropped.save(buf, "PNG", optimize=True)
         logo_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
     except Exception:
-        log.exception("Không tạo được logo header base64")
+        logging_setup.log_error(log, "CONFIG_LOGO_FAILED", "Không tạo được logo header base64")
         logo_b64 = ""
 
     return JSONResponse({
@@ -72,8 +83,8 @@ async def get_config(request: Request) -> JSONResponse:
             "source": "vi",
             "target": "en",
             "engine": nmt.engine_name() if nmt.is_available() else "",
-            "targets": list(nmt.supported_targets()),     # ngôn ngữ đích dịch được: offline ["en"], online ["en", "vi"]
-            "online": nmt.is_online() if nmt.is_available() else False,   # True = nội dung đoạn dịch gửi ra dịch vụ ngoài
+            "targets": list(nmt.supported_targets()),     # ngôn ngữ đích dịch được: ["en"], có thêm mô hình en-vi thì ["en", "vi"]
+            "online": nmt.is_online() if nmt.is_available() else False,   # luôn False: dịch chạy offline trên máy chủ
         },
     })
 
@@ -198,6 +209,10 @@ async def extract_cv(request: Request) -> Response:
                 elapsed = round(time.monotonic() - t0, 2)
                 loop.call_soon_threadsafe(event_queue.put_nowait, ("result", (res, elapsed)))
             except Exception as exc:
+                if not getattr(exc, "error_id", None):          # lỗi lọt qua read_cv mà chưa được ghi log
+                    logging_setup.tag_error(exc, "CV_READ_FAILED", logging_setup.log_error(
+                        log, "CV_READ_FAILED", "Lỗi khi đọc CV %s (%s)", logging_setup.mask_filename(filename),
+                        type(exc).__name__))
                 loop.call_soon_threadsafe(event_queue.put_nowait, ("exception", exc))
 
         asyncio.create_task(asyncio.to_thread(run_extraction))
@@ -226,7 +241,9 @@ async def extract_cv(request: Request) -> Response:
             elif item_type == "exception":
                 err = item_data
                 error_msg = str(err) if isinstance(err, (pipeline.CVReadError, extraction.ExtractionError)) else pipeline.read_error_message(err)
-                yield f"event: error\ndata: {json.dumps({'error': error_msg}, ensure_ascii=False)}\n\n"
+                error_data = {"error": error_msg, "error_code": getattr(err, "error_code", None),
+                              "error_id": getattr(err, "error_id", None)}
+                yield f"event: error\ndata: {json.dumps(error_data, ensure_ascii=False)}\n\n"
                 break
 
     return StreamingResponse(
@@ -314,8 +331,10 @@ async def translate_cv(request: Request) -> JSONResponse:
     except nmt.TranslatorUnavailable as e:
         return JSONResponse({"error": str(e)}, status_code=503)
     except Exception:
-        log.exception("Dịch máy thất bại")   # chỉ ghi loại lỗi + vết gọi, không ghi nội dung CV
-        return JSONResponse({"error": "Dịch máy gặp lỗi. Vui lòng thử lại; nếu vẫn lỗi hãy báo quản trị viên."}, status_code=500)
+        # chỉ ghi loại lỗi + vết gọi, không ghi nội dung CV
+        error_id = logging_setup.log_error(log, "TRANSLATE_FAILED", "Dịch máy thất bại")
+        return _server_error("Dịch máy gặp lỗi. Vui lòng thử lại; nếu vẫn lỗi hãy báo quản trị viên.",
+                             "TRANSLATE_FAILED", error_id)
 
     return JSONResponse({
         "cv": result.cv,
@@ -326,23 +345,197 @@ async def translate_cv(request: Request) -> JSONResponse:
     })
 
 
+# Lưu kết quả dựng PDF vào phiên và tạo response chuẩn cho client
+def _finalize_pdf_response(
+    run: RunData,
+    pdf_res: pipeline.PdfResult,
+    fingerprint: str,
+    cv: dict | None,
+    project: str,
+    position: str,
+    keep_contact: bool,
+    extra: dict | None = None,
+) -> JSONResponse:
+    """Cập nhật run_store, đếm số trang, tính pdf_status và trả JSONResponse thống nhất."""
+    run.pdf_bytes = pdf_res.pdf_bytes
+    run.pdf_name = pdf_res.filename
+    run.pdf_cv = cv
+    run.pdf_lang = pdf_res.lang
+    run.pdf_fingerprint = fingerprint
+    run.checklist = pdf_res.checklist
+    run.summary = pdf_res.summary
+    run.project = project
+    run.position = position
+    run.keep_contact = keep_contact
+
+    import pymupdf as fitz
+    with fitz.open(stream=pdf_res.pdf_bytes, filetype="pdf") as doc:
+        page_count = doc.page_count
+
+    status_obj = pdf_status.compute_status(
+        has_pdf=True,
+        pdf_fingerprint=fingerprint,
+        current_fingerprint=fingerprint,
+        checklist=pdf_res.checklist,
+        has_violations=False,
+        has_structure_errors=False,
+        reviewed=False,
+    )
+
+    payload = {
+        "run_id": run.run_id,
+        "format_mode": run.format_mode,
+        "filename": pdf_res.filename,
+        "fingerprint": fingerprint,
+        "lang": pdf_res.lang,
+        "page_count": page_count,
+        "summary": pdf_res.summary,
+        "checklist": pdf_res.checklist,
+        "cv": cv,
+        "status": {
+            "outdated": status_obj.outdated,
+            "pdf_dirty": status_obj.pdf_dirty,
+            "can_download": status_obj.can_download,
+            "pill_kind": status_obj.pill_kind,
+            "pill_text": status_obj.pill_text,
+        },
+    }
+    if extra:
+        payload.update(extra)
+    return JSONResponse(payload)
+
+
+# Chèn header & footer Light Human trực tiếp lên CV gốc (giữ nguyên bố cục)
+async def apply_header_footer(request: Request) -> Response:
+    """Nhận file CV gốc (PDF/ảnh), giữ nguyên kiểu CV và chỉ chèn header & footer Light Human."""
+    content_type = request.headers.get("content-type", "")
+    if "multipart/form-data" not in content_type:
+        return JSONResponse({"error": "Yêu cầu phải là multipart/form-data."}, status_code=400)
+
+    try:
+        form = await request.form()
+    except Exception:
+        return JSONResponse({"error": "Dữ liệu gửi lên không đúng định dạng."}, status_code=400)
+
+    file_field = form.get("file")
+    if not file_field or not hasattr(file_field, "read"):
+        return JSONResponse({"error": "Chị vui lòng đính kèm file CV trước khi gửi."}, status_code=400)
+
+    filename = getattr(file_field, "filename", "") or "cv"
+    project = str(form.get("project") or "").strip()
+    position = str(form.get("position") or "").strip()
+    lang = str(form.get("lang") or "vi").strip().lower()
+    if lang not in ("vi", "en"):
+        lang = "vi"
+    keep_contact = str(form.get("keep_contact") or "").strip().lower() in {"1", "true", "yes", "on"}
+
+    file_bytes = await file_field.read()
+    if not file_bytes:
+        return JSONResponse({"error": "File CV rỗng, vui lòng chọn file khác."}, status_code=400)
+
+    try:
+        extraction.check_file(file_bytes, filename)
+    except extraction.ExtractionError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+    ext = Path(filename).suffix.lower()
+    if ext not in (".pdf", *settings.IMAGE_EXTENSIONS):
+        return JSONResponse(
+            {"error": "Chế độ chỉ chèn header & footer hiện hỗ trợ file PDF hoặc ảnh (PNG, JPG). Với file DOCX, vui lòng lưu thành PDF trước khi tải lên."},
+            status_code=400,
+        )
+
+    run_id = logging_setup.new_run_id()
+    logging_setup.set_run_id(run_id)
+    log.info("Nhận CV %s chế độ header & footer (%.0f KB, keep_contact=%s)",
+             logging_setup.mask_filename(filename), len(file_bytes) / 1024, keep_contact)
+
+    run = run_store.get_or_create(run_id)
+    run.original_bytes = file_bytes
+    run.original_name = filename
+    run.project = project
+    run.position = position
+    run.format_mode = "header_footer"
+    run.keep_contact = keep_contact
+
+    t0 = time.monotonic()
+
+    def do_build():
+        logging_setup.set_run_id(run_id)
+        return pipeline.make_header_footer_pdf(
+            file_bytes, filename, project, position, lang=lang, keep_contact=keep_contact
+        )
+
+    try:
+        pdf_res = await asyncio.to_thread(do_build)
+    except pipeline.RenderQueueTimeout as e:
+        return JSONResponse({"error": str(e)}, status_code=429)
+    except Exception as e:
+        error_id = logging_setup.log_error(log, "HEADER_FOOTER_FAILED", "Chèn header & footer thất bại %s",
+                                           logging_setup.mask_filename(filename))
+        return _server_error(_render_message(e, "Chưa chèn được đầu trang và chân trang cho file CV này. Hãy thử lại; "
+                                                "nếu vẫn lỗi hãy báo quản trị viên."), "HEADER_FOOTER_FAILED", error_id)
+
+    elapsed = round(time.monotonic() - t0, 2)
+    fingerprint = pipeline.header_footer_fingerprint(file_bytes, project, position, lang, keep_contact=keep_contact)
+    return _finalize_pdf_response(
+        run,
+        pdf_res,
+        fingerprint,
+        cv=None,
+        project=project,
+        position=position,
+        keep_contact=keep_contact,
+        extra={"original_filename": filename, "elapsed_seconds": elapsed},
+    )
+
+
 # Dựng file PDF cho hồ sơ
 async def build_pdf(request: Request) -> Response:
-    """Dựng PDF từ hồ sơ đang sửa, kiểm tra checklist và tính toán trạng thái."""
+    """Dựng PDF từ hồ sơ đang sửa (hoặc dựng lại chế độ header_footer từ file gốc)."""
     try:
         body = await request.json()
     except Exception:
         return JSONResponse({"error": "Dữ liệu JSON không hợp lệ."}, status_code=400)
 
     run_id = str(body.get("run_id") or "")
-    cv = body.get("cv")
-    if not cv:
-        return JSONResponse({"error": "Thiếu dữ liệu hồ sơ CV."}, status_code=400)
+    run = run_store.get_or_create(run_id) if run_id else RunData(run_id=logging_setup.new_run_id())
+    logging_setup.set_run_id(run.run_id)
 
     project = str(body.get("project") or "")
     position = str(body.get("position") or "")
     lang = str(body.get("lang") or "vi")
     keep_contact = bool(body.get("keep_contact", False))
+    format_mode = str(body.get("format_mode") or run.format_mode or "template")
+
+    if format_mode == "header_footer":
+        if not run.original_bytes:
+            return JSONResponse({"error": "Không tìm thấy file CV gốc để chèn header & footer."}, status_code=404)
+        run.format_mode = "header_footer"
+
+        def do_build_hf():
+            logging_setup.set_run_id(run.run_id)
+            return pipeline.make_header_footer_pdf(
+                run.original_bytes, run.original_name, project, position, lang=lang, keep_contact=keep_contact
+            )
+
+        try:
+            pdf_res = await asyncio.to_thread(do_build_hf)
+        except pipeline.RenderQueueTimeout as e:
+            return JSONResponse({"error": str(e)}, status_code=429)
+        except Exception as e:
+            error_id = logging_setup.log_error(log, "HEADER_FOOTER_FAILED", "Dựng lại PDF header & footer thất bại")
+            return _server_error(_render_message(e, "Dựng PDF thất bại. Hãy thử lại; nếu vẫn lỗi hãy báo quản trị viên."),
+                                 "HEADER_FOOTER_FAILED", error_id)
+
+        fingerprint = pipeline.header_footer_fingerprint(
+            run.original_bytes, project, position, lang, keep_contact=keep_contact
+        )
+        return _finalize_pdf_response(run, pdf_res, fingerprint, None, project, position, keep_contact)
+
+    cv = body.get("cv")
+    if not cv:
+        return JSONResponse({"error": "Thiếu dữ liệu hồ sơ CV."}, status_code=400)
 
     # PDF luôn dựng từ hồ sơ đã dọn + chuẩn hoá (không còn dòng trống); sai cấu trúc thì không dựng
     cv, structure_errors = pipeline.validate_structure(cv)
@@ -351,9 +544,6 @@ async def build_pdf(request: Request) -> Response:
             {"error": "Hồ sơ chưa hợp lệ nên chưa lưu và dựng PDF được: " + "; ".join(structure_errors)},
             status_code=400,
         )
-
-    run = run_store.get_or_create(run_id) if run_id else RunData(run_id=logging_setup.new_run_id())
-    logging_setup.set_run_id(run.run_id)
 
     # Chạy make_pdf trong worker thread
     def do_build():
@@ -373,56 +563,12 @@ async def build_pdf(request: Request) -> Response:
     except pipeline.RenderQueueTimeout as e:
         return JSONResponse({"error": str(e)}, status_code=429)
     except Exception as e:
-        log.exception("Dựng PDF thất bại")
-        return JSONResponse({"error": f"Dựng PDF thất bại. {str(e)}"}, status_code=400)
+        error_id = logging_setup.log_error(log, "PDF_BUILD_FAILED", "Dựng PDF thất bại")
+        return _server_error(_render_message(e, "Dựng PDF thất bại. Hãy thử lại; nếu vẫn lỗi hãy báo quản trị viên."),
+                             "PDF_BUILD_FAILED", error_id)
 
     fingerprint = pipeline.content_fingerprint(cv, project, position, run.photo, lang, keep_contact=keep_contact)
-
-    # Lưu vào run_store
-    run.pdf_bytes = pdf_res.pdf_bytes
-    run.pdf_name = pdf_res.filename
-    run.pdf_cv = cv
-    run.pdf_lang = pdf_res.lang
-    run.pdf_fingerprint = fingerprint
-    run.checklist = pdf_res.checklist
-    run.summary = pdf_res.summary
-    run.project = project
-    run.position = position
-
-    # Đếm số trang PDF
-    import pymupdf as fitz
-    with fitz.open(stream=pdf_res.pdf_bytes, filetype="pdf") as doc:
-        page_count = doc.page_count
-
-    # Tính trạng thái ban đầu
-    status_obj = pdf_status.compute_status(
-        has_pdf=True,
-        pdf_fingerprint=fingerprint,
-        current_fingerprint=fingerprint,
-        checklist=pdf_res.checklist,
-        has_violations=False,
-        has_structure_errors=False,
-        checked_generated=False,
-        reviewed=False,
-    )
-
-    return JSONResponse({
-        "run_id": run.run_id,
-        "filename": pdf_res.filename,
-        "fingerprint": fingerprint,
-        "lang": pdf_res.lang,
-        "page_count": page_count,
-        "summary": pdf_res.summary,
-        "checklist": pdf_res.checklist,
-        "cv": cv,
-        "status": {
-            "outdated": status_obj.outdated,
-            "pdf_dirty": status_obj.pdf_dirty,
-            "can_download": status_obj.can_download,
-            "pill_kind": status_obj.pill_kind,
-            "pill_text": status_obj.pill_text,
-        },
-    })
+    return _finalize_pdf_response(run, pdf_res, fingerprint, cv, project, position, keep_contact)
 
 
 # Tính toán trạng thái thanh status bar và nút tải
@@ -439,7 +585,6 @@ async def get_pdf_status(request: Request) -> JSONResponse:
     checklist = body.get("checklist")
     has_violations = bool(body.get("has_violations"))
     has_structure_errors = bool(body.get("has_structure_errors"))
-    checked_generated = bool(body.get("checked_generated"))
     reviewed = bool(body.get("reviewed"))
 
     st = pdf_status.compute_status(
@@ -449,7 +594,6 @@ async def get_pdf_status(request: Request) -> JSONResponse:
         checklist=checklist,
         has_violations=has_violations,
         has_structure_errors=has_structure_errors,
-        checked_generated=checked_generated,
         reviewed=reviewed,
     )
 
@@ -460,6 +604,25 @@ async def get_pdf_status(request: Request) -> JSONResponse:
         "pill_kind": st.pill_kind,
         "pill_text": st.pill_text,
     })
+
+
+# Trả về file PDF gốc (inline) để trình duyệt hiển thị trình xem PDF cho phép chọn/copy chữ
+async def preview_original_file(request: Request) -> Response:
+    """Trả về nguyên bản file PDF gốc với Content-Disposition inline."""
+    run_id = request.path_params.get("run_id", "")
+    run = run_store.get(run_id)
+    if not run or not run.original_bytes:
+        return JSONResponse({"error": "Không tìm thấy phiên xử lý hoặc file gốc."}, status_code=404)
+
+    ext = Path(run.original_name).suffix.lower()
+    if ext != ".pdf":
+        return JSONResponse({"error": "Chỉ hỗ trợ xem trực tiếp file PDF gốc."}, status_code=400)
+
+    return Response(
+        run.original_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'inline; filename="cv-goc.pdf"'},
+    )
 
 
 # Xem trước hình ảnh một trang của file CV gốc
@@ -491,8 +654,9 @@ async def preview_original_page(request: Request) -> Response:
             png_bytes = pix.tobytes("png")
         return Response(png_bytes, media_type="image/png")
     except Exception:
-        log.exception("Không xem trước được file gốc %s", logging_setup.mask_filename(run.original_name))
-        return JSONResponse({"error": "Không xem trước được file gốc."}, status_code=400)
+        error_id = logging_setup.log_error(log, "PREVIEW_ORIGINAL_FAILED", "Không xem trước được file gốc %s",
+                                           logging_setup.mask_filename(run.original_name))
+        return _server_error("Không xem trước được file gốc.", "PREVIEW_ORIGINAL_FAILED", error_id, 400)
 
 
 # Lấy thông tin số trang và trạng thái xem trước của CV gốc
@@ -531,6 +695,9 @@ async def preview_original_info(request: Request) -> JSONResponse:
             "message": None,
         })
     except Exception:
+        # file có mật khẩu/định dạng lạ: vẫn trả kết quả "không xem trước được", nhưng để lại dấu vết trong log
+        logging_setup.log_error(log, "PREVIEW_ORIGINAL_INFO_FAILED", "Không đọc được số trang file gốc %s",
+                                logging_setup.mask_filename(run.original_name), level=logging.WARNING)
         return JSONResponse({
             "page_count": 0,
             "file_type": "unknown",
@@ -567,8 +734,8 @@ async def preview_pdf_page(request: Request) -> Response:
         _cache_preview(pdf_hash, page_num, png_bytes)
         return Response(png_bytes, media_type="image/png")
     except Exception:
-        log.exception("Không tạo được ảnh xem trước PDF")
-        return JSONResponse({"error": "Không tạo được ảnh xem trước PDF."}, status_code=400)
+        error_id = logging_setup.log_error(log, "PREVIEW_PDF_FAILED", "Không tạo được ảnh xem trước PDF")
+        return _server_error("Không tạo được ảnh xem trước PDF.", "PREVIEW_PDF_FAILED", error_id, 400)
 
 
 # Lấy thông tin số trang của bản PDF đã dựng
@@ -585,6 +752,8 @@ async def preview_pdf_info(request: Request) -> JSONResponse:
             count = doc.page_count
         return JSONResponse({"page_count": count})
     except Exception:
+        logging_setup.log_error(log, "PREVIEW_PDF_INFO_FAILED", "Không đọc được số trang PDF đã dựng",
+                                level=logging.WARNING)
         return JSONResponse({"page_count": 0})
 
 
@@ -651,8 +820,9 @@ async def crop_photo(request: Request) -> JSONResponse:
     except extraction.ExtractionError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
     except Exception:
-        log.exception("Không đọc được ảnh chân dung tải lên %s", logging_setup.mask_filename(filename))
-        return JSONResponse({"error": "Không đọc được file ảnh này, hãy thử ảnh khác."}, status_code=400)
+        error_id = logging_setup.log_error(log, "PHOTO_READ_FAILED", "Không đọc được ảnh chân dung tải lên %s",
+                                           logging_setup.mask_filename(filename))
+        return _server_error("Không đọc được file ảnh này, hãy thử ảnh khác.", "PHOTO_READ_FAILED", error_id, 400)
 
 
 # Xem trước ảnh chân dung của phiên

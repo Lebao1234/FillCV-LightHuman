@@ -1,5 +1,7 @@
 
 import Field from '../Field.jsx'
+import { RowList } from './parts.jsx'
+
 // Thành phần chỉnh sửa thông tin chung của ứng viên (họ tên, chức danh, năm sinh, giới tính, thông tin nhanh)
 export default function GeneralInfoEditor({ cv, onChange }) {
   const updateField = (field, value) => {
@@ -22,14 +24,12 @@ export default function GeneralInfoEditor({ cv, onChange }) {
   }
 
   return (
-    <div className="mb-6">
-      <div className="flex items-center mb-3">
-        <h4 className="m-0">Thông tin chung</h4>
-      </div>
+    <section className="form-block">
+      <h3>Thông tin chung</h3>
 
       <div className="form-row mb-3">
-        <Field label={<>Họ và tên <span className="text-err">*</span></>}>
-<input
+        <Field label="Họ và tên (bắt buộc)">
+          <input
             type="text"
             className="form-input"
             value={cv.full_name || ''}
@@ -37,8 +37,8 @@ export default function GeneralInfoEditor({ cv, onChange }) {
           />
         </Field>
 
-        <Field label={<>Chức danh</>}>
-<input
+        <Field label="Chức danh">
+          <input
             type="text"
             className="form-input"
             value={cv.target_title || ''}
@@ -48,8 +48,8 @@ export default function GeneralInfoEditor({ cv, onChange }) {
       </div>
 
       <div className="form-row mb-3">
-        <Field label={<>Năm sinh</>}>
-<input
+        <Field label="Năm sinh">
+          <input
             type="number"
             className="form-input"
             value={cv.birth_year || ''}
@@ -57,60 +57,32 @@ export default function GeneralInfoEditor({ cv, onChange }) {
           />
         </Field>
 
-        <Field label={<>Giới tính</>}>
-<input
+        <Field label="Giới tính">
+          <input
             type="text"
             className="form-input"
             value={cv.gender || ''}
             onChange={(e) => updateField('gender', e.target.value)}
-            placeholder="Nam / Nữ"
-            aria-label="Nam / Nữ"
+            placeholder="Nam hoặc Nữ"
           />
         </Field>
       </div>
 
-      {/* Thông tin nhanh khác (facts) */}
-      <div className="mt-3">
-        <div className="flex justify-between items-center mb-2">
-          <span className="text-sm font-medium text-muted">
-            Thông tin nhanh khác (vd: Mong muốn)
-          </span>
-          <button type="button" className="btn btn-tertiary text-xs" onClick={addFact}>
-            + Thêm dòng
-          </button>
-        </div>
-
-        {(cv.facts || []).map((fact, idx) => (
-          <div key={idx} className="grid grid-cols-[1fr_2fr_auto] gap-2 mb-2 items-center">
-            <input
-              type="text"
-              className="form-input"
-              placeholder="Nhãn (vd: Mong muốn)"
-              aria-label="Nhãn (vd: Mong muốn)"
-              value={fact.label || ''}
-              onChange={(e) => handleFactsChange(idx, 'label', e.target.value)}
-            />
-            <input
-              type="text"
-              className="form-input"
-              placeholder="Nội dung"
-              aria-label="Nội dung"
-              value={fact.value || ''}
-              onChange={(e) => handleFactsChange(idx, 'value', e.target.value)}
-            />
-            <button
-              type="button"
-              className="btn btn-tertiary text-err p-1"
-              onClick={() => removeFact(idx)}
-              title="Xoá dòng"
-              aria-label="Xoá dòng"
-            >
-              ✕
-            </button>
-          </div>
-        ))}
-      </div>
-    </div>
+      {/* Dòng thông tin thêm (facts): hiện cạnh năm sinh, giới tính ở đầu hồ sơ */}
+      <div className="form-label form-label-sm mb-1">Dòng thông tin thêm</div>
+      <RowList
+        layout="pair"
+        columns={[
+          { key: 'label', label: 'Tên dòng', placeholder: 'Ví dụ: Mong muốn' },
+          { key: 'value', label: 'Nội dung' },
+        ]}
+        rows={cv.facts || []}
+        onChangeCell={handleFactsChange}
+        onRemove={removeFact}
+        onAdd={addFact}
+        addLabel="Thêm dòng thông tin"
+      />
+    </section>
   )
 }
 

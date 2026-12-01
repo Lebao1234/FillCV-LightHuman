@@ -18,6 +18,7 @@ import subprocess
 import time
 
 from infra import settings
+from infra.logging_setup import log_error
 from services.extraction.rules import pdf_text, rulebook
 from services.extraction.rules.pdf_text import Line, Span, TextQualityError, TooManyPagesError
 
@@ -29,7 +30,7 @@ TOO_LARGE_MESSAGE = ("Ảnh/trang CV quá lớn để nhận dạng chữ — h�
 log = logging.getLogger("app")
 
 OCR_DPI = 300                  # DPI báo cho Tesseract; ảnh được co/giãn về cỡ tương ứng khổ A4
-PAGE_WIDTH_PT = 595.0          # bề rộng trang quy chiếu (A4, điểm) để toạ độ/cỡ chữ OCR cùng thang với PDF
+PAGE_WIDTH_PT = 600          # bề rộng trang quy chiếu (A4, điểm) để toạ độ/cỡ chữ OCR cùng thang với PDF
 LONG_SIDE_MIN = 2200           # cạnh dài của ảnh nhỏ hơn mức này (px) thì phóng to
 LONG_SIDE_MAX = 3600           # lớn hơn thì thu nhỏ (giữ thời gian đọc ổn định)
 MAX_UPSCALE = 3.0              # không phóng to quá số lần này (ảnh quá nhỏ phóng nữa cũng không rõ thêm)
@@ -83,7 +84,10 @@ def _installed_langs() -> frozenset[str]:
         return frozenset()
     try:
         out = subprocess.run([exe, "--list-langs"], capture_output=True, timeout=15, text=True, encoding="utf-8")
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError) as e:
+        # OCR sẽ tự tắt: phải để lại dấu vết, nếu không ảnh/PDF scan chuyển nhập tay mà không ai biết vì sao
+        log_error(log, "OCR_UNAVAILABLE", "Không hỏi được danh sách ngôn ngữ của Tesseract (%s) — OCR bị tắt",
+                  type(e).__name__)
         return frozenset()
     return frozenset(l.strip() for l in out.stdout.splitlines()[1:] if l.strip())
 
@@ -374,18 +378,20 @@ def _fix_date_token(text: str) -> str:
 
 # Dòng dạng "<ký hiệu ngắn> TIÊU ĐỀ IN HOA": ký hiệu đầu dòng là biểu tượng của tiêu đề (CV thiết kế), không phải chữ
 def _icon_before_heading(ws: list[dict]) -> bool:
-    """Biểu tượng đọc ra chữ thường/ký hiệu ("e", "@") -> bỏ. Đọc ra chữ HOA ("(ÉP", "ĐI") thì dễ nhầm với chữ đầu
-    tiêu đề ("KỸ NĂNG") -> chỉ bỏ khi phần còn lại khớp bảng tiêu đề còn cả dòng thì không."""
+    """Biểu tượng đọc ra chữ thường/ký hiệu ("e", "@") -> bỏ. Đọc ra chữ HOA ("(ÉP", "ĐI", "O") thì chỉ bỏ khi phần
+    còn lại khớp bảng tiêu đề còn cả dòng thì không."""
     if len(ws) < 2 or len(ws[0]["text"]) > 3:
         return False
     # ký hiệu rời giữa biểu tượng và tiêu đề ("@ : MỤC TIÊU") bỏ qua; chính nó bị bỏ ở lượt xét kế tiếp
-    rest = [w["text"] for w in ws[1:] if any(c.isalnum() for c in w["text"])]
-    if not rest or not all(t.isalpha() and t.isupper() and len(t) >= 2 for t in rest):
+    rest_tokens = [w["text"] for w in ws[1:] if any(c.isalnum() for c in w["text"])]
+    if not rest_tokens:
         return False
-    known = bool(rulebook.match_heading(" ".join(rest)))
-    if not ws[0]["text"].isupper():
-        return len(rest) >= 2 or known
-    return known and not rulebook.match_heading(" ".join([ws[0]["text"], *rest]))
+    known = bool(rulebook.match_heading(" ".join(rest_tokens)))
+    if known and not rulebook.match_heading(" ".join([ws[0]["text"], *rest_tokens])):
+        return True
+    if not all(t.isalpha() and t.isupper() and len(t) >= 2 for t in rest_tokens):
+        return False
+    return not ws[0]["text"].isupper() and len(rest_tokens) >= 2
 
 
 # Làm sạch kết quả Tesseract: đổi dấu đầu dòng bị đọc nhầm ("e", "se", "¢"...) về "•", bỏ rác quanh khung ảnh/hoạ tiết, sửa ngày
@@ -573,21 +579,34 @@ def _read_regions(img, boxes: list[tuple[int, int, int, int]],
 
 # PDF chỉ là ảnh chụp/quét: mỗi trang có một ảnh phủ gần hết trang (lớp chữ nếu có là do app chụp tự gắn, hay sai dấu)
 def pdf_is_picture(data: bytes) -> bool:
-    """True khi MỌI trang có một ảnh phủ >= PICTURE_COVER diện tích trang. Lỗi đọc file -> False."""
+    """True khi MỌI trang là ảnh chụp/quét (ảnh phủ >= PICTURE_COVER và không có lớp chữ vector thật; chỉ có lớp chữ ẩn `3 Tr` / `GlyphLessFont` hoặc rỗng).
+
+    PDF thiết kế trên Canva/Figma có ảnh nền phủ 100% nhưng vẫn có chữ vector sắc nét phía trên -> trả False để đọc thẳng bằng pdf_text.
+    """
     import pymupdf as fitz
 
     try:
         with fitz.open(stream=data, filetype="pdf") as doc:
             if doc.page_count == 0:
                 return False
+            has_visible_vector_text = True
             for page in doc:
                 area = max(page.rect.width * page.rect.height, 1.0)
                 biggest = max((abs((fitz.Rect(i["bbox"]) & page.rect).get_area()) for i in page.get_image_info()),
                               default=0.0)
                 if biggest / area < PICTURE_COVER:
                     return False
-        return True
-    except Exception:
+                txt = page.get_text("text").strip()
+                contents = page.read_contents() or b""
+                has_hidden_ocr = bool(re.search(rb"\b3\s+Tr\b", contents))
+                fonts = {f[3] or "" for f in page.get_fonts()}
+                has_glyphless = any("glyphless" in f.lower() for f in fonts)
+                if len(txt) < pdf_text.MIN_CHARS or has_hidden_ocr or has_glyphless:
+                    has_visible_vector_text = False
+        return not has_visible_vector_text
+    except Exception as e:
+        log_error(log, "PICTURE_PDF_CHECK_FAILED", "Không kiểm tra được PDF có phải ảnh chụp không (%s) — đọc theo "
+                  "lớp chữ", type(e).__name__, level=logging.WARNING)
         return False
 
 

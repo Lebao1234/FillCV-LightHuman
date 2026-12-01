@@ -56,7 +56,20 @@
 {%- endmacro %}
 
 {%- macro section_tags(sec) -%}
-  <div class="tags">{% for t in sec.tags %}<span class="tag">{{ t }}</span>{% endfor %}</div>
+  {%- set ns = namespace(wide=false) -%}
+  {%- for tg in sec.tags -%}
+    {%- if tg|length > 45 -%}{%- set ns.wide = true -%}{%- endif -%}
+  {%- endfor -%}
+  <div class="tags{{ ' tags-wide' if ns.wide }}">
+  {%- for tg in sec.tags -%}
+    {%- if ns.wide and ':' in tg and tg.split(':', 1)[0]|length <= 45 and tg.split(':', 1)[1]|trim -%}
+      {%- set parts = tg.split(':', 1) -%}
+      <span class="tag tag-wide"><span class="k">{{ parts[0] }}:</span> {{ parts[1]|trim|bold }}</span>
+    {%- else -%}
+      <span class="tag{{ ' tag-wide' if ns.wide }}">{{ tg|bold }}</span>
+    {%- endif -%}
+  {%- endfor -%}
+  </div>
 {%- endmacro %}
 
 {%- macro section_career_path(sec) -%}

@@ -21,7 +21,7 @@ function renderHome(sessionOverrides = {}) {
     cvData: CV, handleCvChange: vi.fn(), project: '', setProject: vi.fn(), position: '', setPosition: vi.fn(),
     runId: 'r1', photoUrl: null, setPhotoUrl: vi.fn(), review: null, isDirty: false, isBuildingPdf: false,
     savedAt: null, error: null, structureErrors: [], violations: [], handleSaveEdits: vi.fn(),
-    handleRevert: vi.fn(), setActiveTab: vi.fn(), activeTab: 'edit', handleTabKeyDown: vi.fn(),
+    handleRevert: vi.fn(), setActiveTab: vi.fn(), activeTab: 'pdf', handleTabKeyDown: vi.fn(),
     originalName: 'cv.pdf', stageLabels: [], isBusy: false, ...sessionOverrides,
   }
   render(
@@ -44,7 +44,7 @@ describe('Định tuyến và tab chỉnh sửa', () => {
         <App />
       </MemoryRouter>
     )
-    expect(await screen.findByText('Trạng thái bóc tách CV')).toBeInTheDocument()
+    expect(await screen.findByText('Đọc CV ứng viên')).toBeInTheDocument()
   })
 
   // Đường dẫn lạ cũng về trang chính
@@ -54,19 +54,19 @@ describe('Định tuyến và tab chỉnh sửa', () => {
         <App />
       </MemoryRouter>
     )
-    expect(await screen.findByText('Trạng thái bóc tách CV')).toBeInTheDocument()
+    expect(await screen.findByText('Đọc CV ứng viên')).toBeInTheDocument()
   })
 
-  // Thanh tab có đủ 3 mục, tab chỉnh sửa nằm cùng hàng với Bản PDF và CV gốc
-  it('thanh tab có Bản PDF, CV gốc, Chỉnh sửa nội dung', () => {
+  // Thanh tab chỉ còn 2 mục: form chỉnh sửa nằm ở cột trái, không còn là tab
+  it('thanh tab chỉ có Bản PDF và CV gốc', () => {
     renderHome()
     const tabs = screen.getAllByRole('tab').map((t) => t.textContent)
-    expect(tabs).toEqual(['Bản PDF', 'CV gốc', 'Chỉnh sửa nội dung'])
+    expect(tabs).toEqual(['Bản PDF', 'CV gốc'])
   })
 
-  // Tab chỉnh sửa hiện form với dữ liệu hiện tại
-  it('tab chỉnh sửa hiện form với nội dung hồ sơ', () => {
-    renderHome()
+  // Đọc xong: form chỉnh sửa hiện ngay ở cột trái dù đang xem tab nào
+  it('form chỉnh sửa hiện ở cột trái với nội dung hồ sơ', () => {
+    renderHome({ activeTab: 'pdf' })
     expect(screen.getByDisplayValue('Trần Văn B')).toBeInTheDocument()
   })
 
@@ -77,10 +77,10 @@ describe('Định tuyến và tab chỉnh sửa', () => {
     expect(session.handleSaveEdits).toHaveBeenCalledTimes(1)
   })
 
-  // Bấm tab chỉnh sửa đổi tab đang chọn
-  it('bấm tab Chỉnh sửa nội dung gọi setActiveTab("edit")', () => {
+  // Bấm tab CV gốc đổi tab đang chọn
+  it('bấm tab CV gốc gọi setActiveTab("original")', () => {
     const session = renderHome({ activeTab: 'pdf', pdfData: null })
-    fireEvent.click(screen.getByRole('tab', { name: 'Chỉnh sửa nội dung' }))
-    expect(session.setActiveTab).toHaveBeenCalledWith('edit')
+    fireEvent.click(screen.getByRole('tab', { name: 'CV gốc' }))
+    expect(session.setActiveTab).toHaveBeenCalledWith('original')
   })
 })

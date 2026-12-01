@@ -1,11 +1,14 @@
-# Dịch nội dung hồ sơ CV giữa tiếng Việt và tiếng Anh (dịch máy offline CTranslate2, hoặc online nếu được bật)
+# Dịch nội dung hồ sơ CV giữa tiếng Việt và tiếng Anh (dịch máy offline CTranslate2, không gọi dịch vụ ngoài)
 """Dịch phần chữ tự do của hồ sơ (gạch đầu dòng, đoạn văn, chức danh, dòng phụ...) sang ngôn ngữ đích ("en" | "vi").
 
-Chiều dịch: bộ offline (Opus-MT / VinAI vi2en) chỉ dịch vi -> en; bộ online dịch được cả hai chiều (supported_targets()).
+Chiều dịch: mỗi mô hình Opus-MT dịch một chiều; có đủ cặp vi-en + en-vi thì dịch được cả hai chiều (supported_targets()).
 
 Nguyên tắc (xem docs/dich-may-offline.md):
 - Chạy hoàn toàn trên máy chủ: mô hình CTranslate2 nạp từ thư mục cục bộ, không gọi dịch vụ ngoài.
-- KHÔNG đưa vào dịch máy: họ tên, tên công ty, tên trường, người tham chiếu, thẻ kỹ năng, thời gian, ô số liệu.
+- KHÔNG đưa vào dịch máy: họ tên, tên công ty, tên trường, người tham chiếu, thời gian, thông tin liên hệ,
+  tên công cụ/viết tắt kỹ thuật.
+- Thẻ kỹ năng, tiêu đề mục, dòng thông tin, giá trị ô số liệu: tra bảng trước; không có trong bảng và còn ở ngôn ngữ
+  nguồn thì mới dịch máy (_machine_ok) để PDF không lẫn hai thứ tiếng.
 - Thứ tự: bảng thuật ngữ cố định (config/translation_glossary.toml, labels.translate_term) -> dịch máy cho phần còn lại.
 - Mỗi đoạn dịch xong phải qua kiểm tra (số liệu giữ nguyên, độ dài hợp lý); không đạt thì GIỮ tiếng Việt và báo lại.
 - Không bao giờ ghi nội dung CV vào log; báo cáo chỉ có đường dẫn trường + lý do.
@@ -21,7 +24,8 @@ from functools import lru_cache
 from dataclasses import dataclass, field
 from typing import Iterator, Protocol
 
-from infra import settings
+from infra import logging_setup, settings
+from infra.text_utils import term_key
 from services.extraction.rules.translation import has_vi
 from services.pdf import labels
 
@@ -65,8 +69,14 @@ _COMPANY_EN_RE = [(re.compile(rf"^\s*(?P<name>.+?)[\s,]+(?:{pat})\s*$", re.IGNOR
 
 _PERIOD_PRESENT = re.compile(r"\b(?:Present|Now|Current|Currently|Today)\b", re.IGNORECASE)   # "Aug 2022 – Present" -> "Aug 2022 – Nay"
 _LATIN_WORD = re.compile(r"[A-Za-z]{2,}")                                                      # có chữ để dịch (không chỉ số/ký hiệu)
-_VI_WORD_RATIO = 0.4   # từ có dấu chiếm từ ngần này trở lên số từ thì đoạn coi là tiếng Việt (khi dịch sang vi)
-_EN_FUNCTION_WORDS = re.compile(r"\b(?:the|and|for|with|of|at|by|from|using|in|to|on)\b")   # từ chức năng tiếng Anh (chữ thường)
+_VI_WORD_RATIO = 0.55  # từ trông như tiếng Việt chiếm từ ngần này trở lên số từ thì đoạn coi là tiếng Việt (khi dịch sang vi)
+_EN_FUNCTION_WORDS = re.compile(r"(?:the|and|for|with|of|at|by|from|using)", re.IGNORECASE)   # từ chức năng chỉ tiếng Anh có
+# Âm tiết tiếng Việt viết không dấu ("kinh", "doanh", "cho"): phụ âm đầu + vần + phụ âm cuối hợp lệ. Từ không khớp
+# ("Led", "team", "Managed") là từ tiếng Anh rõ ràng — không dùng "2 từ không dấu liền nhau" vì "kinh doanh" cũng vậy.
+_VI_SYLLABLE = re.compile(
+    r"(?:ngh|ng|nh|ch|gh|gi|kh|ph|qu|th|tr|[bcdghklmnprstvx])?"
+    r"(?:oai|oay|uay|uoi|ieu|uya|uye|yeu|uou|oeo|uai|uyu|ai|ao|au|ay|eo|eu|ia|ie|iu|oa|oe|oi|oo|ua|ue|ui|uy|uo|uu|ye|[aeiouy])"
+    r"(?:ch|ng|nh|[cmnpt])?", re.IGNORECASE)
 _PERIOD_NOW = re.compile(r"\b(?:Hiện\s+nay|Hiện\s+tại|Nay|Đến\s+nay)\b", re.IGNORECASE)   # "03/2020 – Nay" -> "03/2020 – Present"
 
 _SENTENCE_END = re.compile(r"(?<=[.!?;])\s+")
@@ -309,7 +319,8 @@ def _get_engine() -> Engine:
                 else:
                     _engine = main
             except Exception as e:   # DLL bị chặn (Application Control), mô hình hỏng, thiếu RAM...
-                log.error("Không nạp được mô hình dịch máy (%s): %s", type(e).__name__, e)
+                logging_setup.log_error(log, "TRANSLATE_MODEL_LOAD_FAILED", "Không nạp được mô hình dịch máy (%s)",
+                                        type(e).__name__)
                 raise TranslatorUnavailable(
                     "Không nạp được mô hình dịch máy trên máy chủ (thư viện bị chặn hoặc mô hình hỏng). Hãy báo quản trị viên."
                 ) from e
@@ -319,7 +330,7 @@ def _get_engine() -> Engine:
 
 # Khoá tra bảng thuật ngữ: bỏ hoa/thường, khoảng trắng thừa, dấu ":" "." cuối; GIỮ dấu tiếng Việt
 def _gkey(text: str) -> str:
-    return re.sub(r"\s+", " ", text or "").strip().rstrip(":.").strip().casefold()
+    return term_key(text, ":.")
 
 
 # Đọc bảng thuật ngữ cố định (cache; đổi file thì phải khởi động lại app)
@@ -488,11 +499,11 @@ def _group_slots(groups, path: str) -> Iterator[Slot]:
         yield from _list_slots(g, "bullets", f"{path}[{i}]")
 
 
-# Mọi đoạn chữ ĐƯỢC PHÉP dịch của hồ sơ (không gồm tên riêng, công ty, trường, thẻ kỹ năng, thời gian, số liệu)
+# Mọi đoạn chữ ĐƯỢC PHÉP xét dịch của hồ sơ (không gồm họ tên, tên trường; công ty/thời gian chỉ đổi theo luật cố định)
 def collect_slots(cv: dict) -> list[Slot]:
     """Danh sách đoạn chữ cần xét dịch, theo thứ tự xuất hiện trong hồ sơ (sửa trực tiếp `cv` truyền vào)."""
     slots: list[Slot] = list(_field_slot(cv, "target_title", ""))
-    # Giới tính, nhãn + giá trị dòng thông tin, ô số liệu: chỉ tra bảng thuật ngữ (không đưa tên riêng/số liệu vào dịch máy)
+    # Giới tính, nhãn + giá trị dòng thông tin, ô số liệu, thẻ kỹ năng: tra bảng thuật ngữ trước; không có thì _machine_ok quyết định dịch máy
     slots += _field_slot(cv, "gender", "", "term")
     for fi, f in enumerate(cv.get("facts") or []):
         slots += _field_slot(f, "label", f"facts[{fi}]", "term")
@@ -655,8 +666,16 @@ def _term_only(slot: Slot, text: str, target: str = "en") -> str | None:
         if slot.kind == "period":     # chỉ đổi chữ chỉ "đến nay"; ngày tháng giữ nguyên
             return _PERIOD_NOW.sub("Present", t) if target == "en" else _english_dates_to_vi(_PERIOD_PRESENT.sub("Nay", t))
         if slot.kind == "title":
-            return labels.translate_title(t, target)
-        return glossary_lookup_to(t, target) or labels.translate_term(t, target) or t
+            translated_title = labels.translate_title(t, target)
+            if translated_title != t:
+                return translated_title
+            hit = glossary_lookup_to(t, target)
+            return hit if hit else None
+        res = glossary_lookup_to(t, target) or labels.translate_term(t, target) or t
+        if target == "vi" and res == t and ".stats[" in slot.path and slot.path.endswith(".value"):
+            res = re.sub(r"\byears?\b", "năm", res, flags=re.IGNORECASE)
+            res = re.sub(r"\bmonths?\b", "tháng", res, flags=re.IGNORECASE)
+        return res
 
     if slot.split:
         parts = [one(p) for p in text.split(slot.split)]
@@ -684,11 +703,68 @@ def _already_in(text: str, target: str) -> bool:
     words = [w for w in text.split() if _LATIN_WORD.search(w) or has_vi(w)]
     if not words or not _LATIN_WORD.search(text):
         return True
-    # Câu tiếng Anh chèn tên riêng có dấu ("Led team at Công ty ABC", "... for Tập đoàn Hòa Phát in Hà Nội") không được
-    # coi là tiếng Việt: có từ chức năng tiếng Anh, hoặc tỉ lệ từ có dấu thấp
-    if _EN_FUNCTION_WORDS.search(text):
+    # Từ có dấu hoặc là âm tiết Việt không dấu ("kinh doanh") tính là từ tiếng Việt; còn lại là từ tiếng Anh rõ ràng
+    plain = [w.strip(".,;:!?()\"'") for w in words]
+    vi_like = [has_vi(w) or bool(_VI_SYLLABLE.fullmatch(w)) for w in plain]
+    if not any(has_vi(w) for w in words):
         return False
-    return sum(1 for w in words if has_vi(w)) / len(words) >= _VI_WORD_RATIO
+    english = vi_like.count(False)
+    vi_lower = sum(1 for w, v in zip(plain, vi_like) if v and w[:1].islower())   # không tính tên riêng viết hoa (Hà Nội)
+    # Câu tiếng Anh chèn tên riêng/từ Việt ("Led team tại Hà Nội", "... for Tập đoàn Hòa Phát") chưa phải tiếng Việt;
+    # câu Việt có vài từ mượn ("Marketing online cho doanh nghiệp") thì đã là tiếng Việt
+    if _EN_FUNCTION_WORDS.search(text) or (english >= 2 and english > vi_lower):
+        return False
+    return sum(vi_like) / len(words) >= _VI_WORD_RATIO
+
+
+_CONTACT = re.compile(r"@|https?://|www\.|\d{6,}")   # email, đường link, số điện thoại: không bao giờ đưa vào dịch máy
+
+
+# Từ là tên công cụ / viết tắt kỹ thuật (có số, ký hiệu hoặc toàn chữ HOA): giữ nguyên, không dịch máy
+def _tech_word(word: str) -> bool:
+    return any(ch.isdigit() or ch in "+#./" for ch in word) or (len(word) >= 2 and word.isupper())
+
+
+# Đoạn "chỉ tra bảng" (thẻ kỹ năng, tiêu đề mục, dòng thông tin, giá trị ô số liệu) có được chuyển sang dịch máy không
+def _machine_ok(slot: Slot, text: str, target: str) -> bool:
+    """Dùng khi bảng thuật ngữ không có: đoạn còn ở ngôn ngữ nguồn thì dịch máy để PDF không lẫn hai thứ tiếng.
+    Không bao giờ: tên công ty, thời gian, thông tin liên hệ. Sang tiếng Việt: thẻ 1 từ và tên công cụ kỹ thuật
+    ("Python", "MS Office") giữ nguyên vì mô hình en-vi hay dịch sai hẳn nghĩa từ đơn lẻ."""
+    if slot.kind in ("company", "period") or _CONTACT.search(text) or _already_in(text, target):
+        return False
+    if slot.kind == "title" or target == "en":
+        return True
+    words = text.split()
+    return len(words) >= 2 and not any(_tech_word(w) for w in words)
+
+
+# Ký hiệu ngăn các phần trong một đoạn: " · " của dòng thông tin, " & " của tiêu đề ghép; không có -> ""
+def _separator(slot: Slot) -> str:
+    if slot.split:
+        return slot.split
+    return " & " if slot.kind == "title" and " & " in slot.text else ""
+
+
+# Kế hoạch dịch một đoạn: danh sách (chữ giữ nguyên, chữ đưa vào mô hình hoặc "" nếu phần đó không cần dịch máy)
+def _plan(slot: Slot, target: str) -> list[tuple[str, str]]:
+    """Tiêu đề ghép: từng vế tra bảng tiêu đề chuẩn trước. Tiêu đề viết HOA: đưa bản viết thường vào mô hình (mô hình
+    đọc chữ HOA có dấu kém), dịch xong viết HOA lại. Bỏ dấu in đậm **...** (mô hình làm hỏng ký hiệu này)."""
+    sep = _separator(slot)
+    text = slot.text.strip()
+    plan = []
+    for part in (text.split(sep) if sep else [text]):
+        part = part.strip()
+        if sep and slot.kind == "title":
+            known = labels.translate_title(part, target)
+            if known != part:
+                plan.append((known, ""))
+                continue
+        if sep and not _machine_ok(slot, part, target):
+            plan.append((part, ""))
+            continue
+        src = part.capitalize() if slot.kind == "title" and part.isupper() else part.replace("**", "")
+        plan.append((part, src))
+    return plan
 
 
 # Dịch toàn bộ nội dung tự do của hồ sơ sang ngôn ngữ đích ("en": vi -> en, "vi": en -> vi)
@@ -712,10 +788,16 @@ def translate_cv(cv: dict, target: str = "en") -> TranslateResult:
         if not text:
             continue
         if slot.kind != "text":
-            # Chỉ tra bảng: không có trong bảng thì giữ nguyên, không báo (tên riêng, thẻ lạ...)
+            # Tra bảng / luật cố định trước (tên công ty, thời gian chỉ đổi theo luật, không bao giờ dịch máy)
             new = _term_only(slot, text, target)
-            if new is not None and new != text:
+            changed = new is not None and new != text
+            if changed:
                 slot.set(new)
+            # Bảng không có (hoặc mới đổi được một phần) và đoạn vẫn ở ngôn ngữ nguồn -> dịch máy để không sót
+            sep = _separator(slot)
+            if any(_machine_ok(slot, part.strip(), target) for part in (slot.text.split(sep) if sep else [slot.text])):
+                to_translate.append(slot)
+            elif changed:
                 result.items.append({"path": slot.path, "status": "glossary", "reason": ""})
             continue
         if target == "vi" and ".education[" in slot.path and slot.path.endswith(".title"):
@@ -750,20 +832,30 @@ def translate_cv(cv: dict, target: str = "en") -> TranslateResult:
                 raise TranslatorUnavailable(
                     f"Bộ dịch hiện tại ({engine.name}) chưa dịch được sang {LANG_NAMES.get(target, target)}."
                 )
-            # Bỏ dấu in đậm **...** trước khi dịch (mô hình làm hỏng ký hiệu này)
-            sources = {s.path: s.text.strip().replace("**", "") for s in to_translate}
-            translated = _translate_texts(engine, list(sources.values()), target)
+            # Mỗi đoạn tách thành các phần (dòng thông tin "a · b", tiêu đề ghép "A & B"); phần nào còn ở ngôn ngữ
+            # nguồn mới đưa vào mô hình, phần đã ở ngôn ngữ đích / thông tin liên hệ giữ nguyên
+            plans = {s.path: _plan(s, target) for s in to_translate}
+            translated = _translate_texts(engine, [src for plan in plans.values() for _, src in plan if src], target)
         finally:
             _slots.release()
         for slot in to_translate:
-            src = sources[slot.path]
-            out = translated[src].strip()
+            plan = plans[slot.path]
+            sep = _separator(slot)
+            src = slot.text.strip().replace("**", "")
+            out = sep.join(translated[part].strip() if part else shown for shown, part in plan)
+            if not any(part for _, part in plan):                # mọi vế đều tra được bảng tiêu đề chuẩn, không cần mô hình
+                if out != src:
+                    slot.set(out.upper() if slot.kind == "title" and src.isupper() else out)
+                    result.items.append({"path": slot.path, "status": "glossary", "reason": ""})
+                continue
             if target == "vi" and out == src:
                 # Sang tiếng Việt: tên riêng/thuật ngữ thường được giữ nguyên, không coi là lỗi
                 result.items.append({"path": slot.path, "status": "skipped", "reason": "giữ nguyên (tên riêng hoặc thuật ngữ)"})
                 continue
             ok, reason = check_translation(src, out, target)
             if ok:
+                if slot.kind == "title" and slot.text.strip().isupper():
+                    out = out.upper()
                 slot.set(out)
                 result.items.append({"path": slot.path, "status": "translated", "reason": ""})
             else:

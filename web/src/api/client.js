@@ -6,6 +6,11 @@
 
 const BASE_URL = ''
 
+// Ghép mã lỗi của máy chủ vào câu báo lỗi để người dùng đọc lại cho quản trị viên (tra trong app_errors.jsonl)
+function withErrorId(message, data) {
+  return data && data.error_id ? `${message} (mã lỗi: ${data.error_id})` : message
+}
+
 /**
  * Xử lý response JSON từ fetch, ném lỗi kèm câu thông báo tiếng Việt nếu thất bại.
  * @param {Response} res
@@ -17,7 +22,7 @@ async function handleJson(res) {
     try {
       const data = await res.json()
       if (data && data.error) {
-        errMsg = data.error
+        errMsg = withErrorId(data.error, data)
       }
     } catch {
       // Giữ thông báo mặc định nếu không parse được json
@@ -73,7 +78,7 @@ export function extractCv(file, project, position, { onWait, onProgress, onDone,
         let msg = 'Chưa gửi được CV lên máy chủ.'
         try {
           const errData = await res.json()
-          if (errData && errData.error) msg = errData.error
+          if (errData && errData.error) msg = withErrorId(errData.error, errData)
         } catch {
           // Bỏ qua lỗi parse
         }
@@ -117,7 +122,7 @@ export function extractCv(file, project, position, { onWait, onProgress, onDone,
           } else if (eventType === 'done' && onDone && eventData) {
             onDone(eventData)
           } else if (eventType === 'error' && onError && eventData) {
-            onError(eventData.error || 'Có lỗi khi đọc CV.')
+            onError(withErrorId(eventData.error || 'Có lỗi khi đọc CV.', eventData))
           }
         }
       }
@@ -155,16 +160,41 @@ export async function translateCv(cv, runId = '', target = 'en') {
   return handleJson(res)
 }
 
-// Dựng PDF từ hồ sơ đang sửa
-export async function buildPdf({ runId, cv, project = '', position = '', lang = 'vi', keepContact = false }) {
-  const payload = { run_id: runId, cv, project, position, lang }
+// Dựng PDF từ hồ sơ đang sửa hoặc dựng lại chế độ chỉ chèn header & footer
+export async function buildPdf({ runId, cv = null, project = '', position = '', lang = 'vi', keepContact = false, formatMode = 'template' }) {
+  const payload = {
+    run_id: runId,
+    ...(cv ? { cv } : {}),
+    project,
+    position,
+    lang,
+  }
   if (keepContact) {
     payload.keep_contact = true
+  }
+  if (formatMode && formatMode !== 'template') {
+    payload.format_mode = formatMode
   }
   const res = await fetch(`${BASE_URL}/api/pdf/build`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
+  })
+  return handleJson(res)
+}
+
+// Chèn header & footer Light Human trực tiếp lên CV gốc (giữ nguyên bố cục)
+export async function applyHeaderFooter(file, { project = '', position = '', lang = 'vi', keepContact = false } = {}) {
+  const formData = new FormData()
+  formData.append('file', file)
+  if (project) formData.append('project', project)
+  if (position) formData.append('position', position)
+  if (lang) formData.append('lang', lang)
+  if (keepContact) formData.append('keep_contact', 'true')
+
+  const res = await fetch(`${BASE_URL}/api/cv/header-footer`, {
+    method: 'POST',
+    body: formData,
   })
   return handleJson(res)
 }
@@ -189,6 +219,11 @@ export async function getOriginalInfo(runId) {
 export async function getPdfInfo(runId) {
   const res = await fetch(`${BASE_URL}/api/preview/pdf/${encodeURIComponent(runId)}/info`)
   return handleJson(res)
+}
+
+// URL xem trực tiếp file PDF gốc (cho phép bôi đen, copy chữ khi đối chiếu)
+export function getOriginalFileUrl(runId) {
+  return `${BASE_URL}/api/preview/original/${encodeURIComponent(runId)}/file`
 }
 
 // URL ảnh trang CV gốc

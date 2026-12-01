@@ -53,6 +53,33 @@ Mọi endpoint đều tuân thủ các quy tắc bảo mật từ [CLAUDE.md](fi
 
 ---
 
+### 1.3. Cấu trúc JSON báo lỗi
+
+Mọi lỗi trả về dạng `{"error": "<câu tiếng Việt viết sẵn>"}`. Lỗi **phía máy chủ** (đã ghi log) có thêm hai trường để tra cứu:
+
+```json
+{
+  "error": "Dựng PDF thất bại. Hãy thử lại; nếu vẫn lỗi hãy báo quản trị viên.",
+  "error_code": "PDF_BUILD_FAILED",
+  "error_id": "3fa9c1d2"
+}
+```
+
+* `error_code`: loại lỗi cố định, viết HOA. `error_id`: mã riêng của lần lỗi đó (8 ký tự). Sự kiện `error` của SSE `/api/cv/extract` cũng mang hai trường này.
+* Giao diện ghép `(mã lỗi: <error_id>)` vào câu báo lỗi. Quản trị viên tìm mã đó trong `data/logs/app_errors.jsonl` (mỗi dòng một JSON: `time`, `level`, `run_id`, `error_code`, `error_id`, `where`, `message`, `exception`, `traceback`) hoặc tìm `#<error_id>` trong `app.log`.
+* Lỗi do dữ liệu gửi lên (thiếu trường, sai định dạng, hết lượt chờ) không ghi log nên không có hai trường này.
+* Câu báo lỗi không bao giờ chứa thông điệp kỹ thuật của ngoại lệ, nội dung CV, họ tên hay tên file.
+
+| `error_code` | Khi nào | Mã HTTP |
+|---|---|---|
+| `UNHANDLED` | Lỗi chưa được endpoint nào bắt (chốt chặn chung của server) | 500 |
+| `CV_READ_FAILED`, `CV_FILE_UNREADABLE`, `OCR_READ_FAILED`, `EXTRACT_SCHEMA_INVALID`, `CV_FILE_INVALID` | Đọc CV thất bại (sự kiện `error` của SSE, hoặc 400 khi file tải lên không mở được) | SSE / 400 |
+| `PDF_BUILD_FAILED`, `HEADER_FOOTER_FAILED` | Dựng PDF hoặc chèn đầu/chân trang thất bại | 500 |
+| `TRANSLATE_FAILED` | Dịch máy lỗi | 500 |
+| `PREVIEW_ORIGINAL_FAILED`, `PREVIEW_PDF_FAILED`, `PHOTO_READ_FAILED` | Không tạo được ảnh xem trước / không đọc được ảnh chân dung | 400 |
+
+Các mã chỉ xuất hiện trong log (không trả cho giao diện): `RENDER_TIMEOUT`, `RENDER_WORKER_FAILED`, `TRANSLATE_MODEL_LOAD_FAILED`, `OCR_UNAVAILABLE`, `PICTURE_PDF_CHECK_FAILED`, `PDF_DRAWINGS_FAILED`, `REDACT_CLIP_FAILED`, `REDACT_COLOR_FAILED`, `PHOTO_EXTRACT_FAILED`, `STORE_COPY_FAILED`, `EXPIRED_FILE_DELETE_FAILED`, `CONFIG_LOGO_FAILED`, `PREVIEW_ORIGINAL_INFO_FAILED`, `PREVIEW_PDF_INFO_FAILED`.
+
 ## 2. Trích xuất CV (Upload & Extraction)
 
 ### 2.1. Đọc và trích xuất CV
@@ -118,6 +145,19 @@ Mọi endpoint đều tuân thủ các quy tắc bảo mật từ [CLAUDE.md](fi
   * `400 Bad Request`: `{"error": "Chị vui lòng đính kèm file CV trước khi gửi."}` hoặc file quá lớn/rỗng.
   * `429 Too Many Requests`: `{"error": "Bạn đang gửi CV quá nhanh. Vui lòng chờ ít phút rồi thử lại."}` khi gửi vượt quá 15 yêu cầu / phút trên một IP.
 
+### 2.2. Chỉ chèn header & footer Light Human (giữ nguyên CV gốc)
+* **Endpoint:** `POST /api/cv/header-footer`
+* **Mô tả:** Nhận file CV gốc (PDF hoặc ảnh PNG/JPG), giữ nguyên bố cục/kiểu CV gốc, chỉ chèn header & footer thương hiệu Light Human (tuỳ chọn giữ hoặc cắt bỏ thông tin liên hệ bằng redaction trên PDF gốc).
+* **Content-Type:** `multipart/form-data`
+* **Request Form Fields:**
+  * `file`: File nhị phân (PDF hoặc ảnh PNG/JPG, <= `max_upload_mb`).
+  * `project`: Chuỗi (không bắt buộc, tên dự án hiển thị trên header).
+  * `position`: Chuỗi (không bắt buộc, vị trí ứng tuyển dùng cho tên file).
+  * `lang`: `"vi"` (mặc định) hoặc `"en"` — ngôn ngữ của header & footer Light Human.
+  * `keep_contact`: `"true"` (không bắt buộc, mặc định `"false"` — cắt bỏ SĐT, email, link, mạng xã hội, ngày sinh đầy đủ trên PDF gốc).
+* **Response `200 OK`:** Cùng cấu trúc với `POST /api/pdf/build` kèm `"format_mode": "header_footer"`, `"original_filename"`, `"elapsed_seconds"` và `"cv": null`.
+* **Mã lỗi HTTP:** `400 Bad Request` (file rỗng, sai định dạng, hoặc DOCX), `429 Too Many Requests` (hết giờ hàng đợi dựng PDF).
+
 ---
 
 ## 3. Kiểm tra tính hợp lệ & PII (Validation)
@@ -164,7 +204,7 @@ Mọi endpoint đều tuân thủ các quy tắc bảo mật từ [CLAUDE.md](fi
 
 ### 3.2. Dịch nội dung hồ sơ sang tiếng Anh (dịch máy offline)
 * **Endpoint:** `POST /api/cv/translate`
-* **Mô tả:** Dịch phần chữ tự do của hồ sơ từ tiếng Việt sang tiếng Anh bằng dịch máy **chạy ngay trên máy chủ** (CTranslate2 + Opus-MT, không gọi dịch vụ ngoài). Hồ sơ được dọn + kiểm tra cấu trúc (như 3.1) trước khi dịch. Chỉ dịch: chức danh mục tiêu, đoạn văn, gạch đầu dòng, thẻ năng lực (tên + ý), chức danh trong lộ trình/công việc/người tham chiếu, tên vị trí con, dòng phụ, nhóm việc, tên văn bằng. **Không dịch:** họ tên, tên công ty, tên trường, người tham chiếu (tên/công ty), thẻ kỹ năng, thời gian, ô số liệu. Thuật ngữ trong bảng cố định (`pdf_labels.toml`) được tra trước; đoạn không có dấu tiếng Việt bị bỏ qua. Mỗi đoạn dịch xong phải qua kiểm tra (số liệu giữ nguyên, không rỗng, độ dài hợp lý) — không đạt thì **giữ tiếng Việt** và báo trong `items`. Có đoạn được dịch thì `model_notes.self_created` được thêm một dòng nhắc phải đọc lại.
+* **Mô tả:** Dịch phần chữ tự do của hồ sơ từ tiếng Việt sang tiếng Anh bằng dịch máy **chạy ngay trên máy chủ** (CTranslate2 + Opus-MT, không gọi dịch vụ ngoài). Hồ sơ được dọn + kiểm tra cấu trúc (như 3.1) trước khi dịch. Chỉ dịch: chức danh mục tiêu, đoạn văn, gạch đầu dòng, thẻ năng lực (tên + ý), chức danh trong lộ trình/công việc/người tham chiếu, tên vị trí con, dòng phụ, nhóm việc, tên văn bằng. **Không dịch:** họ tên, tên công ty (chỉ đổi loại hình doanh nghiệp), tên trường, người tham chiếu (tên/công ty), thời gian (chỉ đổi "Nay" ↔ "Present"), thông tin liên hệ, tên công cụ kỹ thuật. Thẻ kỹ năng, tiêu đề mục, dòng thông tin, giá trị ô số liệu: tra bảng cố định (`pdf_labels.toml`, `translation_glossary.toml`) trước, không có trong bảng và còn ở ngôn ngữ nguồn thì dịch máy. Thuật ngữ trong bảng cố định được tra trước; đoạn không có dấu tiếng Việt bị bỏ qua. Mỗi đoạn dịch xong phải qua kiểm tra (số liệu giữ nguyên, không rỗng, độ dài hợp lý) — không đạt thì **giữ tiếng Việt** và báo trong `items`. Có đoạn được dịch thì `model_notes.self_created` được thêm một dòng nhắc phải đọc lại.
 * **Content-Type:** `application/json`
 * **Request JSON:** `{"cv": { ... }, "run_id": "tuỳ chọn, chỉ để gắn log", "target": "en"}`
   * `target`: ngôn ngữ đích, `"en"` (mặc định, dịch Việt → Anh) hoặc `"vi"` (dịch Anh → Việt). Phải nằm trong `translation.targets` của `/api/config`: chỉ có mô hình Opus-MT vi-en thì `["en"]`; có thêm mô hình en-vi (`TRANSLATE_MODEL_DIR_EN_VI`) thì `["en", "vi"]`. Dịch chạy offline trên máy chủ nên `translation.online` luôn `false`. Chiều `"vi"`: đoạn đã có dấu tiếng Việt bị bỏ qua; bảng thuật ngữ được tra ngược; đoạn bộ dịch trả y nguyên (tên riêng, thuật ngữ) tính là `skipped`.
@@ -233,7 +273,7 @@ Mọi endpoint đều tuân thủ các quy tắc bảo mật từ [CLAUDE.md](fi
 ```
 * **Mã lỗi:**
   * `429 Too Many Requests`: `{"error": "Đang có nhiều hồ sơ dựng cùng lúc, đã chờ quá 60 giây. Vui lòng bấm Cập nhật PDF lại sau ít phút."}`
-  * `400 Bad Request`: `{"error": "Dựng PDF thất bại. Chi tiết lỗi..."}`
+  * `500 Internal Server Error`: `{"error": "Dựng PDF thất bại. ...", "error_code": "PDF_BUILD_FAILED", "error_id": "..."}` (xem mục 1.3)
   * `400 Bad Request` (hồ sơ sai cấu trúc, không dựng PDF): `{"error": "Hồ sơ chưa hợp lệ nên chưa lưu và dựng PDF được: full_name: Họ tên ứng viên đang trống"}`
 
 ### 4.2. Tính toán trạng thái khung PDF
@@ -249,7 +289,6 @@ Mọi endpoint đều tuân thủ các quy tắc bảo mật từ [CLAUDE.md](fi
   "checklist": [ ... ],
   "has_violations": false,
   "has_structure_errors": false,
-  "checked_generated": true,
   "reviewed": true
 }
 ```
@@ -275,6 +314,14 @@ Mọi endpoint đều tuân thủ các quy tắc bảo mật từ [CLAUDE.md](fi
 * **Mã lỗi:**
   * `404 Not Found`: Không tìm thấy phiên hoặc trang yêu cầu.
   * `400 Bad Request`: File không xem trước được (như DOCX) hoặc file bị lỗi.
+
+### 5.1b. Xem trực tiếp file PDF gốc
+* **Endpoint:** `GET /api/preview/original/{run_id}/file`
+* **Mô tả:** Trả về nguyên bản file PDF gốc với `Content-Disposition: inline` để trình duyệt mở trong trình xem PDF (cho phép bôi đen, copy chữ).
+* **Response `200 OK`:** `application/pdf`
+* **Mã lỗi:**
+  * `404 Not Found`: Không tìm thấy phiên xử lý hoặc file gốc.
+  * `400 Bad Request`: File gốc không phải định dạng PDF.
 
 ### 5.2. Thông tin số trang CV gốc
 * **Endpoint:** `GET /api/preview/original/{run_id}/info`

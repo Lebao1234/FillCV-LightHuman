@@ -10,8 +10,6 @@ export default function PdfPanel({
   status,
   isBuilding = false,
   onUpdatePdf,
-  checkedGenerated,
-  setCheckedGenerated,
   reviewed,
   setReviewed,
   pdfLang,
@@ -30,7 +28,7 @@ export default function PdfPanel({
   const hasPdf = Boolean(pdfData?.pdf_bytes_ready || pdfData?.filename)
   const filename = pdfData?.filename || 'Chưa có bản PDF'
   const pageCount = pdfData?.page_count || 0
-  const aside = pageCount > 0 ? `A4 · ${pageCount} trang` : 'Bấm Cập nhật PDF để dựng'
+  const aside = pageCount > 0 ? `Khổ A4, ${pageCount} trang` : 'Bấm Cập nhật PDF để dựng'
   const checklist = pdfData?.checklist || []
   const okCount = checklist.filter((r) => r.ok).length
 
@@ -53,7 +51,7 @@ export default function PdfPanel({
       {/* Các hộp cảnh báo */}
       {structureErrors.length > 0 && (
         <div className="lh-alert err">
-          <div className="t">Hồ sơ chưa hợp lệ — sửa ở tab Chỉnh sửa nội dung</div>
+          <div className="t">Hồ sơ còn chỗ cần sửa — sửa ở form bên trái</div>
           <ul>
             {structureErrors.map((err, i) => (
               <li key={i}>{err}</li>
@@ -64,7 +62,7 @@ export default function PdfPanel({
 
       {violations.length > 0 && (
         <div className="lh-alert err">
-          <div className="t">Còn thông tin nhạy cảm — phải sửa trước khi tải PDF</div>
+          <div className="t">Hồ sơ còn thông tin nhạy cảm — cần xoá trước khi tải PDF</div>
           <ul>
             {violations.map((v, i) => (
               <li key={i}>
@@ -77,16 +75,16 @@ export default function PdfPanel({
 
       {status?.outdated && structureErrors.length === 0 && (
         <div className="lh-alert warn">
-          <div className="t">Nội dung đã thay đổi so với bản PDF đang hiển thị</div>
+          <div className="t">Bạn đã sửa nội dung, bản PDF bên dưới chưa cập nhật</div>
           <ul>
-            <li>Bấm Cập nhật PDF để dựng lại trước khi tải.</li>
+            <li>Bấm Cập nhật PDF để tạo lại bản mới trước khi tải.</li>
           </ul>
         </div>
       )}
 
       {status?.pdf_dirty && (
         <div className="lh-alert err">
-          <div className="t">Bản PDF vẫn còn thông tin liên hệ của ứng viên — phải sửa trước khi tải</div>
+          <div className="t">Bản PDF vẫn còn thông tin liên hệ của ứng viên — cần xoá trước khi tải</div>
           <ul>
             {piiViolationsInPdf.map((r, i) => (
               <li key={i}>{r.detail}</li>
@@ -101,18 +99,10 @@ export default function PdfPanel({
           <label className="ack-checkbox">
             <input
               type="checkbox"
-              checked={checkedGenerated}
-              onChange={(e) => setCheckedGenerated(e.target.checked)}
-            />
-            Đã kiểm tra các mục hệ thống tự lập
-          </label>
-          <label className="ack-checkbox">
-            <input
-              type="checkbox"
               checked={reviewed}
               onChange={(e) => setReviewed(e.target.checked)}
             />
-            Đã đọc và duyệt toàn bộ hồ sơ
+            Tôi đã đọc và duyệt toàn bộ hồ sơ
           </label>
         </div>
       )}
@@ -169,11 +159,11 @@ export default function PdfPanel({
               checked={keepContact}
               onChange={(e) => onChangeKeepContact && onChangeKeepContact(e.target.checked)}
             />
-            <span>{keepContact ? 'Giữ nguyên liên hệ (không cắt contact)' : 'Cắt bỏ toàn bộ contact'}</span>
+            <span>Giữ số điện thoại, email của ứng viên trong hồ sơ</span>
           </label>
           {keepContact && contactMissing && (
             <p className="m-0 mt-1 text-xs text-warn" role="note">
-              Hồ sơ này đã được đọc ở chế độ cắt liên hệ nên chưa có SĐT/email để giữ. Hãy nạp lại CV và chọn &quot;Giữ nguyên liên hệ&quot; ở form tải lên.
+              Lúc đọc CV bạn đã chọn ẩn liên hệ nên hồ sơ chưa có số điện thoại, email. Hãy bấm &quot;Làm CV khác&quot;, chọn lại file và chọn &quot;Giữ lại trong hồ sơ&quot;.
             </p>
           )}
         </div>
@@ -187,7 +177,7 @@ export default function PdfPanel({
           onClick={onUpdatePdf}
           disabled={structureErrors.length > 0 || isBuilding}
         >
-          {isBuilding ? 'Đang dựng...' : 'Cập nhật PDF'}
+          {isBuilding ? 'Đang tạo PDF...' : 'Cập nhật PDF'}
         </button>
 
         <button
@@ -203,7 +193,7 @@ export default function PdfPanel({
 
       {hasPdf && !status?.can_download && !isBuilding && (
         <p id={downloadHintId} className="mb-3 text-sm text-muted">
-          Chưa tải được PDF: cần tick 2 ô xác nhận, PDF phải là bản mới nhất và không còn thông tin nhạy cảm.
+          Để tải PDF: đánh dấu ô “Tôi đã đọc và duyệt toàn bộ hồ sơ”, và bấm Cập nhật PDF nếu vừa sửa nội dung.
         </p>
       )}
 
@@ -218,10 +208,10 @@ export default function PdfPanel({
             aria-controls={checklistId}
           >
             <span>
-              Checklist chất lượng · {okCount}/{checklist.length} đạt
+              Kiểm tra chất lượng: {okCount}/{checklist.length} đạt
             </span>
             <span className="inline-flex items-center gap-1">
-              {showChecklist ? 'Thu gọn' : 'Chi tiết'}
+              {showChecklist ? 'Thu gọn' : 'Xem chi tiết'}
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={showChecklist ? 'rotate-180' : ''}>
                 <polyline points="6 9 12 15 18 9" />
               </svg>

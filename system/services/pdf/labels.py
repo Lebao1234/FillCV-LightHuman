@@ -11,6 +11,7 @@ import tomllib
 from functools import lru_cache
 
 from infra.settings import PROJECT_ROOT, company
+from infra.text_utils import term_key
 from services.extraction.rules import rulebook
 
 LABELS_FILE = PROJECT_ROOT / "config" / "pdf_labels.toml"
@@ -43,7 +44,7 @@ def texts(lang: str) -> dict:
 
 # Khoá tra thuật ngữ: GIỮ dấu (bỏ dấu thì "Nam" trùng "năm"), bỏ hoa/thường, khoảng trắng thừa, dấu ":" cuối
 def _term_key(text: str) -> str:
-    return re.sub(r"\s+", " ", text or "").strip().rstrip(":").strip().lower()
+    return term_key(text, ":")
 
 
 # Bảng tra thuật ngữ: chữ ở ngôn ngữ kia -> chữ ở ngôn ngữ xuất

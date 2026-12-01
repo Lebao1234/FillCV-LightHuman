@@ -5,11 +5,15 @@ riêng họ tên (schema bắt buộc khác rỗng) để chữ tạm và ghi v�
 Mọi phần đều có độ tin cậy 0 -> form duyệt gắn nhãn "Cần xem".
 """
 import io
+import logging
 import zipfile
 from pathlib import Path
 
+from infra.logging_setup import log_error, mask_filename, tag_error
 from infra.settings import IMAGE_EXTENSIONS
 from services.extraction import base
+
+log = logging.getLogger("app")
 
 PLACEHOLDER_NAME = "Chưa nhập họ tên"
 NOTE_MANUAL = "Hồ sơ đang là khung trống để nhập tay — chưa có nội dung nào được đọc tự động từ CV gốc."
@@ -53,8 +57,12 @@ def probe_file(data: bytes, filename: str) -> str:
             with Image.open(io.BytesIO(data)) as im:
                 return f"ảnh {im.width}x{im.height}"
     except Exception as e:
-        raise base.ExtractionError("File CV bị hỏng hoặc không đúng định dạng. Hãy mở file, lưu lại thành PDF "
-                                   "rồi gửi lại.") from e
+        # file người dùng gửi không mở được: cảnh báo (không phải lỗi máy chủ), chỉ ghi loại lỗi
+        error_id = log_error(log, "CV_FILE_INVALID", "File tải lên không mở được: %s (%s)", mask_filename(filename),
+                             type(e).__name__, exc_info=False, level=logging.WARNING)
+        raise tag_error(base.ExtractionError(
+            "File CV bị hỏng hoặc không đúng định dạng. Hãy mở file, lưu lại thành PDF rồi gửi lại."),
+            "CV_FILE_INVALID", error_id) from e
     raise base.ExtractionError(f"Chưa hỗ trợ loại file '{ext}'. Hãy dùng PDF, PNG, JPG hoặc DOCX.")
 
 

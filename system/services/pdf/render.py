@@ -13,7 +13,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import unicodedata
 import zipfile
 from datetime import date, datetime
 from functools import lru_cache
@@ -25,15 +24,17 @@ from markupsafe import Markup, escape
 from PIL import Image, ImageOps
 
 from infra.settings import PROJECT_ROOT, IMAGE_EXTENSIONS, company, logo_pdf, render_timeout
-from infra.logging_setup import get_run_id
+from infra.logging_setup import get_run_id, log_error
+from infra.text_utils import sanitize_filename_part, strip_accents  # noqa: F401
 from services.extraction import base as extraction
 from services.pdf import labels
 from services.pdf.pdf_utils import pdf_layout  # A3: hàm đo bố cục PDF nằm ở module riêng
+from services.privacy import checks
 from infra.tokens import FONT, PDF_MARGIN_MM, css_vars
 
 log = logging.getLogger("render")   # giữ tên cũ cho log
 
-TEMPLATE_DIR = Path(__file__).parent          # services/pdf/ — chứa template.html
+TEMPLATE_DIR = Path(__file__).parent / "template"  # services/pdf/template/ — chứa template HTML & CSS
 VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 
 # Các mức cỡ chữ thử lần lượt (mục 4.5 SKILL.md): (cỡ chữ pt, line-height, thu gọn khoảng cách)
@@ -49,14 +50,6 @@ SLOW_RENDER_RATIO = 0.5
 # Tên file (mục 3.6)
 # ---------------------------------------------------------------------------
 
-# Bỏ dấu tiếng Việt
-def strip_accents(s: str) -> str:
-    """Bỏ dấu tiếng Việt: 'Đặng Thị Lan' -> 'Dang Thi Lan'."""
-    s = (s or "").replace("đ", "d").replace("Đ", "D")
-    s = unicodedata.normalize("NFD", s)
-    return "".join(c for c in s if unicodedata.category(c) != "Mn")
-
-
 # Ngày hôm nay theo giờ Việt Nam
 def today_vn() -> date:
     return datetime.now(VN_TZ).date()
@@ -66,14 +59,10 @@ def today_vn() -> date:
 def build_filename(position: str, full_name: str, d: date | None = None, lang: str = "vi") -> str:
     """'LH - CV <Vị trí> - <Họ tên> - <ddmmyyyy>.pdf', không dấu. Bản tiếng Anh thêm hậu tố ' - EN'."""
     d = d or today_vn()
-
-    # Làm sạch một phần tên file
-    def clean(x: str) -> str:
-        x = strip_accents(x)
-        x = re.sub(r'[\\/:*?"<>|]', " ", x)       # ký tự cấm trong tên file
-        return re.sub(r"\s+", " ", x).strip()
-
-    return f"LH - CV {clean(position)} - {clean(full_name)} - {d:%d%m%Y}{labels.texts(lang)['file_suffix']}.pdf"
+    return (
+        f"LH - CV {sanitize_filename_part(position)} - {sanitize_filename_part(full_name)} - "
+        f"{d:%d%m%Y}{labels.texts(lang)['file_suffix']}.pdf"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -413,7 +402,8 @@ def extract_photo(file_bytes: bytes, filename: str) -> bytes | None:
         if ext in IMAGE_EXTENSIONS:
             return extract_photo_from_image(file_bytes)
     except Exception:
-        log.exception("Lấy ảnh chân dung thất bại (file .%s) — hồ sơ tiếp tục không có ảnh", ext.lstrip("."))
+        log_error(log, "PHOTO_EXTRACT_FAILED", "Lấy ảnh chân dung thất bại (file .%s) — hồ sơ tiếp tục không có ảnh",
+                  ext.lstrip("."))
         return None
     return None
 
@@ -434,15 +424,18 @@ _env.filters["bold"] = bold_filter
 
 
 # CSS của PDF: phần đổi theo lần dựng + template.css tĩnh
-def pdf_css(font_size: float, line_height: float) -> Markup:
+def pdf_css(font_size: float, line_height: float,
+            margin_top: float | None = None, margin_bottom: float | None = None) -> Markup:
     """Toàn bộ CSS của hồ sơ PDF, ghép bằng Python để template.html không còn biểu thức Jinja trong <style>.
 
     Thứ tự giữ như bản cũ: lề @page (A7) -> biến màu (tokens.py) -> font/cỡ chữ của body -> template.css (tĩnh).
     template.css được đọc như file thường (Jinja không phân tích) nên viết gì trong đó cũng không làm vỡ template.
     """
     m = PDF_MARGIN_MM
+    top = m["top"] if margin_top is None else margin_top
+    bottom = m["bottom"] if margin_bottom is None else margin_bottom
     return Markup("\n".join([
-        f"@page {{ size: A4; margin: {m['top']}mm {m['right']}mm {m['bottom']}mm {m['left']}mm; }}",
+        f"@page {{ size: A4; margin: {top}mm {m['right']}mm {bottom}mm {m['left']}mm; }}",
         css_vars("pdf"),
         f"html, body, table, tr, td, th, div, p, span, h1, h2, ul, li {{ font-family:{FONT['serif-pdf']}; }}",
         f"body {{ font-size:{font_size}pt; line-height:{line_height}; }}",
@@ -473,6 +466,11 @@ def render_html(cv: dict, project: str, title: str, photo_bytes: bytes | None = 
 # PDF
 # ---------------------------------------------------------------------------
 
+# Lỗi dựng PDF có thông điệp tiếng Việt viết sẵn, an toàn để hiện cho người dùng
+class RenderError(RuntimeError):
+    """Chỉ dùng cho lỗi của trình dựng (hết giờ, Chromium lỗi); chi tiết kỹ thuật nằm trong log."""
+
+
 # Dựng một PDF
 def html_to_pdf(html: str, pdf_path: Path) -> None:
     """Dựng 1 bản PDF (xem html_to_pdf_batch)."""
@@ -501,17 +499,20 @@ def html_to_pdf_batch(htmls: list[str], pdfs: list[Path], lang: str = "vi") -> N
                 capture_output=True, text=True, timeout=render_timeout(),
             )
         except subprocess.TimeoutExpired:
-            raise RuntimeError(f"Trình dựng PDF (Chromium) không phản hồi sau {render_timeout()} giây. "
-                               "Kiểm tra đã cài 'playwright install chromium' rồi thử lại.")
+            log_error(log, "RENDER_TIMEOUT", "render_worker không phản hồi sau %d giây (%d bản)", render_timeout(),
+                      len(pdfs), exc_info=False)
+            raise RenderError(f"Trình dựng PDF (Chromium) không phản hồi sau {render_timeout()} giây. "
+                              "Hãy thử lại; nếu vẫn lỗi hãy báo người quản trị.") from None
     elapsed = time.monotonic() - t0
     if elapsed > render_timeout() * SLOW_RENDER_RATIO:
         log.warning("Dựng PDF chậm: %.1f giây cho %d bản (hết giờ ở %d giây) — kiểm tra CPU/RAM hoặc giảm "
                     "RENDER_MAX_CONCURRENT", elapsed, len(pdfs), render_timeout())
     if result.returncode != 0:
         # S5: chi tiết kỹ thuật (đường dẫn máy, traceback) chỉ vào log, giao diện chỉ hiện câu ngắn
-        log.error("render_worker lỗi (mã %s):\n%s", result.returncode, result.stderr[-4000:])
-        raise RuntimeError("Trình dựng PDF (Chromium) gặp lỗi. Chi tiết đã ghi vào log; "
-                           "hãy thử lại, nếu vẫn lỗi hãy báo người quản trị.")
+        log_error(log, "RENDER_WORKER_FAILED", "render_worker lỗi (mã %s):\n%s", result.returncode,
+                  result.stderr[-4000:], exc_info=False)
+        raise RenderError("Trình dựng PDF (Chromium) gặp lỗi. Chi tiết đã ghi vào log; "
+                          "hãy thử lại, nếu vẫn lỗi hãy báo người quản trị.")
 
 
 # Dựng PDF hoàn chỉnh, tự chọn cỡ chữ
@@ -551,7 +552,7 @@ def pick_font_size(layouts: list[tuple[int, float]]) -> int:
 
 
 # Ghi phiên bản bộ trích xuất vào metadata PDF
-def write_metadata(pdf_bytes: bytes) -> bytes:
+def write_metadata(pdf_bytes: bytes, mode_note: str | None = None) -> bytes:
     """Ghi phiên bản bộ trích xuất vào metadata PDF (trường keywords) — biết hồ sơ do bộ đọc nào tạo.
 
     Giữ nguyên tiêu đề (= tên file, checklist kiểm tra) và mọi metadata khác; nội dung trang không đổi.
@@ -559,6 +560,243 @@ def write_metadata(pdf_bytes: bytes) -> bytes:
     import pymupdf as fitz
     with fitz.open(stream=pdf_bytes, filetype="pdf") as doc:
         meta = dict(doc.metadata or {})
-        meta["keywords"] = f"FillCV-LightHuman; extractor {extraction.extractor_version()}"
+        meta["keywords"] = mode_note or f"FillCV-LightHuman; extractor {extraction.extractor_version()}"
         doc.set_metadata(meta)
         return doc.tobytes()
+
+
+# ---------------------------------------------------------------------------
+# Chế độ chỉ chèn Header & Footer (giữ nguyên kiểu CV gốc)
+# ---------------------------------------------------------------------------
+
+MM_TO_PT = 72.0 / 25.4
+
+
+# Dựng HTML chỉ chứa header Light Human và đủ số trang trống để Chromium gắn footer từng trang
+def render_header_footer_html(project: str, title: str, page_count: int = 1, lang: str = "vi") -> str:
+    """Dựng HTML khung header trang 1 + phân trang để Chromium render header và footer chuẩn."""
+    t = labels.texts(lang)
+    return _env.get_template("header_footer.html").render(
+        project=(project or "").strip(),
+        title=title,
+        logo=_data_uri(logo_pdf().read_bytes(), "image/png"),
+        css=pdf_css(11.5, 1.42, margin_top=10, margin_bottom=14),
+        company_info=company()["company"],
+        lang=lang,
+        t=t,
+        page_count=max(1, page_count),
+    )
+
+
+# Tìm khung bao nội dung thực tế của trang (cắt bỏ lề trắng thừa của CV gốc để phóng đúng kích thước chuẩn)
+def _page_content_bbox(page):
+    """Trả fitz.Rect bao trọn phần có mực (bỏ lề trắng xung quanh); trang trống -> page.rect."""
+    import pymupdf as fitz
+    rect = page.rect
+    try:
+        pix = page.get_pixmap(dpi=36, alpha=False)
+        if pix.width < 4 or pix.height < 4:
+            return rect
+        with Image.frombytes("RGB", [pix.width, pix.height], pix.samples) as img:
+            mask = img.convert("L").point(lambda v: 255 if v < 250 else 0)
+            bbox = mask.getbbox()
+        if not bbox:
+            return rect
+        sx = rect.width / pix.width
+        sy = rect.height / pix.height
+        pad = 4.0
+        clipped = fitz.Rect(
+            max(rect.x0, rect.x0 + bbox[0] * sx - pad),
+            max(rect.y0, rect.y0 + bbox[1] * sy - pad),
+            min(rect.x1, rect.x0 + bbox[2] * sx + pad),
+            min(rect.y1, rect.y0 + bbox[3] * sy + pad),
+        )
+        if clipped.width < 20 or clipped.height < 20:
+            return rect
+        return clipped
+    except Exception as e:
+        log_error(log, "REDACT_CLIP_FAILED", "Không thu gọn được vùng che liên hệ (%s) — che cả khung", type(e).__name__,
+                  level=logging.WARNING)
+        return rect
+
+
+# Lấy mẫu màu nền xung quanh vùng cần che để phần xoá contact hoà với nền (trắng hoặc sidebar màu)
+def _sample_bg_color(page, rect) -> tuple[float, float, float]:
+    """Lấy màu nền trung vị tại 4 góc ngoài khung `rect`; lỗi hoặc không lấy được -> trắng."""
+    try:
+        pad = 2.0
+        clip = type(rect)(
+            max(page.rect.x0, rect.x0 - pad),
+            max(page.rect.y0, rect.y0 - pad),
+            min(page.rect.x1, rect.x1 + pad),
+            min(page.rect.y1, rect.y1 + pad),
+        )
+        pix = page.get_pixmap(dpi=72, clip=clip, alpha=False)
+        if pix.width < 2 or pix.height < 2:
+            return (1.0, 1.0, 1.0)
+        corners = [
+            pix.pixel(0, 0),
+            pix.pixel(pix.width - 1, 0),
+            pix.pixel(0, pix.height - 1),
+            pix.pixel(pix.width - 1, pix.height - 1),
+        ]
+        r = sorted(c[0] for c in corners)[1] / 255.0
+        g = sorted(c[1] for c in corners)[1] / 255.0
+        b = sorted(c[2] for c in corners)[1] / 255.0
+        return (r, g, b)
+    except Exception as e:
+        log_error(log, "REDACT_COLOR_FAILED", "Không lấy được màu nền quanh vùng che liên hệ (%s) — dùng màu trắng",
+                  type(e).__name__, level=logging.WARNING)
+        return (1.0, 1.0, 1.0)
+
+
+# Cắt bỏ liên kết và thông tin liên hệ trên từng trang PDF gốc
+def _redact_pdf_contacts(doc) -> None:
+    """Xoá link liên hệ ngoài và redact (xoá hẳn text) SĐT, email, đường link, MXH, ngày sinh đầy đủ."""
+    for page in doc:
+        # 1. Xoá hyperlink liên hệ (mailto, tel, URL ngoài Light Human)
+        for lnk in list(page.get_links()):
+            uri = (lnk.get("uri") or "").strip()
+            if not uri:
+                continue
+            low = uri.lower()
+            if low.startswith(("mailto:", "tel:")) or (
+                low.startswith(("http://", "https://", "www.")) and not checks._is_allowed("Đường link", uri)
+            ):
+                page.delete_link(lnk)
+
+        # 2. Thu thập tất cả chuỗi PII từ text toàn trang và từng dòng
+        candidates: list[str] = []
+        for _, val in checks.scan_text(page.get_text("text"), keep_contact=False):
+            candidates.append(val)
+        for blk in page.get_text("dict").get("blocks", []):
+            for line in blk.get("lines", []):
+                line_text = "".join(sp.get("text", "") for sp in line.get("spans", []))
+                for _, val in checks.scan_text(line_text, keep_contact=False):
+                    candidates.append(val)
+
+        # Ưu tiên chuỗi dài trước để tránh cắt dở phần đầu của URL dài
+        unique_vals = sorted(set(candidates), key=len, reverse=True)
+        has_redact = False
+        for val in unique_vals:
+            rects = page.search_for(val)
+            if not rects:
+                # Dự phòng khi khoảng trắng trong PDF khác với chuỗi regex bắt được
+                compact = re.sub(r"\s+", " ", val).strip()
+                if compact and compact != val:
+                    rects = page.search_for(compact)
+            for rect in rects:
+                bg = _sample_bg_color(page, rect)
+                page.add_redact_annot(rect, fill=bg)
+                has_redact = True
+        if has_redact:
+            page.apply_redactions()
+
+
+# Chuyển file CV gốc (PDF hoặc ảnh) thành tài liệu PyMuPDF để ghép
+def _source_to_pdf_doc(file_bytes: bytes, filename: str):
+    """Mở PDF gốc hoặc đổi ảnh (PNG/JPG) sang tài liệu PDF 1 trang."""
+    import pymupdf as fitz
+    ext = Path(filename).suffix.lower()
+    if ext == ".pdf":
+        doc = fitz.open(stream=file_bytes, filetype="pdf")
+        if doc.page_count == 0:
+            doc.close()
+            raise ValueError("File PDF không có trang nào.")
+        return doc
+    if ext in IMAGE_EXTENSIONS:
+        with Image.open(io.BytesIO(file_bytes)) as img:
+            img = ImageOps.exif_transpose(img).convert("RGB")
+            w_px, h_px = img.size
+            buf = io.BytesIO()
+            img.save(buf, format="PNG")
+        doc = fitz.open()
+        page = doc.new_page(width=float(w_px), height=float(h_px))
+        page.insert_image(page.rect, stream=buf.getvalue())
+        return doc
+    raise ValueError(f"Chế độ chỉ chèn header & footer chỉ hỗ trợ file PDF hoặc ảnh (PNG, JPG). Không hỗ trợ '{ext}'.")
+
+
+# Đo đáy của khối header Light Human trên trang 1 của PDF nền
+def _measure_header_bottom(page) -> float:
+    """Tìm toạ độ y thấp nhất của khối header .brand trên trang 1 (bỏ qua phần footer ở đáy trang)."""
+    page_h = page.rect.height
+    footer_limit = page_h - (PDF_MARGIN_MM["bottom"] * MM_TO_PT) - 2.0
+    ys: list[float] = []
+    for blk in page.get_text("blocks"):
+        if blk[3] < footer_limit:
+            ys.append(float(blk[3]))
+    for drw in page.get_drawings():
+        r = drw.get("rect")
+        if r and r.y1 < footer_limit:
+            ys.append(float(r.y1))
+    for info in page.get_image_info(xrefs=False):
+        bbox = info.get("bbox")
+        if bbox and bbox[3] < footer_limit:
+            ys.append(float(bbox[3]))
+    default_bottom = PDF_MARGIN_MM["top"] * MM_TO_PT + 58.0
+    return max(ys, default=default_bottom)
+
+
+# Dựng PDF giữ nguyên kiểu CV gốc, chỉ chèn header & footer Light Human
+def build_header_footer_pdf(
+    file_bytes: bytes,
+    filename: str,
+    project: str,
+    position: str,
+    out_dir: Path,
+    d: date | None = None,
+    lang: str = "vi",
+    keep_contact: bool = False,
+) -> Path:
+    """Chèn header & footer Light Human lên CV gốc (PDF/ảnh), tuỳ chọn giữ hoặc cắt thông tin liên hệ."""
+    import pymupdf as fitz
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stem_name = re.sub(r"[_\-]+", " ", Path(filename).stem).strip() or "Ung vien"
+    out_filename = build_filename(position or "", stem_name, d, lang)
+    out_filename = re.sub(r"\s+", " ", out_filename).strip()
+    title = Path(out_filename).stem
+    target = out_dir / out_filename
+
+    src_doc = _source_to_pdf_doc(file_bytes, filename)
+    try:
+        if not keep_contact and Path(filename).suffix.lower() == ".pdf":
+            _redact_pdf_contacts(src_doc)
+
+        page_count = src_doc.page_count
+        with tempfile.TemporaryDirectory() as tmp:
+            base_pdf_path = Path(tmp) / "hf_base.pdf"
+            html = render_header_footer_html(project, title, page_count=page_count, lang=lang)
+            html_to_pdf_batch([html], [base_pdf_path], lang=lang)
+
+            with fitz.open(base_pdf_path) as base_doc:
+                header_bottom_y = _measure_header_bottom(base_doc[0])
+                side_margin = PDF_MARGIN_MM["left"] * MM_TO_PT
+                bottom_margin = 14.0 * MM_TO_PT
+                for idx in range(min(page_count, base_doc.page_count)):
+                    dst_page = base_doc[idx]
+                    src_page = src_doc[idx]
+                    clip = _page_content_bbox(src_page)
+                    pw, ph = dst_page.rect.width, dst_page.rect.height
+                    top_y = (header_bottom_y + 3.0 * MM_TO_PT) if idx == 0 else (10.0 * MM_TO_PT)
+                    bottom_y = ph - bottom_margin
+                    avail_w = pw - 2.0 * side_margin
+                    avail_h = max(bottom_y - top_y, 50.0)
+                    scale = min(avail_w / max(clip.width, 1.0), avail_h / max(clip.height, 1.0), 1.05)
+                    draw_w = clip.width * scale
+                    draw_h = clip.height * scale
+                    dx = side_margin + (avail_w - draw_w) / 2.0
+                    dy = top_y
+                    target_rect = fitz.Rect(dx, dy, dx + draw_w, dy + draw_h)
+                    dst_page.show_pdf_page(target_rect, src_doc, idx, clip=clip, keep_proportion=True, overlay=True)
+
+                meta = dict(base_doc.metadata or {})
+                meta["title"] = title
+                meta["keywords"] = "FillCV-LightHuman; mode header-footer"
+                base_doc.set_metadata(meta)
+                target.write_bytes(base_doc.tobytes())
+    finally:
+        src_doc.close()
+
+    return target

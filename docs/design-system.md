@@ -34,7 +34,6 @@ Tài liệu cho người sửa giao diện web app (`web/`) và mẫu hồ sơ P
 
 Phần này được sinh từ `python -m infra.tokens`, không sửa tay.
 
-<!-- TOKENS:BEGIN -->
 | Token | Giá trị |
 |---|---|
 | `--navy` | `#14285a` |
@@ -51,10 +50,11 @@ Phần này được sinh từ `python -m infra.tokens`, không sửa tay.
 | `--soft` | `#f5f6f8` |
 | `--skeleton` | `#edf0f4` |
 | `--skeleton-hi` | `#f8f9fb` |
-| `--surface-hi` | `#fafbfd` |
-| `--surface-warm` | `#fffdf9` |
 | `--line` | `#d9dce3` |
 | `--line-strong` | `#cdd2dc` |
+| `--line-input` | `#858da0` |
+| `--surface-hi` | `#fafbfd` |
+| `--surface-warm` | `#fffdf9` |
 | `--ok` | `#2f7a57` |
 | `--ok-bg` | `#edf6f1` |
 | `--ok-line` | `#cfe6da` |
@@ -72,10 +72,10 @@ Phần này được sinh từ `python -m infra.tokens`, không sửa tay.
 
 | Cỡ chữ | Giá trị |
 |---|---|
-| `--fs-xs` | `11px` |
-| `--fs-sm` | `12px` |
-| `--fs-md` | `13px` |
-| `--fs-base` | `14px` |
+| `--fs-xs` | `12px` |
+| `--fs-sm` | `13px` |
+| `--fs-md` | `14px` |
+| `--fs-base` | `15px` |
 | `--fs-lg` | `16px` |
 | `--fs-xl` | `18px` |
 
@@ -112,16 +112,16 @@ Phần này được sinh từ `python -m infra.tokens`, không sửa tay.
 | `err` / `err-bg` | 5.95:1 |
 | `info` / `info-bg` | 12.53:1 |
 | `ink` / `navy-50` | 13.72:1 |
-<!-- TOKENS:END -->
+| `muted` / `navy-100` | 4.79:1 |
 
 ### Cách dùng thang giá trị
 
 | Thang | Dùng cho |
 |---|---|
-| `--fs-xs` 11 | Nhãn chữ hoa (người gửi, tên mục), nhãn trạng thái |
-| `--fs-sm` 12 | Chú thích, tên file, mô tả phụ |
-| `--fs-md` 13 | Chữ trong hộp cảnh báo, checklist, tab, tiêu đề panel |
-| `--fs-base` 14 | Chữ chính: tin nhắn chat, đoạn mô tả, tiêu đề nhỏ (h4) |
+| `--fs-xs` 12 | Nhãn chữ hoa (người gửi, tên mục), nhãn trạng thái |
+| `--fs-sm` 13 | Chú thích, tên file, mô tả phụ |
+| `--fs-md` 14 | Chữ trong hộp cảnh báo, checklist, tab, tiêu đề panel |
+| `--fs-base` 15 | Chữ chính: tin nhắn chat, đoạn mô tả, tiêu đề nhỏ (h4) |
 | `--fs-lg` 16 | Tên công cụ trên header |
 | `--fs-xl` 18 | Tiêu đề trạng thái trống / đang xử lý |
 | `--sp-1…7` | 4 · 8 · 12 · 16 · 24 · 32 · 40px. Khoảng cách trong thành phần dùng 1–4, giữa các khối dùng 5–7 |
@@ -237,3 +237,36 @@ Header, khối nhận diện, ô số liệu, thẻ năng lực, lộ trình, ki
 2. Dùng tiền tố `lh-`, chỉ dùng `var(--...)` từ `infra/tokens.py`. Cần màu mới thì thêm vào `COLORS`, kèm cặp chữ/nền vào `TEXT_BG_PAIRS` nếu là màu chữ.
 3. Có đủ các trạng thái cần thiết (trống, đang tải, lỗi) và tôn trọng `prefers-reduced-motion`.
 4. Thêm một mục vào tài liệu này: dùng khi nào, có biến thể nào, trạng thái ra sao, lưu ý truy cập.
+
+## Quy ước dễ dùng (12/2026)
+
+- **Cỡ chữ nhỏ nhất 12px** (`--fs-xs`); nhãn ô nhập dùng `--fs-md`, nhãn nhỏ trong form dùng `--fs-sm`.
+- **Vùng bấm:** `.btn` cao tối thiểu 36px; `.btn-tertiary` (thêm dòng, lên/xuống, xoá) tối thiểu 32×32px. Nút mới
+  luôn dùng lớp `.btn`, không tự viết nút trần.
+- **Nút bị khoá:** đổi màu nền/chữ (`--navy-100` + `--muted`), không giảm `opacity` — chữ phải còn đọc được.
+- **Viền ô nhập** dùng `--line-input` (≥ 3:1 trên nền trắng); `--line` chỉ dùng cho đường kẻ và viền khung.
+- **Tiêu đề:** `h1` tên app (Header), `h2` tên hai cột, `h3` tên khối trong cột. Không dùng `h4`.
+- **Code mới** ưu tiên utility Tailwind (đã ánh xạ token trong `index.css`); `styles.css` chỉ giữ các thành phần dùng lại
+  nhiều nơi (`.btn`, `.form-input`, `.lh-alert`...). Xoá lớp trong `styles.css` khi không còn JSX nào dùng.
+- **Câu chữ:** viết cho nhân viên tuyển dụng, không dùng từ kỹ thuật ("bóc tách", "PII", "contact", "checklist",
+  "tick"). Gọi người dùng là "bạn". Thông báo lỗi nói rõ việc cần làm tiếp theo.
+- **Ít khung, ít nhãn:** không bọc mỗi khối trong một thẻ viền + bóng; tách khối bằng khoảng trắng và một đường kẻ.
+  Tiêu đề viết thường (không VIẾT HOA giãn chữ, không vạch trang trí). Trạng thái là chấm màu + chữ, không dùng
+  viên nền màu. Thông tin phụ viết thành câu, không nối bằng dấu "·".
+- **Xác nhận trước khi tải:** chỉ còn một ô "Tôi đã đọc và duyệt toàn bộ hồ sơ" (luật ở `core/pdf_status.py`).
+
+## Form chỉnh sửa hồ sơ (12/2026)
+
+Thành phần dùng chung nằm ở `web/src/components/profile/parts.jsx`; kiểu ở cuối `styles.css`.
+
+| Thành phần | Dùng cho | Quy tắc |
+|---|---|---|
+| `RowList` | Mọi danh sách dòng có cùng cột: ô số liệu, dòng thông tin thêm, học vấn, lộ trình, người tham chiếu, dòng phụ | Tiêu đề cột ghi **một lần** phía trên; nút xoá cuối dòng; nút "+ Thêm …" nằm dưới danh sách. Tỉ lệ cột chọn bằng `layout` (`pair`, `stat`, `edu`, `triple`, `path`) — thêm kiểu mới thì thêm lớp `.row-list-<tên>` trong CSS, không viết `style` trong JSX. Màn hẹp: các ô xếp chồng, chữ gợi ý trong ô thay tiêu đề cột |
+| `AutoTextarea` | Mọi ô nhiều dòng (đoạn văn, gạch đầu dòng, thẻ, mô tả công việc) | Tự giãn theo nội dung, không có thanh cuộn con, không cho kéo đổi cỡ |
+| `IconButton` | Lên, xuống, xoá, mở/đóng | Vuông 32px, luôn có `label` (thành `title` + `aria-label`); nút xoá thêm `danger` |
+| `AddButton` | Thêm một phần tử vào danh sách | Dạng chữ màu navy, đặt đúng chỗ phần tử mới sẽ hiện ra |
+| `.form-block` | Một khối lớn của form (Hồ sơ gửi khách, Ảnh chân dung, Thông tin chung, Ô số liệu, Các mục nội dung) | Tách bằng một đường kẻ trên + khoảng trắng; không viền bao, không nền xám |
+| `.section-item` | Một mục nội dung | Dòng đầu: nút mở/đóng, tên mục sửa tại chỗ, kiểu trình bày, sắp xếp. Phần thân thụt 40px |
+| `.sub-block` / `.nested-block` | Phần tử lặp trong mục (công việc, thẻ, nhóm việc) / vị trí con | Đường kẻ đứt phía dưới / vạch dọc bên trái. **Không lồng hộp trong hộp** |
+
+Nhóm việc trong một công việc: chỉ có một nhóm không tên thì hiện một ô "Mô tả công việc"; từ hai nhóm (hoặc nhóm có tên) mới hiện ô tên nhóm. Dòng phụ chỉ hiện khi đã có dòng.

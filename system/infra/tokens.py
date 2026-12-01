@@ -37,6 +37,9 @@ COLORS = {
     "skeleton-hi": "#f8f9fb",   # vệt sáng chạy qua khi đang tải
     "line": "#d9dce3",          # đường kẻ, viền
     "line-strong": "#cdd2dc",   # viền nét đứt ô tải file
+    "line-input": "#858da0",    # viền ô nhập, ô chọn: điều khiển phải thấy rõ (>= 3:1 trên nền trắng)
+    "surface-hi": "#fafbfd",    # nền thẻ thông tin nổi nhẹ
+    "surface-warm": "#fffdf9",  # nền thẻ cần chú ý (ấm)
     # Trạng thái
     "ok": "#2f7a57", "ok-bg": "#edf6f1", "ok-line": "#cfe6da",
     "warn": "#8f5a12", "warn-bg": "#fbf4e8", "warn-line": "#f1e1c6",   # warn trước #a8691b — 4.1:1
@@ -52,13 +55,13 @@ COLORS = {
 # ---------------------------------------------------------------------------
 FONT = {
     "sans": '"Be Vietnam Pro", system-ui, sans-serif',
-    "mono": '"JetBrains Mono", ui-monospace, monospace',
     "serif-pdf": '"Times New Roman", "Liberation Serif", Times, serif',
 }
-FONT_SIZE = {"xs": "11px", "sm": "12px", "md": "13px", "base": "14px", "lg": "16px", "xl": "18px"}
+# Cỡ nhỏ nhất 12px: nhân viên đọc form cả ngày, 11px quá nhỏ (trước: 11/12/13/14)
+FONT_SIZE = {"xs": "12px", "sm": "13px", "md": "14px", "base": "15px", "lg": "16px", "xl": "18px"}
 SPACING = {"1": "4px", "2": "8px", "3": "12px", "4": "16px", "5": "24px", "6": "32px", "7": "40px"}
 RADIUS = {"sm": "4px", "md": "8px", "lg": "12px", "pill": "999px"}
-SHADOW = {"sheet": "0 24px 48px -28px rgba(20, 40, 90, .22)"}
+SHADOW = {"sheet": "0 24px 48px -28px rgba(20, 40, 90, .22)", "card": "0 1px 2px rgba(20, 40, 90, .06)"}
 MOTION = {"ease": "cubic-bezier(.16, 1, .3, 1)", "fast": ".2s", "base": ".45s"}
 
 # A7: lề trang A4 của hồ sơ PDF (mm) — mục 5 SKILL.md. Dùng chung cho @page (template.html),
@@ -108,6 +111,7 @@ TEXT_BG_PAIRS = [
     ("ink", "white"), ("muted", "white"), ("faint", "white"), ("faint", "soft"), ("muted", "soft"),
     ("gold-text", "white"), ("gold-text", "soft"), ("white", "navy"), ("navy", "navy-50"),
     ("ok", "ok-bg"), ("warn", "warn-bg"), ("err", "err-bg"), ("info", "info-bg"), ("ink", "navy-50"),
+    ("muted", "navy-100"),      # chữ nút chính khi bị khoá
 ]
 
 

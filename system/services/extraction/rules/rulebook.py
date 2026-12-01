@@ -6,21 +6,18 @@ So khớp luôn trên chữ đã bỏ dấu, hạ chữ, gọn khoảng trắng 
 import hashlib
 import re
 import tomllib
-import unicodedata
 from functools import lru_cache
 
 from infra.settings import PROJECT_ROOT
+from infra.text_utils import norm_match
 
 RULES_FILE = PROJECT_ROOT / "config" / "extraction_rules.toml"
 
 
-# Bỏ dấu tiếng Việt, hạ chữ, gộp khoảng trắng, bỏ dấu câu ở hai đầu
+# Bỏ dấu tiếng Việt, hạ chữ, gộp khoảng trắng, bỏ dấu câu ở hai đầu (khai báo tập trung tại infra.text_utils)
 def norm(text: str) -> str:
     """'  KINH NGHIỆM LÀM VIỆC: ' -> 'kinh nghiem lam viec'."""
-    s = (text or "").replace("đ", "d").replace("Đ", "D")
-    s = "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn")
-    s = re.sub(r"\s+", " ", s.lower()).strip()
-    return s.strip(" :;,.-–—|•*#/\\()[]")
+    return norm_match(text)
 
 
 # Đọc bảng từ khoá (cache; đổi file thì phải khởi động lại app)
@@ -47,11 +44,22 @@ def rules_hash() -> str:
 
 # Tra một tiêu đề mục: (khoá, loại, ngôn ngữ) hoặc None
 def match_heading(text: str) -> tuple[str, str, str] | None:
-    """Khớp nguyên dòng (sau chuẩn hoá); bỏ số thứ tự đầu dòng ('1.', 'II.', 'A)')."""
-    key = norm(re.sub(r"^\s*(?:[0-9]{1,2}|[ivxIVX]{1,4}|[a-zA-Z])[.)]\s+", "", text or ""))
+    """Khớp nguyên dòng (sau chuẩn hoá); bỏ số thứ tự đầu dòng ('1.', 'II.', 'A)') và ghi chú ngoặc cuối."""
+    cleaned = re.sub(r"^\s*(?:[0-9]{1,2}|[ivxIVX]{1,4}|[a-zA-Z])[.)]\s+", "", text or "")
     index = rules()["_heading_index"]
-    return index.get(key) or index.get(key.replace("&", "va").replace("  ", " ")) \
-        or index.get(key.replace("&", "and").replace("  ", " "))
+
+    def _lookup(raw: str) -> tuple[str, str, str] | None:
+        key = norm(raw)
+        return (index.get(key) or index.get(key.replace("&", "va").replace("  ", " "))
+                or index.get(key.replace("&", "and").replace("  ", " ")))
+
+    hit = _lookup(cleaned)
+    if hit:
+        return hit
+    without_paren = re.sub(r"\s*\([^)]{1,30}\)\s*$", "", cleaned).strip()
+    if without_paren and without_paren != cleaned:
+        return _lookup(without_paren)
+    return None
 
 
 # Chữ chuẩn hoá có nằm trong danh sách từ khoá không (khớp nguyên cụm)

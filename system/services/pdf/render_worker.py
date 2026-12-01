@@ -22,7 +22,7 @@ from html import escape
 
 from infra.settings import company
 from services.pdf import labels
-from infra.logging_setup import setup_logging, set_run_id
+from infra.logging_setup import log_error, setup_logging, set_run_id
 from infra.tokens import FONT, COLORS, PDF_MARGIN_MM
 
 log = logging.getLogger("render_worker")
@@ -107,7 +107,7 @@ if __name__ == "__main__":
     try:
         html_to_pdf_batch(jobs, lang)
     except Exception:
-        log.exception("Dựng PDF thất bại")
+        log_error(log, "RENDER_WORKER_FAILED", "Dựng PDF thất bại")
         raise
     log.info("Dựng %d bản PDF xong trong %.1f giây (sandbox: %s)", len(jobs), time.time() - t0,
              "tắt" if chromium_args() else "bật")

@@ -1,0 +1,74 @@
+"""Kiểm tra log lỗi có mã nhận biết: file JSON, mã trả về cho giao diện, không lộ thông điệp kỹ thuật."""
+import json
+import logging
+
+from starlette.testclient import TestClient
+
+from api import routes, server
+from infra import logging_setup
+from services.pdf import render
+
+
+# Gắn handler JSON vào một thư mục tạm, trả đường dẫn file lỗi; gỡ handler khi xong
+def _json_log(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOG_DIR", str(tmp_path))
+    before = list(logging.getLogger().handlers)
+    logging_setup.setup_logging("app.log")
+    added = [h for h in logging.getLogger().handlers if h not in before]
+    return logging_setup.error_log_path("app.log"), added
+
+
+# Đọc các bản ghi JSON đã ghi
+def _records(path):
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+# log_error ghi một dòng JSON có error_code, error_id, vết gọi; dòng log thường có tiền tố [CODE#id]
+def test_log_error_writes_json_record(tmp_path, monkeypatch):
+    path, added = _json_log(tmp_path, monkeypatch)
+    try:
+        try:
+            raise ValueError("chi tiết kỹ thuật")
+        except ValueError:
+            error_id = logging_setup.log_error(logging.getLogger("app"), "TEST_FAILED", "Thử ghi lỗi %s", "pdf#1a2b3c4d")
+        for h in added:
+            h.flush()
+        rec = _records(path)[-1]
+        assert rec["error_code"] == "TEST_FAILED" and rec["error_id"] == error_id and len(error_id) == 8
+        assert rec["level"] == "ERROR" and rec["exception"] == "ValueError" and "Traceback" in rec["traceback"]
+        assert rec["message"] == f"[TEST_FAILED#{error_id}] Thử ghi lỗi pdf#1a2b3c4d"
+        assert rec["where"].startswith("test_error_logging.")       # vị trí nơi gọi, không phải bên trong log_error
+        assert f"[TEST_FAILED#{error_id}]" in (tmp_path / "app.log").read_text(encoding="utf-8")
+    finally:
+        for h in added:
+            logging.getLogger().removeHandler(h)
+            h.close()
+
+
+# Lỗi chưa được endpoint bắt: trả JSON tiếng Việt có mã, và có bản ghi UNHANDLED trong file JSON
+def test_unhandled_error_returns_json_with_id(tmp_path, monkeypatch):
+    path, added = _json_log(tmp_path, monkeypatch)
+    try:
+        client = TestClient(server.app, raise_server_exceptions=False)
+        # gửi JSON là mảng thay vì object -> body.get(...) lỗi AttributeError trong endpoint
+        res = client.post("/api/pdf/status", json=[1, 2, 3])
+        assert res.status_code == 500
+        data = res.json()
+        assert data["error_code"] == "UNHANDLED" and len(data["error_id"]) == 8
+        assert "AttributeError" not in data["error"] and "list" not in data["error"]
+        for h in added:
+            h.flush()
+        rec = next(r for r in _records(path) if r["error_id"] == data["error_id"])
+        assert rec["exception"] == "AttributeError" and "/api/pdf/status" in rec["message"]
+    finally:
+        for h in added:
+            logging.getLogger().removeHandler(h)
+            h.close()
+
+
+# Câu báo lỗi dựng PDF: chỉ lỗi RenderError mới được hiện nguyên văn; lỗi khác dùng câu chung (không lộ chi tiết)
+def test_render_message_hides_technical_details():
+    fallback = "Dựng PDF thất bại."
+    assert routes._render_message(KeyError("full_name"), fallback) == fallback
+    assert routes._render_message(OSError("/srv/data/output/Nguyen Van A.pdf"), fallback) == fallback
+    assert routes._render_message(render.RenderError("Trình dựng PDF gặp lỗi."), fallback) == "Trình dựng PDF gặp lỗi."

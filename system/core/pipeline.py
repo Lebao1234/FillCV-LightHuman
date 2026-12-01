@@ -20,7 +20,7 @@ from pydantic import ValidationError
 from services.privacy import checks
 from services.extraction import base as extraction
 from services.pdf import render
-from infra.logging_setup import mask_filename, set_run_id
+from infra.logging_setup import log_error, mask_filename, set_run_id, tag_error
 from infra.settings import extract_max_concurrent, extract_queue_timeout, render_max_concurrent, render_queue_timeout
 from infra.storage import unique_path
 from services.ai.models import CVData
@@ -127,13 +127,20 @@ def read_cv(data: bytes, filename: str, project: str, position: str,
         finally:
             _extract_slots.release()
     except extraction.ExtractionError as e:
-        raise CVReadError(str(e)) from e
+        # đã ghi log ở nơi phát sinh (extractor.py / manual.py); giữ mã lỗi để giao diện hiển thị
+        err = CVReadError(str(e))
+        err.error_code, err.error_id = getattr(e, "error_code", None), getattr(e, "error_id", None)
+        raise err from e
     except ValidationError as e:
-        log.error("Bộ trích xuất trả dữ liệu sai schema (%d lỗi)", e.error_count())
-        raise CVReadError("Bộ đọc CV trả về dữ liệu sai cấu trúc. Hãy thử lại hoặc nhập tay.") from e
+        # không kèm vết gọi: thông điệp của pydantic chép lại giá trị trong hồ sơ
+        error_id = log_error(log, "EXTRACT_SCHEMA_INVALID", "Bộ trích xuất trả dữ liệu sai schema (%d lỗi) cho %s",
+                             e.error_count(), mask_filename(filename), exc_info=False)
+        raise tag_error(CVReadError("Bộ đọc CV trả về dữ liệu sai cấu trúc. Hãy thử lại hoặc nhập tay."),
+                        "EXTRACT_SCHEMA_INVALID", error_id) from e
     except Exception as e:   # file hỏng, lỗi mạng, lỗi bất ngờ...
-        log.exception("Lỗi khi đọc CV %s", mask_filename(filename))   # S6: không ghi tên file
-        raise CVReadError(read_error_message(e)) from e
+        error_id = log_error(log, "CV_READ_FAILED", "Lỗi khi đọc CV %s (%s)", mask_filename(filename),
+                             type(e).__name__)   # S6: không ghi tên file
+        raise tag_error(CVReadError(read_error_message(e)), "CV_READ_FAILED", error_id) from e
     for st in res.stages:    # R4: mỗi giai đoạn một dòng log (có run_id), không ghi nội dung CV
         log.info("Giai đoạn %s: %.1f giây (%s) %s", st.key, st.seconds, st.status, st.detail)
     log.info("Đọc CV xong (%s): %d mục, %d cảnh báo, ảnh chân dung: %s", res.backend, len(cv["sections"]),
@@ -163,6 +170,26 @@ def queue_length() -> int:
     return _queue_length
 
 
+# Ngữ cảnh giành một lượt trong hàng đợi dựng PDF
+def _acquire_render_slot(on_wait: Callable[[int], None] | None) -> None:
+    global _queue_length
+    if _render_slots.acquire(blocking=False):
+        return
+    with _queue_lock:
+        _queue_length += 1
+        queue_pos = _queue_length
+    try:
+        log.info("Chờ tới lượt dựng PDF (vị trí %d trong hàng)", queue_pos)
+        if on_wait:
+            on_wait(queue_pos)
+        if not _render_slots.acquire(timeout=render_queue_timeout()):
+            raise RenderQueueTimeout(f"Đang có nhiều hồ sơ dựng cùng lúc, đã chờ quá {render_queue_timeout()} giây. "
+                                "Vui lòng bấm Cập nhật PDF lại sau ít phút.")
+    finally:
+        with _queue_lock:
+            _queue_length -= 1
+
+
 # Dựng PDF (qua hàng đợi dùng chung) + checklist + tóm tắt
 def make_pdf(cv: dict, project: str, position: str, photo: bytes | None,
              on_wait: Callable[[int], None] | None = None, lang: str = "vi",
@@ -174,21 +201,7 @@ def make_pdf(cv: dict, project: str, position: str, photo: bytes | None,
     `lang`: ngôn ngữ xuất PDF ('vi' | 'en') — nhãn cố định, tiêu đề mục chuẩn, tên file, checklist header.
     `keep_contact`: tuỳ chọn giữ nguyên thông tin liên hệ (True) hoặc cắt bỏ PII liên hệ như cũ (False).
     """
-    global _queue_length
-    if not _render_slots.acquire(blocking=False):
-        with _queue_lock:
-            _queue_length += 1
-            queue_pos = _queue_length
-        try:
-            log.info("Chờ tới lượt dựng PDF (vị trí %d trong hàng)", queue_pos)
-            if on_wait:
-                on_wait(queue_pos)
-            if not _render_slots.acquire(timeout=render_queue_timeout()):
-                raise RenderQueueTimeout(f"Đang có nhiều hồ sơ dựng cùng lúc, đã chờ quá {render_queue_timeout()} giây. "
-                                    "Vui lòng bấm Cập nhật PDF lại sau ít phút.")
-        finally:
-            with _queue_lock:
-                _queue_length -= 1
+    _acquire_render_slot(on_wait)
     try:
         with tempfile.TemporaryDirectory() as tmp:
             p = render.build_pdf(cv, project, position, photo, Path(tmp), lang=lang)
@@ -197,6 +210,33 @@ def make_pdf(cv: dict, project: str, position: str, photo: bytes | None,
     finally:
         _render_slots.release()
     log.info("Đã dựng PDF (%s), checklist %d/%d đạt", lang, sum(r["ok"] for r in checklist), len(checklist))
+    return result
+
+
+# Dựng PDF chế độ chỉ chèn header & footer (giữ nguyên kiểu CV gốc)
+def make_header_footer_pdf(file_bytes: bytes, filename: str, project: str, position: str,
+                           on_wait: Callable[[int], None] | None = None, lang: str = "vi",
+                           keep_contact: bool = False) -> PdfResult:
+    """Chèn header & footer Light Human lên CV gốc (PDF/ảnh), giữ nguyên bố cục và tuỳ chọn liên hệ."""
+    _acquire_render_slot(on_wait)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            p = render.build_header_footer_pdf(
+                file_bytes, filename, project, position, Path(tmp), lang=lang, keep_contact=keep_contact
+            )
+            checklist = checks.scan_pdf(p, lang=lang, keep_contact=keep_contact)
+            contact_note = "Giữ nguyên thông tin liên hệ" if keep_contact else "Đã cắt bỏ thông tin liên hệ"
+            summary = (
+                f"Chế độ: Chỉ chèn header & footer Light Human (giữ nguyên CV gốc)\n"
+                f"• Dự án đã gắn: {project or '(để trống)'}\n"
+                f"• Vị trí: {position or '(không ghi)'}\n"
+                f"• Liên hệ: {contact_note}\n"
+            )
+            result = PdfResult(p.read_bytes(), p.name, checklist, summary, lang)
+    finally:
+        _render_slots.release()
+    log.info("Đã chèn header & footer (%s, keep_contact=%s), checklist %d/%d đạt",
+             lang, keep_contact, sum(r["ok"] for r in checklist), len(checklist))
     return result
 
 
@@ -210,8 +250,9 @@ def store_export(folder: Path, filename: str, pdf_bytes: bytes, **kwargs) -> str
     try:
         save_copy(folder, filename, pdf_bytes, **kwargs)
     except Exception as e:
-        log.error("Không lưu được bản sao vào thư mục output: %s (errno %s)", type(e).__name__,
-                  getattr(e, "errno", None))
+        # không kèm vết gọi: thông điệp OSError chứa đường dẫn có tên file (họ tên ứng viên)
+        log_error(log, "STORE_COPY_FAILED", "Không lưu được bản sao vào thư mục output: %s (errno %s)",
+                  type(e).__name__, getattr(e, "errno", None), exc_info=False)
         hint = " Thư mục lưu không có quyền ghi." if isinstance(e, PermissionError) else ""
         return f"File PDF vẫn tải về máy bình thường, nhưng máy chủ chưa lưu được bản sao.{hint} Hãy báo người quản trị."
     return None
@@ -328,6 +369,24 @@ def _clean_rows(items, required: tuple[str, ...], optional: tuple[str, ...] = ()
     return rows
 
 
+# Dọn danh sách thẻ (tags): nối các dòng bị ngắt khi copy-paste mô tả dài vào thẻ (giữ nguyên thẻ ngắn)
+def _clean_tags(items):
+    cleaned = _clean_lines(items)
+    if not isinstance(cleaned, list) or len(cleaned) < 2:
+        return [re.sub(r"\s{2,}", " ", t).strip() for t in cleaned] if isinstance(cleaned, list) else cleaned
+    out = [cleaned[0]]
+    for cur in cleaned[1:]:
+        prev = out[-1]
+        has_label = bool(re.match(r"^[^:]{1,45}:\s+\S", cur))
+        cont_start = cur[:1].islower() or cur[:1] in "([,;."
+        prev_open = not prev.endswith((".", "!", "?")) and (len(prev) > 45 or ":" in prev)
+        if not has_label and prev_open and (cont_start or len(prev.split()) >= 8):
+            out[-1] = f"{prev} {cur}"
+        else:
+            out.append(cur)
+    return [re.sub(r"\s{2,}", " ", t).strip() for t in out]
+
+
 # Dọn một mục nội dung theo từng loại
 def _clean_section(sec):
     if not isinstance(sec, dict):
@@ -340,7 +399,7 @@ def _clean_section(sec):
         "title": _strip(sec.get("title", "")),
         "paragraphs": _clean_lines(sec.get("paragraphs", [])),
         "bullets": _clean_lines(sec.get("bullets", [])),
-        "tags": _clean_lines(sec.get("tags", [])),
+        "tags": _clean_tags(sec.get("tags", [])),
         "cards": [c for c in cards if c["title"] != "" or c["items"]],
         "career_path": _clean_rows(sec.get("career_path", []), ("period", "title", "company")),
         "education": _clean_rows(sec.get("education", []), ("title",), ("detail", "period")),
@@ -445,6 +504,14 @@ def content_fingerprint(cv: dict, project: str, position: str, photo: bytes | No
     """Mã nhận diện nội dung đầu vào của PDF (cả ngôn ngữ xuất và tuỳ chọn liên hệ) -> biết PDF đã xuất còn khớp màn hình không."""
     payload = json.dumps([cv, project, position, lang, keep_contact], ensure_ascii=False, sort_keys=True).encode("utf-8")
     return hashlib.sha256(payload + (photo or b"")).hexdigest()
+
+
+# Mã băm cho chế độ chỉ chèn header & footer
+def header_footer_fingerprint(original_bytes: bytes, project: str, position: str, lang: str = "vi",
+                              keep_contact: bool = False) -> str:
+    """Mã nhận diện đầu vào cho chế độ chỉ chèn header & footer."""
+    payload = json.dumps(["header_footer", project, position, lang, keep_contact], ensure_ascii=False, sort_keys=True).encode("utf-8")
+    return hashlib.sha256(payload + (original_bytes or b"")).hexdigest()
 
 
 # Tin nhắn tóm tắt gửi kèm hồ sơ

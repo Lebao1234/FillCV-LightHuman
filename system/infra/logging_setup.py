@@ -5,9 +5,13 @@
 - Mỗi lần xử lý một CV có một `run_id` (8 ký tự). app.py truyền run_id sang render_worker.py qua argv
   -> tìm `[a1b2c3d4]` trong cả hai file là thấy toàn bộ một lượt xử lý.
 - Thư mục log đổi bằng biến môi trường LOG_DIR (mặc định data/logs, đã nằm trong .gitignore).
+- Lỗi và cảnh báo còn được ghi thêm vào file JSON (mỗi dòng một bản ghi): data/logs/app_errors.jsonl và
+  render_worker_errors.jsonl. Lỗi ghi bằng `log_error()` có `error_code` (loại lỗi) và `error_id` (8 ký tự, duy nhất
+  cho từng lần lỗi); API trả hai trường này trong JSON lỗi -> lấy mã người dùng báo, tìm trong file là thấy.
 """
 import contextvars
 import hashlib
+import json
 import logging
 import os
 import threading
@@ -96,9 +100,63 @@ def setup_logging(filename: str = "app.log", level: int = logging.INFO) -> Path:
         h.setFormatter(_LocalTimeFormatter(LOG_FORMAT))
         h.addFilter(_RunIdFilter())
         root.addHandler(h)
+        # File JSON riêng cho cảnh báo + lỗi: máy đọc được, lọc theo error_code / error_id / run_id
+        j = RotatingFileHandler(error_log_path(filename), maxBytes=LOG_FILE_MAX_BYTES, backupCount=LOG_BACKUP_COUNT,
+                                encoding="utf-8")
+        j.setLevel(logging.WARNING)
+        j.setFormatter(_JsonErrorFormatter())
+        j.addFilter(_RunIdFilter())
+        root.addHandler(j)
         if root.level == logging.NOTSET or root.level > level:
             root.setLevel(level)
     return path
+
+
+# ---------------------------------------------------------------------------
+# Log lỗi có mã nhận biết + file JSON
+# ---------------------------------------------------------------------------
+
+# Đường dẫn file JSON lỗi đi kèm một file log ("app.log" -> "app_errors.jsonl")
+def error_log_path(filename: str = "app.log") -> Path:
+    return log_dir() / f"{Path(filename).stem}_errors.jsonl"
+
+
+# Formatter ghi mỗi cảnh báo/lỗi thành MỘT dòng JSON
+class _JsonErrorFormatter(logging.Formatter):
+    # Đổi bản ghi log thành chuỗi JSON (giờ Việt Nam, kèm mã lỗi và vết gọi nếu có)
+    def format(self, record: logging.LogRecord) -> str:
+        data = {
+            "time": datetime.fromtimestamp(record.created, LOG_TZ).isoformat(timespec="milliseconds"),
+            "level": record.levelname,
+            "run_id": getattr(record, "run_id", "-"),
+            "error_code": getattr(record, "error_code", None),
+            "error_id": getattr(record, "error_id", None),
+            "logger": record.name,
+            "where": f"{record.module}.{record.funcName}:{record.lineno}",
+            "message": record.getMessage(),
+        }
+        if record.exc_info and record.exc_info[0] is not None:
+            data["exception"] = record.exc_info[0].__name__
+            data["traceback"] = self.formatException(record.exc_info)
+        return json.dumps(data, ensure_ascii=False)
+
+
+# Ghi một lỗi có mã nhận biết; trả error_id để đưa vào JSON trả về cho giao diện
+def log_error(logger: logging.Logger, code: str, message: str, *args, exc_info: bool = True,
+              level: int = logging.ERROR) -> str:
+    """`code`: loại lỗi viết HOA cố định (vd "PDF_BUILD_FAILED") — dùng để lọc/đếm. `error_id`: mã riêng của lần lỗi này.
+    Dòng log bắt đầu bằng "[CODE#error_id]". Gọi trong khối `except` thì kèm vết gọi (đặt exc_info=False khi thông điệp
+    của ngoại lệ có thể chứa nội dung CV, vd ValidationError của pydantic). KHÔNG đưa nội dung CV/tên file vào message."""
+    error_id = uuid.uuid4().hex[:8]
+    logger.log(level, f"[{code}#{error_id}] {message}", *args, exc_info=exc_info, stacklevel=2,
+               extra={"error_code": code, "error_id": error_id})
+    return error_id
+
+
+# Gắn mã lỗi vào ngoại lệ để tầng API đưa vào JSON trả về
+def tag_error(exc: Exception, code: str, error_id: str) -> Exception:
+    exc.error_code, exc.error_id = code, error_id
+    return exc
 
 
 # ---------------------------------------------------------------------------

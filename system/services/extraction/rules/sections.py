@@ -50,8 +50,8 @@ def heading_of(line: Line) -> tuple[str, str, str, str] | None:
         return None
     text = line.text.replace("\t", " ").strip()
     hit = rulebook.match_heading(text)
-    if line.bullet:
-        return (*hit, "") if hit and (line.bold or line.upper) and len(text.split()) <= MAX_HEADING_WORDS else None
+    if line.bullet and not (line.bold or line.upper):
+        return None
     if hit and len(text.split()) <= MAX_HEADING_WORDS:
         return (*hit, "")
     for part in re.split(r"\s+[/|–—-]\s+|\s*/\s*", text):           # tiêu đề song ngữ
@@ -62,8 +62,10 @@ def heading_of(line: Line) -> tuple[str, str, str, str] | None:
         first = re.split(r"\s*/\s*", text)[0]
         head = re.split(r"\s+(?:&|và|va|and)\s+|\s*&\s*", first, flags=re.IGNORECASE)[0]
         hit = rulebook.match_heading(head)
-        if hit and head != first and len(first.split()) <= MAX_HEADING_WORDS:
+        if hit and head != first and len(head.split()) <= MAX_HEADING_WORDS and len(first.split()) <= MAX_HEADING_WORDS * 2:
             return (*hit, "")
+    if line.bullet:
+        return None
     if ":" in text:                                                # "Kỹ năng: Excel, Word" (nội dung cùng dòng)
         label, rest = text.split(":", 1)
         hit = rulebook.match_heading(label)
@@ -172,6 +174,20 @@ def split_sections(lines: list[Line]) -> tuple[list[Line], list[RawSection]]:
         if (hit and out and not hit[3] and _style(line) != main_style
                 and (out[-1].key == hit[0] or (out[-1].type == hit[1] and hit[1] in ("education", "experience")))):
             continue
+        in_hero_header = (
+            line.page == 0
+            and line.col not in in_col
+            and any(p.page == 0 and p.col == line.col and p.size >= body * 1.45 for p in pre)
+        )
+        cur_col_sec = (
+            in_col[line.col][0] if (line.col in (0, 1) and line.col in in_col and in_col[line.col][2] == line.page)
+            else (out[-1] if out else None)
+        )
+        # Nhãn nội dung cùng dòng (Tools: Canva, CapCut) nằm ngay trong mục Kỹ năng/Kinh nghiệm/Học vấn, chữ thường -> không tách mục mới
+        if (hit and hit[3] and cur_col_sec is not None and not _standout(line, body)
+                and (cur_col_sec.key == hit[0]
+                     or (cur_col_sec.key == "skills" and hit[0] in ("tools", "languages", "competencies")))):
+            hit = None
         if hit:
             key, typ, lang, inline = hit
             out.append(RawSection(line.text.split(":")[0].strip() if inline else _clean_title(line.text),
@@ -181,7 +197,7 @@ def split_sections(lines: list[Line]) -> tuple[list[Line], list[RawSection]]:
                                           line.col))
             if line.col == -1:
                 in_col.clear()       # mục mới ngoài vùng 2 cột -> hết phần tiếp nối của các cột trang trước
-        elif styles and not (out and out[-1].type == "experience") and _looks_like_heading(line, styles, nxt):
+        elif styles and not in_hero_header and not (out and out[-1].type == "experience") and _looks_like_heading(line, styles, nxt):
             out.append(RawSection(_clean_title(line.text), None, "auto", "?", confidence=0.6,
                                   reason="tiêu đề mục không có trong bảng từ khoá — loại mục được đoán theo nội dung"))
             if line.col == -1:
@@ -191,7 +207,12 @@ def split_sections(lines: list[Line]) -> tuple[list[Line], list[RawSection]]:
             if line.page == 0 and line.col > 0 and line.col not in in_col and all(c < line.col for c in in_col):
                 pre.append(line)
                 continue
-            out[-1].lines.append(line)
+            target_sec = (
+                in_col[line.col][0]
+                if (line.col in (0, 1) and line.col in in_col and in_col[line.col][2] == line.page)
+                else out[-1]
+            )
+            target_sec.lines.append(line)
         else:
             pre.append(line)
             continue

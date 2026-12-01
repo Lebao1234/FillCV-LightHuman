@@ -25,6 +25,8 @@ class RunData:
     summary: str = ""
     project: str = ""
     position: str = ""
+    format_mode: str = "template"
+    keep_contact: bool = False
 
 
 # Kho lưu trữ các phiên xử lý CV trong bộ nhớ

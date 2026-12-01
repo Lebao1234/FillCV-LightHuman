@@ -60,7 +60,7 @@ export default function TranslatePanel({
   return (
     <div className="mb-4 rounded-md border border-line bg-soft p-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h4 className="m-0">Ngôn ngữ hồ sơ</h4>
+        <h3 className="m-0">Ngôn ngữ hồ sơ</h3>
         <div role="radiogroup" aria-label="Ngôn ngữ hồ sơ" className="inline-flex overflow-hidden rounded-md border border-line bg-white">
           {options.map((o) => (
             <button

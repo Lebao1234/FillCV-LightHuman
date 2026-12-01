@@ -59,6 +59,8 @@ npm run build                                     # build giao diện tĩnh ra w
 docker compose up -d --build                      # truy cập http://localhost (cổng 80 qua nginx)
 ```
 
+- Sau khi bổ sung tính năng hoặc sửa code hoàn tất, luôn chạy `docker compose up -d --build` từ gốc repo để build lại và khởi chạy container mới nhất.
+
 - **Kiểm thử**:
   - Backend: `system/tests/test_api_contract.py` (kiểm tra toàn bộ hợp đồng API với `docs/api.md`, monkeypatch extractor và render), `system/tests/test_smoke_e2e.py` (smoke test E2E Playwright trên `fake_candidate.json`), `system/tests/test_export_language_logging.py`, `system/tests/test_rules_layout.py`.
   - Frontend: `web/src/test/` (Vitest + Testing Library: `ExtractionPanel`, `ProfileForm`, `StatusBar`, `routes`, `client.js`). Chạy Vitest từ PowerShell (trong Git Bash bị lỗi `reading 'config'`); chạy một file: `npx vitest run src/test/routes.test.jsx`.
@@ -77,7 +79,7 @@ Monolith phân tầng, một tiến trình Python, giữ nguyên semaphore đi�
 - `web/` — frontend React + Vite + Tailwind CSS:
   - `src/api/client.js`: nguồn gọi API duy nhất của client.
   - `src/App.jsx`: giữ toàn bộ state phiên (CV, PDF, dirty/đã lưu, dịch) và chia sẻ cho trang qua `Outlet context`; `BrowserRouter` ở `main.jsx`, chỉ có route `/` (mọi đường dẫn khác chuyển về `/`). Backend phục vụ SPA qua `SpaStaticFiles` (`api/server.py`).
-  - `src/pages/HomePage.jsx`: cột trái bóc tách (`ExtractionPanel`), cột phải 3 tab (`TABS` ở `constants.js`): Bản PDF, CV gốc, Chỉnh sửa nội dung (`ProfileForm`). Lưu thành công → dựng lại PDF và tự về tab Bản PDF.
+  - `src/pages/HomePage.jsx`: cột trái nạp CV (`ExtractionPanel`), đọc xong thì hiện luôn form chỉnh sửa (`ProfileForm`, truyền vào làm `children`) cùng mục cần kiểm tra; cột phải 2 tab (`TABS` ở `constants.js`): Bản PDF, CV gốc. Lưu thành công → dựng lại PDF và tự về tab Bản PDF.
   - `src/components/`: các component giao diện (`Header`, `OriginalCvPreview`, `PdfPanel`, `StatusBar`, `StageScreen`).
   - `src/components/profile/`: form chỉnh sửa hồ sơ (`ProfileForm`, `TranslatePanel`, `GeneralInfoEditor`, `PortraitEditor`, `StatsEditor`, `SectionEditors`).
 - `core/pipeline.py` — luồng nghiệp vụ giữ nguyên: `read_cv()` (kiểm tra file → trích xuất → kiểm schema → ảnh chân dung), `clean_cv()` + `validate_structure()` (dọn và chuẩn hoá hồ sơ người dùng vừa sửa; `/api/pdf/build` luôn dựng từ bản này), `make_pdf()` (dựng + checklist), `save_copy()` (ghi PDF + `.json` khi tải), `content_fingerprint()`, `stage_labels()`.
@@ -100,8 +102,9 @@ Monolith phân tầng, một tiến trình Python, giữ nguyên semaphore đi�
 
 ## Ràng buộc
 
-- **Không gọi AI/API ngoài**: không OpenAI, không dịch qua mạng (không deep-translator / Google Translate), toàn bộ dữ liệu CV không rời máy chủ. Dịch máy offline (`/api/cv/translate`) được phép vì chạy cục bộ; chỉ đoạn `kind="text"` của `collect_slots` vào dịch máy (thẻ kỹ năng, thời gian, giá trị số liệu, giới tính, tiêu đề mục chỉ tra bảng thuật ngữ; tên công ty chỉ đổi loại hình doanh nghiệp theo luật cố định `translate_company()` — "Công ty Cổ phần X" ↔ "X Joint Stock Company" — tên riêng X giữ nguyên; họ tên, trường không dịch). Bản dịch chỉ là **bản nháp** (đoạn nào kiểm tra không đạt giữ nguyên bản gốc, ghi vào `model_notes`), người dùng phải đọc lại; không ghi nội dung đoạn dịch vào log. Không được âm thầm tạo PDF lẫn hai thứ tiếng: không dịch được thì giữ ngôn ngữ gốc hoặc hỏi lại người dùng. Mô hình mới phải có giấy phép cho phép dùng thương mại.
+- **Không gọi AI/API ngoài**: không OpenAI, không dịch qua mạng (không deep-translator / Google Translate), toàn bộ dữ liệu CV không rời máy chủ. Dịch máy offline (`/api/cv/translate`) được phép vì chạy cục bộ; đoạn `kind="text"` của `collect_slots` vào dịch máy; thẻ kỹ năng, giá trị số liệu, dòng thông tin, giới tính, tiêu đề mục tra bảng thuật ngữ trước, không có trong bảng và còn ở ngôn ngữ nguồn thì mới dịch máy (`nmt._machine_ok`) để PDF không lẫn hai thứ tiếng; thời gian chỉ đổi "Nay" ↔ "Present"; tên công ty chỉ đổi loại hình doanh nghiệp theo luật cố định `translate_company()` — "Công ty Cổ phần X" ↔ "X Joint Stock Company" — tên riêng X giữ nguyên; họ tên, trường, thông tin liên hệ, tên công cụ kỹ thuật không dịch. Bản dịch chỉ là **bản nháp** (đoạn nào kiểm tra không đạt giữ nguyên bản gốc, ghi vào `model_notes`), người dùng phải đọc lại; không ghi nội dung đoạn dịch vào log. Không được âm thầm tạo PDF lẫn hai thứ tiếng: không dịch được thì giữ ngôn ngữ gốc hoặc hỏi lại người dùng. Mô hình mới phải có giấy phép cho phép dùng thương mại.
 - **Bảo vệ quyền riêng tư**: Không bao giờ ghi nội dung CV, họ tên hay tên file gốc vào log hoặc response lỗi. Dùng `mask_filename()` (`pdf#<sha8>`).
+- **Ghi log lỗi**: mọi khối `except` phía `system/` phải để lại dấu vết bằng `logging_setup.log_error(log, "MÃ_LỖI", "câu mô tả", ...)` — không nuốt lỗi im lặng, không dùng `log.exception` trần. Hàm này ghi `[MÃ_LỖI#error_id]` vào `app.log` và một dòng JSON vào `data/logs/app_errors.jsonl`; API trả `error_code` + `error_id` trong JSON lỗi (`routes._server_error`, mục 1.3 `docs/api.md`). Không trả `str(e)` cho người dùng; đặt `exc_info=False` khi thông điệp ngoại lệ có thể chứa nội dung CV hoặc tên file (pydantic `ValidationError`, `OSError` có đường dẫn).
 - **Giữ nguyên từng điểm ảnh**: PDF xuất ra phải khớp từng điểm ảnh với mẫu mốc SKILL.md.
 - **Tiến trình đơn**: App chạy 1 tiến trình duy nhất (Starlette + uvicorn trên 127.0.0.1:8000; container bind 0.0.0.0:8000 nhưng không publish trực tiếp ra ngoài máy chủ).
 - Ghim `opencv-python-headless<5` — bản 5.x bỏ Haar cascade dùng để cắt ảnh chân dung.

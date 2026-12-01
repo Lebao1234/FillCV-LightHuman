@@ -7,9 +7,9 @@ export default function StageScreen({
   labels = null,
 }) {
   const defaultIdleSteps = [
-    'Đính kèm CV gốc ở khung bên trái',
+    'Chọn file CV ở khung bên trái',
     'Nhập tên dự án và vị trí (nếu có)',
-    'Duyệt bản PDF, sửa nếu cần, rồi tải về',
+    'Xem bản PDF, sửa nếu cần, rồi tải về',
   ]
 
   const defaultBusySteps = [
@@ -47,25 +47,25 @@ export default function StageScreen({
         {busy ? (
           queuePos > 0 ? (
             <>
-              <h4>Đang xếp hàng {queueWhat}</h4>
+              <h3>Đang chờ tới lượt {queueWhat}</h3>
               <p>
                 Đang có nhiều hồ sơ được xử lý cùng lúc — hồ sơ này đứng thứ <b>{queuePos}</b> trong hàng.
-                App sẽ tự {queueWhat} khi tới lượt, chị không cần bấm lại.
+                Hệ thống sẽ tự {queueWhat} khi tới lượt, bạn không cần bấm lại.
               </p>
             </>
           ) : (
             <>
-              <h4>Đang làm hồ sơ</h4>
+              <h3>Đang làm hồ sơ</h3>
               <p>
-                Từng bước bên dưới là việc đang chạy thật. Có thể tiếp tục xem lại tin nhắn bên trái trong lúc chờ.
+                Bạn có thể theo dõi từng bước ở khung bên trái trong lúc chờ.
               </p>
             </>
           )
         ) : (
           <>
-            <h4>Chưa có hồ sơ</h4>
+            <h3>Chưa có hồ sơ</h3>
             <p>
-              Bản PDF theo chuẩn Light Human sẽ hiển thị tại đây, kèm công cụ chỉnh sửa và đối chiếu với CV gốc.
+              Bản PDF theo mẫu Light Human sẽ hiện ở đây. Bạn có thể sửa nội dung và so với CV gốc trước khi tải về.
             </p>
           </>
         )}

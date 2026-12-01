@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { getOriginalInfo, getOriginalPageUrl } from '../api/client.js'
+import { getOriginalFileUrl, getOriginalInfo, getOriginalPageUrl } from '../api/client.js'
 
-// Xem trước các trang của file CV gốc để đối chiếu nội dung
+// Xem trước file CV gốc để đối chiếu nội dung (file PDF dùng trình xem PDF gốc để chọn/copy chữ)
 export default function OriginalCvPreview({ runId, originalName }) {
   const [info, setInfo] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -47,6 +47,18 @@ export default function OriginalCvPreview({ runId, originalName }) {
             {info?.message || errorMsg || 'File này không hỗ trợ xem trước trực tiếp. Hãy mở file gốc trên máy để đối chiếu.'}
           </p>
         </div>
+      </div>
+    )
+  }
+
+  if (info?.file_type === 'pdf') {
+    return (
+      <div className="preview-container preview-pdf">
+        <iframe
+          className="preview-pdf-frame"
+          src={getOriginalFileUrl(runId)}
+          title={`CV gốc - ${originalName || 'PDF'}`}
+        />
       </div>
     )
   }

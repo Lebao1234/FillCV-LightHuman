@@ -9,15 +9,19 @@ Giai đoạn (mỗi giai đoạn = một bước thật trên màn hình chờ):
   check    ô số liệu, lưu ý tuyển dụng, ngôn ngữ, quét thông tin liên hệ lần cuối (analysis.py, personal.py)
 Không đọc được (không phải PDF, PDF scan, chữ lỗi, không thấy mục nào) -> trả khung nhập tay kèm lý do.
 """
+import logging
 from datetime import date
 from pathlib import Path
 
 from infra import settings
+from infra.logging_setup import log_error, mask_filename, tag_error
 from services.extraction import manual
 from services.extraction.rules import translation
 from services.extraction.rules.pdf_text import Line, TextQualityError, TooManyPagesError, read_lines
 from services.extraction import base
 from services.extraction.rules import analysis, content, ocr, personal, rulebook, sections
+
+log = logging.getLogger("app")
 
 # Nhóm mục dùng để gộp/sắp xếp: khoá trong bảng tiêu đề (extraction_rules.toml) -> nhóm
 SECTION_GROUP_BY_KEY = {"summary": "summary", "experience": "experience", "career_path": "experience",
@@ -88,8 +92,12 @@ class RulesExtractor:
                     # PDF scan hoặc chữ lỗi mã hoá: máy chủ có OCR thì nhận dạng từ ảnh từng trang, không thì nhập tay
                     got = self._read_by_ocr(doc, run, str(e))
                 except Exception as e:
-                    raise base.ExtractionError("File CV bị hỏng hoặc không đúng định dạng PDF. Hãy mở file, lưu lại "
-                                               "thành PDF rồi gửi lại.") from e
+                    # có thể là file hỏng, cũng có thể là lỗi trong bộ đọc: luôn để lại vết gọi để phân biệt
+                    error_id = log_error(log, "CV_FILE_UNREADABLE", "Không đọc được lớp chữ của %s (%s)",
+                                         mask_filename(doc.filename), type(e).__name__)
+                    raise tag_error(base.ExtractionError(
+                        "File CV bị hỏng hoặc không đúng định dạng PDF. Hãy mở file, lưu lại thành PDF rồi gửi lại."),
+                        "CV_FILE_UNREADABLE", error_id) from e
             if isinstance(got, str):                               # chuỗi = lý do phải chuyển nhập tay
                 return self._fallback(runs, got)
             lines, info = got
@@ -175,8 +183,11 @@ class RulesExtractor:
             run.status, run.detail = "skip", "ảnh khó đọc hoặc quá giới hạn"
             return str(e)
         except Exception as e:
-            raise base.ExtractionError("File CV bị hỏng hoặc không đúng định dạng. Hãy mở file, lưu lại thành PDF "
-                                       "rồi gửi lại.") from e
+            error_id = log_error(log, "OCR_READ_FAILED", "Không nhận dạng được chữ (OCR) của %s (%s)",
+                                 mask_filename(doc.filename), type(e).__name__)
+            raise tag_error(base.ExtractionError(
+                "File CV bị hỏng hoặc không đúng định dạng. Hãy mở file, lưu lại thành PDF rồi gửi lại."),
+                "OCR_READ_FAILED", error_id) from e
 
     # Ghép khối nhận diện + các mục thành hồ sơ đúng schema; trả (cv, cảnh báo, độ tin cậy)
     def _assemble(self, raws: list[sections.RawSection], ident: personal.Identity, lines: list[Line], info: dict,

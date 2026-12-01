@@ -1,0 +1,119 @@
+- generic [ref=e3]:
+  - banner [ref=e4]:
+    - generic [ref=e5]:
+      - img "Light Human" [ref=e132]
+      - heading "Hồ sơ ứng viên Làm lại CV theo mẫu Light Human để gửi khách hàng" [level=1] [ref=e9]:
+        - text: Hồ sơ ứng viên
+        - generic [ref=e10]: Làm lại CV theo mẫu Light Human để gửi khách hàng
+  - main [ref=e11]:
+    - generic [ref=e13]:
+      - generic [ref=e14]:
+        - heading "Đọc CV ứng viên" [level=2] [ref=e15]
+        - button "Làm CV khác" [ref=e134] [cursor=pointer]
+      - generic [ref=e16]:
+        - generic [ref=e135]:
+          - generic [ref=e142]:
+            - generic [ref=e143]: fake-cv.pdf
+            - generic [ref=e144]:
+              - text: "Cách làm:"
+              - strong [ref=e145]: Mẫu Light Human
+              - text: "· Dự án:"
+              - strong [ref=e146]: —
+              - text: "· Vị trí:"
+              - strong [ref=e147]: Nhân Viên Sale Dược Mỹ Phẩm
+              - text: "· Ngôn ngữ:"
+              - strong [ref=e148]: Tiếng Việt
+              - text: "· Liên hệ:"
+              - strong [ref=e149]: Đã ẩn
+          - generic [ref=e150]: Đã xong
+        - generic [ref=e57]:
+          - generic [ref=e58]:
+            - generic [ref=e59]: Các bước xử lý
+            - status [ref=e60]: Xong sau 0.15 giây
+          - generic [ref=e61]:
+            - generic [ref=e62]: Đọc chữ trong CV
+            - generic [ref=e68]: Tách các mục, tìm họ tên và chức danh
+            - generic [ref=e74]: Lọc thông tin nhạy cảm (SĐT, email, địa chỉ, ngày sinh...)
+            - generic [ref=e80]: Tách công việc, học vấn, kỹ năng
+            - generic [ref=e86]: Lập ô số liệu, lưu ý tuyển dụng và kiểm tra lần cuối
+            - generic [ref=e92]: Lấy ảnh chân dung từ CV gốc
+            - generic [ref=e98]: Kiểm tra thông tin nhạy cảm, dựng PDF và checklist chất lượng
+        - generic [ref=e165]:
+          - generic [ref=e166]:
+            - generic [ref=e167]:
+              - generic [ref=e168]: 1. Thông tin ứng viên
+              - generic [ref=e169]: Đã đọc được
+            - generic [ref=e170]:
+              - generic [ref=e171]: Nguyễn Thị Minh An
+              - generic [ref=e172]: Nhân Viên Sale Dược Mỹ Phẩm
+              - generic [ref=e173]:
+                - generic [ref=e174]:
+                  - text: "Năm sinh:"
+                  - strong [ref=e175]: "1997"
+                - generic [ref=e176]:
+                  - text: "Ảnh chân dung:"
+                  - strong [ref=e177]: Không có trong CV
+                - generic [ref=e178]:
+                  - text: "Ngôn ngữ CV gốc:"
+                  - strong [ref=e179]: Tiếng Việt
+            - generic [ref=e180]:
+              - generic [ref=e181]:
+                - generic [ref=e182]: Lương mong muốn (nội bộ)
+                - generic [ref=e183]: CV gốc không ghi mức lương
+                - generic [ref=e184]: Chỉ để tham khảo, không đưa vào PDF.
+              - generic [ref=e185]:
+                - generic [ref=e186]: Đã ẩn khỏi hồ sơ (3 loại thông tin)
+                - list [ref=e187]:
+                  - listitem [ref=e188]: Số điện thoại
+                  - listitem [ref=e189]: Email
+                  - listitem [ref=e190]: Địa chỉ nhà
+          - generic [ref=e191]:
+            - generic [ref=e192]:
+              - generic [ref=e193]: 2. Cần kiểm tra trước khi duyệt
+              - generic [ref=e194]: 2 mục
+            - generic [ref=e196]:
+              - generic [ref=e197]: Phần hệ thống tự soạn (2)
+              - list [ref=e198]:
+                - listitem [ref=e199]: Hàng ô số liệu (1 ô) do hệ thống tự lập từ mốc thời gian và học vấn trong CV — không đủ dữ liệu để lập đủ 4 ô
+                - listitem [ref=e200]: Hồ sơ do bộ đọc tự động (theo luật) dựng từ PDF — đối chiếu với CV gốc trước khi gửi khách.
+    - generic [ref=e103]:
+      - heading "Hồ sơ PDF" [level=2] [ref=e105]
+      - generic [ref=e201]:
+        - tablist "Các chế độ xem hồ sơ" [ref=e202]:
+          - tab "Bản PDF" [selected] [ref=e203] [cursor=pointer]
+          - tab "CV gốc" [ref=e204] [cursor=pointer]
+          - tab "Chỉnh sửa nội dung" [ref=e205] [cursor=pointer]
+        - tabpanel "Bản PDF" [ref=e206]:
+          - generic [ref=e207]:
+            - generic [ref=e208]:
+              - generic [ref=e213]:
+                - generic [ref=e214]: LH - CV Nhan Vien Sale Duoc My Pham - Nguyen Thi Minh An - 01122026.pdf
+                - generic [ref=e215]: A4 · 1 trang
+              - generic [ref=e216]: Chờ duyệt
+            - generic [ref=e217]:
+              - generic [ref=e218] [cursor=pointer]:
+                - checkbox "Tôi đã kiểm tra các phần hệ thống tự soạn" [ref=e219]
+                - text: Tôi đã kiểm tra các phần hệ thống tự soạn
+              - generic [ref=e220] [cursor=pointer]:
+                - checkbox "Tôi đã đọc và duyệt toàn bộ hồ sơ" [ref=e221]
+                - text: Tôi đã đọc và duyệt toàn bộ hồ sơ
+            - generic [ref=e222]:
+              - generic [ref=e223]:
+                - generic [ref=e224]: "Ngôn ngữ:"
+                - generic [ref=e225] [cursor=pointer]:
+                  - radio "Tiếng Việt" [checked] [ref=e226]
+                  - text: Tiếng Việt
+                - generic [ref=e227] [cursor=pointer]:
+                  - radio "English" [ref=e228]
+                  - text: English
+              - generic [ref=e230] [cursor=pointer]:
+                - checkbox "Giữ số điện thoại, email của ứng viên trong hồ sơ" [ref=e231]
+                - generic [ref=e232]: Giữ số điện thoại, email của ứng viên trong hồ sơ
+            - generic [ref=e233]:
+              - button "Cập nhật PDF" [ref=e234] [cursor=pointer]
+              - button "Tải PDF" [disabled] [ref=e235]
+            - paragraph [ref=e236]: "Để tải PDF: đánh dấu 2 ô xác nhận ở trên, bấm Cập nhật PDF nếu vừa sửa nội dung, và hồ sơ không còn thông tin nhạy cảm."
+            - button "Kiểm tra chất lượng · 5/5 đạt Xem chi tiết" [ref=e238] [cursor=pointer]:
+              - generic [ref=e239]: Kiểm tra chất lượng · 5/5 đạt
+              - generic [ref=e240]: Xem chi tiết
+            - img "Trang 1 - LH - CV Nhan Vien Sale Duoc My Pham - Nguyen Thi Minh An - 01122026.pdf" [ref=e244]

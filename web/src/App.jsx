@@ -6,6 +6,7 @@ import HomePage from './pages/HomePage.jsx'
 import {
   getConfig,
   extractCv,
+  applyHeaderFooter,
   validateCv,
   buildPdf,
   getPdfStatus,
@@ -26,6 +27,7 @@ export default function App() {
   const [position, setPosition] = useState('')
   const [pdfLang, setPdfLang] = useState('vi')
   const [keepContact, setKeepContact] = useState(false)
+  const [formatMode, setFormatMode] = useState('template')
   const [elapsedSeconds, setElapsedSeconds] = useState(null)
 
   // Trạng thái tiến độ & hàng đợi
@@ -51,7 +53,6 @@ export default function App() {
   const [photoUrl, setPhotoUrl] = useState(null)
 
   // Xác nhận duyệt
-  const [checkedGenerated, setCheckedGenerated] = useState(false)
   const [reviewed, setReviewed] = useState(false)
 
   // Trạng thái khung PDF tính từ backend
@@ -127,7 +128,6 @@ export default function App() {
       checklist: pdfData.checklist,
       has_violations: violations.length > 0,
       has_structure_errors: structureErrors.length > 0,
-      checked_generated: checkedGenerated,
       reviewed: reviewed,
     })
       .then((res) => {
@@ -140,11 +140,19 @@ export default function App() {
     return () => {
       active = false
     }
-  }, [checkedGenerated, reviewed, pdfData, currentFingerprint, violations, structureErrors])
+  }, [reviewed, pdfData, currentFingerprint, violations, structureErrors])
 
   // Dựng PDF
   const handleBuildPdf = useCallback(
-    async (targetCv, targetRunId, targetPrj, targetPos, targetLang, targetKeepContact = keepContact) => {
+    async (
+      targetCv,
+      targetRunId,
+      targetPrj,
+      targetPos,
+      targetLang,
+      targetKeepContact = keepContact,
+      targetFormatMode = formatMode
+    ) => {
       setIsBuildingPdf(true)
       try {
         const res = await buildPdf({
@@ -154,12 +162,15 @@ export default function App() {
           position: targetPos,
           lang: targetLang,
           keepContact: targetKeepContact,
+          formatMode: targetFormatMode,
         })
-        // Máy chủ dọn hồ sơ (bỏ dòng trống...) trước khi dựng: lấy đúng bản đó làm bản đã lưu
-        const savedCv = res.cv || targetCv
-        // Chỉ đồng bộ form khi người dùng chưa gõ thêm trong lúc chờ, tránh ghi đè chữ họ vừa nhập
-        if (res.cv && JSON.stringify(cvRef.current) === JSON.stringify(targetCv)) setCvData(res.cv)
-        setSavedSnapshot(JSON.stringify([savedCv, targetPrj, targetPos]))
+        if (targetFormatMode !== 'header_footer') {
+          // Máy chủ dọn hồ sơ (bỏ dòng trống...) trước khi dựng: lấy đúng bản đó làm bản đã lưu
+          const savedCv = res.cv || targetCv
+          // Chỉ đồng bộ form khi người dùng chưa gõ thêm trong lúc chờ, tránh ghi đè chữ họ vừa nhập
+          if (res.cv && JSON.stringify(cvRef.current) === JSON.stringify(targetCv)) setCvData(res.cv)
+          setSavedSnapshot(JSON.stringify([savedCv, targetPrj, targetPos]))
+        }
         setPdfData(res)
         setCurrentFingerprint(res.fingerprint)
         setSummary(res.summary || '')
@@ -174,12 +185,19 @@ export default function App() {
         setQueuePos(0)
       }
     },
-    [keepContact]
+    [keepContact, formatMode]
   )
 
   // Gửi file CV lên backend
-  const handleSubmitCv = ({ file, project: prj, position: pos, lang: chosenLang, keepContact: chosenKeepContact = false }) => {
-    setIsExtracting(true)
+  const handleSubmitCv = async ({
+    file,
+    project: prj,
+    position: pos,
+    lang: chosenLang,
+    keepContact: chosenKeepContact = false,
+    formatMode: chosenFormatMode = 'template',
+  }) => {
+    setFormatMode(chosenFormatMode)
     setQueuePos(0)
     setActiveStep(0)
     setError(null)
@@ -190,6 +208,44 @@ export default function App() {
     setElapsedSeconds(null)
     if (chosenLang) {
       setPdfLang(chosenLang)
+    }
+
+    if (chosenFormatMode === 'header_footer') {
+      const hfLabels = [
+        'Tiếp nhận file CV gốc',
+        chosenKeepContact ? 'Giữ nguyên thông tin liên hệ' : 'Cắt bỏ thông tin liên hệ trên CV gốc',
+        'Chèn header & footer Light Human',
+      ]
+      setStageLabels(hfLabels)
+      setIsBuildingPdf(true)
+      setActiveStep(1)
+      try {
+        const res = await applyHeaderFooter(file, {
+          project: prj,
+          position: pos,
+          lang: chosenLang || 'vi',
+          keepContact: chosenKeepContact,
+        })
+        setRunId(res.run_id)
+        setOriginalName(res.original_filename || file.name)
+        setPdfData(res)
+        setCurrentFingerprint(res.fingerprint)
+        setSummary(res.summary || '')
+        setPdfStatus(res.status)
+        setElapsedSeconds(res.elapsed_seconds || null)
+        setReviewed(false)
+        setActiveTab('pdf')
+      } catch (err) {
+        setError(err.message || 'Chèn header & footer thất bại.')
+      } finally {
+        setIsBuildingPdf(false)
+      }
+      return
+    }
+
+    setIsExtracting(true)
+    if (config?.default_stage_labels) {
+      setStageLabels(config.default_stage_labels)
     }
 
     extractCv(file, prj, pos, {
@@ -220,10 +276,6 @@ export default function App() {
           notes: (data.warnings || []).map((w) => [w.path, w.message]),
         })
 
-        // Tự động kiểm tra checkbox self_created
-        const hasSelfCreated =
-          data.cv.model_notes && data.cv.model_notes.self_created && data.cv.model_notes.self_created.length > 0
-        setCheckedGenerated(!hasSelfCreated)
         setReviewed(false)
 
         // Dựng PDF tự động lần đầu với lựa chọn contact đã chọn trước khi tạo; xuất English thì dịch nội dung trước
@@ -270,6 +322,13 @@ export default function App() {
 
   // Đổi ngôn ngữ PDF
   const handleChangeLang = async (newLang) => {
+    if (formatMode === 'header_footer') {
+      setPdfLang(newLang)
+      if (runId) {
+        handleBuildPdf(null, runId, project, position, newLang, keepContact, 'header_footer')
+      }
+      return
+    }
     if (!cvData || !runId) {
       setPdfLang(newLang)
       return
@@ -325,6 +384,12 @@ export default function App() {
   // Đổi tuỳ chọn giữ nguyên / cắt contact
   const handleChangeKeepContact = (newKeepContact) => {
     setKeepContact(newKeepContact)
+    if (formatMode === 'header_footer') {
+      if (runId) {
+        handleBuildPdf(null, runId, project, position, pdfLang, newKeepContact, 'header_footer')
+      }
+      return
+    }
     if (cvData) {
       validateCv(cvData, project, position, runId, pdfLang, newKeepContact)
         .then((val) => {
@@ -370,12 +435,12 @@ export default function App() {
     setTranslateError(null)
     try {
       const res = await translateCv(cv, rid, target)
-      setCheckedGenerated(false) // bản dịch máy là mục hệ thống tự lập: phải tick lại sau khi đọc
+      setReviewed(false) // bản dịch máy là bản nháp: phải đọc lại rồi đánh dấu duyệt lần nữa
       setReviewed(false)
       setTranslateReport({ summary: res.summary, items: res.items, engine: res.engine })
       return res.cv
     } catch (err) {
-      setTranslateError(err.message || 'Dịch máy thất bại.')
+      setTranslateError(err.message || 'Chưa dịch được, vui lòng thử lại.')
       return null
     } finally {
       setIsTranslating(false)
@@ -385,7 +450,7 @@ export default function App() {
   // Hoàn tác mọi chỉnh sửa về hồ sơ hệ thống đọc ban đầu (chưa lưu cho tới khi bấm Lưu)
   const handleRevert = () => {
     if (!cv0) return
-    if (!window.confirm('Bỏ toàn bộ chỉnh sửa và quay về nội dung hệ thống đọc ban đầu từ CV gốc?')) return
+    if (!window.confirm('Bỏ toàn bộ chỉnh sửa và quay về nội dung hệ thống đọc được lúc đầu từ CV gốc?')) return
     translatedRef.current = null
     setPdfLang(sourceLangOf(cv0)) // nội dung về bản gốc thì nhãn cũng về ngôn ngữ gốc, tránh lẫn hai thứ tiếng
     handleCvChange(JSON.parse(JSON.stringify(cv0)), sourceLangOf(cv0))
@@ -393,7 +458,7 @@ export default function App() {
 
   // Làm mới ứng dụng
   const handleReset = () => {
-    if (isDirty && !window.confirm('Còn chỉnh sửa chưa lưu. Làm mới sẽ mất toàn bộ. Tiếp tục?')) return
+    if (isDirty && !window.confirm('Còn chỉnh sửa chưa lưu. Làm CV khác sẽ mất toàn bộ phần đang sửa. Tiếp tục?')) return
     setRunId(null)
     setCvData(null)
     setCv0(null)
@@ -408,7 +473,6 @@ export default function App() {
     setStructureErrors([])
     setViolations([])
     setReview(null)
-    setCheckedGenerated(false)
     setReviewed(false)
     setPdfStatus(null)
     setSavedSnapshot('')
@@ -418,22 +482,27 @@ export default function App() {
     setTranslateError(null)
     setPdfLang('vi')
     setKeepContact(false)
+    setFormatMode('template')
+    if (config?.default_stage_labels) {
+      setStageLabels(config.default_stage_labels)
+    }
     setElapsedSeconds(null)
     setActiveTab('pdf')
   }
 
   // Đổi tab bằng phím mũi tên trái/phải, Home/End (WAI-ARIA tabs)
   const handleTabKeyDown = (e) => {
-    const idx = TABS.findIndex((t) => t.id === activeTab)
+    const visibleTabs = TABS
+    const idx = visibleTabs.findIndex((t) => t.id === activeTab)
     let next
-    if (e.key === 'ArrowRight') next = (idx + 1) % TABS.length
-    else if (e.key === 'ArrowLeft') next = (idx - 1 + TABS.length) % TABS.length
+    if (e.key === 'ArrowRight') next = (idx + 1) % visibleTabs.length
+    else if (e.key === 'ArrowLeft') next = (idx - 1 + visibleTabs.length) % visibleTabs.length
     else if (e.key === 'Home') next = 0
-    else if (e.key === 'End') next = TABS.length - 1
+    else if (e.key === 'End') next = visibleTabs.length - 1
     else return
     e.preventDefault()
-    setActiveTab(TABS[next].id)
-    document.getElementById(`tab-${TABS[next].id}`)?.focus()
+    setActiveTab(visibleTabs[next].id)
+    document.getElementById(`tab-${visibleTabs[next].id}`)?.focus()
   }
 
   const isBusy = isExtracting || (isBuildingPdf && !pdfData)
@@ -443,8 +512,8 @@ export default function App() {
     isExtracting, isBuildingPdf, queuePos, queueWhat, activeStep, stageLabels, cvData, originalName,
     project, setProject, position, setPosition, pdfLang, elapsedSeconds, summary, review, error,
     structureErrors, violations, handleSubmitCv, handleReset, isBusy, activeTab, setActiveTab,
-    handleTabKeyDown, pdfData, pdfStatus, handleBuildPdf, runId, keepContact, checkedGenerated,
-    setCheckedGenerated, reviewed, setReviewed, handleChangeLang, handleChangeKeepContact,
+    handleTabKeyDown, pdfData, pdfStatus, handleBuildPdf, runId, keepContact, formatMode,
+    reviewed, setReviewed, handleChangeLang, handleChangeKeepContact,
     handleCvChange, handleSaveEdits, handleRevert, photoUrl, setPhotoUrl, isDirty, savedAt,
     translation: config?.translation, isTranslating, translateReport, translateError,
   }

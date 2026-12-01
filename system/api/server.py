@@ -18,6 +18,8 @@ from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.middleware.cors import CORSMiddleware
+from starlette.requests import Request
+from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
@@ -41,16 +43,30 @@ async def lifespan(app: Starlette):
     log.info("Dừng FillCV API Server.")
 
 
+# Chốt chặn cuối: lỗi chưa được endpoint nào bắt -> ghi log có mã, trả JSON tiếng Việt thay cho chữ "Internal Server Error"
+async def unhandled_error(request: Request, exc: Exception) -> JSONResponse:
+    """Chỉ ghi đường dẫn endpoint + loại lỗi + vết gọi; không ghi nội dung request (có thể chứa CV)."""
+    error_id = logging_setup.log_error(log, "UNHANDLED", "Lỗi chưa được xử lý ở %s %s (%s)", request.method,
+                                       request.url.path, type(exc).__name__)
+    return JSONResponse({
+        "error": "Máy chủ gặp lỗi không mong muốn. Vui lòng thử lại; nếu vẫn lỗi hãy báo quản trị viên kèm mã lỗi.",
+        "error_code": "UNHANDLED",
+        "error_id": error_id,
+    }, status_code=500)
+
+
 # Danh sách các tuyến đường API
 api_routes = [
     Route("/health", routes.health, methods=["GET"]),
     Route("/api/config", routes.get_config, methods=["GET"]),
     Route("/api/cv/extract", routes.extract_cv, methods=["POST"]),
+    Route("/api/cv/header-footer", routes.apply_header_footer, methods=["POST"]),
     Route("/api/cv/validate", routes.validate_cv, methods=["POST"]),
     Route("/api/cv/translate", routes.translate_cv, methods=["POST"]),
     Route("/api/pdf/build", routes.build_pdf, methods=["POST"]),
     Route("/api/pdf/status", routes.get_pdf_status, methods=["POST"]),
     Route("/api/preview/original/{run_id}/info", routes.preview_original_info, methods=["GET"]),
+    Route("/api/preview/original/{run_id}/file", routes.preview_original_file, methods=["GET"]),
     Route("/api/preview/original/{run_id}/{page:int}", routes.preview_original_page, methods=["GET"]),
     Route("/api/preview/pdf/{run_id}/info", routes.preview_pdf_info, methods=["GET"]),
     Route("/api/preview/pdf/{run_id}/{page:int}", routes.preview_pdf_page, methods=["GET"]),
@@ -103,6 +119,7 @@ app = Starlette(
     routes=all_routes,
     middleware=middleware,
     lifespan=lifespan,
+    exception_handlers={Exception: unhandled_error},
 )
 
 

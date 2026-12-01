@@ -1,0 +1,33 @@
+{#-
+  Khung header & footer Light Human dùng cho chế độ chỉ chèn header/footer lên CV gốc.
+  Nội dung CV gốc sẽ được ghép vào vùng trống bên dưới header và bên trên footer bằng PyMuPDF.
+-#}
+<!doctype html>
+<html lang="{{ 'en' if lang == 'en' else 'vi' }}">
+<head>
+<meta charset="utf-8">
+<title>{{ title }}</title>
+<style>{{ css }}</style>
+</head>
+<body>
+<div class="brand">
+  <img src="{{ logo }}" alt="{{ company_info.name }}">
+  <div class="right">
+    <div class="co">
+      <div class="row"><span class="lbl">{{ t.address }}:</span><span class="val">{{ company_info.address }}</span></div>
+      <div class="row"><span class="lbl">{{ t.phone }}:</span><span class="val">{{ company_info.phone }}</span></div>
+      <div class="row"><span class="lbl">{{ t.email }}:</span><span class="val">{{ company_info.email }}</span></div>
+      <div class="row"><span class="lbl">{{ t.website }}:</span><span class="val">{{ company_info.website }}</span></div>
+    </div>
+    <div class="doc">
+      <b>{{ t.doc_title }}</b>
+      {% if project %}<span class="proj">{{ t.project }}: <b>{{ project }}</b></span>{% endif %}
+    </div>
+  </div>
+</div>
+{% for _ in range(1, page_count) %}
+<div style="page-break-before: always; height: 1px;"></div>
+{% endfor %}
+</body>
+</html>
+

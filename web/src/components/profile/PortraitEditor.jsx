@@ -42,8 +42,8 @@ export default function PortraitEditor({ runId, photoUrl, onPhotoChange }) {
   }
 
   return (
-    <div className="mb-4 p-3 bg-soft rounded-md">
-      <h4 className="mt-0 mx-0 mb-2">Ảnh chân dung</h4>
+    <section className="form-block">
+      <h3>Ảnh chân dung</h3>
       {errorMsg && <div className="lh-alert err my-2 mx-0">{errorMsg}</div>}
       <div className="flex gap-4 items-center">
         <div className="w-[96px] h-[126px] border border-line rounded-sm bg-white flex items-center justify-center overflow-hidden">
@@ -60,7 +60,7 @@ export default function PortraitEditor({ runId, photoUrl, onPhotoChange }) {
             onClick={() => fileInputRef.current && fileInputRef.current.click()}
             disabled={loading}
           >
-            {loading ? 'Đang xử lý...' : 'Thay ảnh (không bắt buộc)'}
+            {loading ? 'Đang xử lý...' : 'Chọn ảnh khác'}
           </button>
           <input
             type="file"
@@ -80,7 +80,7 @@ export default function PortraitEditor({ runId, photoUrl, onPhotoChange }) {
           )}
         </div>
       </div>
-    </div>
+    </section>
   )
 }
 

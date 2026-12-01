@@ -22,13 +22,13 @@ Code: `system/services/translation/nmt.py`, endpoint `POST /api/cv/translate` (x
    - đoạn không có dấu tiếng Việt → bỏ qua (đã là tiếng Anh hoặc gõ không dấu);
    - thuật ngữ có trong bảng cố định (`config/pdf_labels.toml`, bằng cấp) → tra bảng;
    - còn lại → dịch máy, sau đó **kiểm tra**: không rỗng, độ dài hợp lý, **số liệu giữ nguyên**. Không đạt → giữ tiếng Việt.
-3. Kết quả thay vào form. Ngôn ngữ xuất PDF tự chuyển sang English; ô "Đã kiểm tra các mục hệ thống tự lập" bị bỏ tick
+3. Kết quả thay vào form. Ngôn ngữ xuất PDF tự chuyển sang English; ô "Tôi đã đọc và duyệt toàn bộ hồ sơ" bị bỏ đánh dấu
    (vì `model_notes.self_created` có thêm dòng "Dịch máy ... cần đọc lại").
 4. Nhân viên đọc, sửa, bấm **Lưu & cập nhật PDF**. Muốn bỏ bản dịch: **Về bản đọc ban đầu**.
 
 **Tên công ty** chỉ đổi loại hình doanh nghiệp theo luật cố định (`translate_company`): "CÔNG TY CỔ PHẦN MISA" → "MISA JOINT STOCK COMPANY", "Công ty TNHH X" → "X Co., Ltd." và ngược lại; tên riêng giữ nguyên.
-**Không đưa vào dịch máy:** họ tên, tên công ty, tên trường, người tham chiếu (tên/công ty), thời gian.
-**Chỉ tra bảng thuật ngữ** (`config/translation_glossary.toml` + `pdf_labels.toml`, không có trong bảng thì giữ nguyên): giới tính, nhãn và giá trị dòng thông tin ("Mong muốn"), giá trị ô số liệu, thẻ kỹ năng, tiêu đề mục. Nhãn ô số liệu (câu ngắn) thì được dịch máy.
+**Không đưa vào dịch máy:** họ tên, tên công ty, tên trường, người tham chiếu (tên/công ty), thời gian, thông tin liên hệ (email, đường link, số điện thoại), tên công cụ/viết tắt kỹ thuật ("Excel", "MS Office", "SQL").
+**Tra bảng thuật ngữ trước, không có mới dịch máy** (`config/translation_glossary.toml` + `pdf_labels.toml`; luật ở `nmt._machine_ok`): giới tính, nhãn và giá trị dòng thông tin ("Mong muốn"), giá trị ô số liệu, thẻ kỹ năng, tiêu đề mục. Đoạn không có trong bảng mà vẫn ở ngôn ngữ nguồn thì đưa vào dịch máy để PDF không lẫn hai thứ tiếng. Dòng thông tin "a · b" và tiêu đề ghép "A & B" được xét từng vế. Chiều Anh → Việt: thẻ 1 từ giữ nguyên (mô hình en-vi dịch sai từ đơn lẻ). Nhãn ô số liệu (câu ngắn) được dịch máy.
 Dấu in đậm `**...**` trong đoạn đã dịch máy bị mất (mô hình làm hỏng ký hiệu này).
 
 Bản dịch máy chỉ là **bản nháp**. Quy tắc riêng tư giữ nguyên: log không ghi nội dung đoạn dịch, báo cáo chỉ có đường dẫn trường + lý do.

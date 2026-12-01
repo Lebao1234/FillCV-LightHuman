@@ -49,10 +49,10 @@ describe('ProfileForm — thanh lưu', () => {
   })
 
   // Nút hoàn tác gọi onRevert
-  it('gọi onRevert khi bấm "Về bản đọc ban đầu"', () => {
+  it('gọi onRevert khi bấm "Khôi phục bản ban đầu"', () => {
     const onRevert = vi.fn()
     setup({ onSave: vi.fn(), onRevert })
-    fireEvent.click(screen.getByRole('button', { name: /Về bản đọc ban đầu/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Khôi phục bản ban đầu/i }))
     expect(onRevert).toHaveBeenCalledTimes(1)
   })
 
@@ -60,5 +60,40 @@ describe('ProfileForm — thanh lưu', () => {
   it('hiển thị lỗi lưu từ máy chủ', () => {
     setup({ saveError: 'Dựng PDF thất bại.', onSave: vi.fn() })
     expect(screen.getByText(/Dựng PDF thất bại/i)).toBeInTheDocument()
+  })
+
+  // Chuyển định dạng mục từ cards sang tags giữ nguyên nội dung và bỏ dấu in đậm
+  it('cho phép chuyển định dạng mục từ cards sang tags', () => {
+    const onChangeCv = vi.fn()
+    const cvWithSkills = {
+      ...CV,
+      sections: [
+        {
+          type: 'cards',
+          title: 'Kỹ năng',
+          paragraphs: [],
+          bullets: [],
+          tags: [],
+          cards: [{ title: 'Tin học', items: ['**Word**', 'Excel'] }],
+          career_path: [],
+          education: [],
+          references: [],
+          jobs: [],
+        },
+      ],
+    }
+    setup({ cv: cvWithSkills, onChangeCv })
+    fireEvent.change(screen.getByLabelText('Định dạng mục'), { target: { value: 'tags' } })
+    expect(onChangeCv).toHaveBeenCalledWith({
+      ...cvWithSkills,
+      sections: [
+        {
+          ...cvWithSkills.sections[0],
+          type: 'tags',
+          cards: [],
+          tags: ['Tin học', 'Word', 'Excel'],
+        },
+      ],
+    })
   })
 })

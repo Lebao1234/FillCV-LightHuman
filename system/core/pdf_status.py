@@ -1,14 +1,14 @@
 """Luật khoá/mở nút "Tải PDF" và nhãn trạng thái của bản PDF (A2) — thuần Python, không Streamlit.
 
 Trước đây logic này nằm lẫn trong app.py (không import được trong test). Giữ nguyên hành vi cũ:
-chỉ cho tải khi có PDF, PDF khớp nội dung đang sửa, đã tick đủ 2 ô xác nhận, hồ sơ hợp lệ, không còn
+chỉ cho tải khi có PDF, PDF khớp nội dung đang sửa, đã đánh dấu ô xác nhận đã đọc và duyệt, hồ sơ hợp lệ, không còn
 thông tin nhạy cảm trong dữ liệu lẫn trong chính file PDF.
 """
 from dataclasses import dataclass
 
 from services.privacy.checks import pdf_clean
 
-DOWNLOAD_LOCKED_HINT = "Cần tick 2 ô xác nhận, PDF mới nhất và không còn thông tin nhạy cảm"
+DOWNLOAD_LOCKED_HINT = "Cần đánh dấu ô đã đọc và duyệt, PDF mới nhất và không còn thông tin nhạy cảm"
 
 
 # Trạng thái khung PDF (cũ/bẩn/được tải + nhãn)
@@ -29,11 +29,11 @@ def pdf_outdated(has_pdf: bool, pdf_fingerprint: str | None, current_fingerprint
 
 # Tính trạng thái khung PDF và luật mở nút Tải
 def compute_status(*, has_pdf: bool, pdf_fingerprint: str | None, current_fingerprint: str, checklist: list[dict] | None,
-                    has_violations: bool, has_structure_errors: bool, checked_generated: bool, reviewed: bool) -> PdfStatus:
+                    has_violations: bool, has_structure_errors: bool, reviewed: bool) -> PdfStatus:
     """Tính toàn bộ trạng thái của khung PDF từ dữ liệu hiện có."""
     outdated = pdf_outdated(has_pdf, pdf_fingerprint, current_fingerprint)
     pdf_dirty = has_pdf and not outdated and not pdf_clean(checklist)
-    can_download = (has_pdf and checked_generated and reviewed and not outdated and not has_violations
+    can_download = (has_pdf and reviewed and not outdated and not has_violations
                and not has_structure_errors and not pdf_dirty)
     if has_structure_errors or has_violations or pdf_dirty:
         pill = ("err", "Cần sửa")

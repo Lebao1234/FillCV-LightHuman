@@ -1,0 +1,87 @@
+- generic [ref=f1e3]:
+  - banner [ref=f1e4]:
+    - generic [ref=f1e5]:
+      - generic [ref=f1e6]: Light Human
+      - heading "Hồ sơ ứng viên Làm lại CV theo mẫu Light Human để gửi khách hàng" [level=1] [ref=f1e9]:
+        - text: Hồ sơ ứng viên
+        - generic [ref=f1e10]: Làm lại CV theo mẫu Light Human để gửi khách hàng
+  - main [ref=f1e11]:
+    - generic [ref=f1e13]:
+      - heading "Đọc CV ứng viên" [level=2] [ref=f1e15]
+      - generic [ref=f1e16]:
+        - generic [ref=f1e17]:
+          - generic [ref=f1e18] [cursor=pointer]:
+            - generic [ref=f1e23]:
+              - generic [ref=f1e24]: Kéo thả file CV vào đây hoặc bấm để chọn
+              - generic [ref=f1e25]: PDF, DOCX, PNG hoặc JPG, tối đa 20 MB
+            - button "Kéo thả file CV vào đây hoặc bấm để chọn PDF, DOCX, PNG hoặc JPG, tối đa 20 MB" [ref=f1e26]
+          - generic [ref=f1e27]:
+            - generic [ref=f1e28]:
+              - generic [ref=f1e29]: Tên dự án
+              - textbox "Tên dự án" [ref=f1e30]:
+                - /placeholder: "Ví dụ: Message Coffee"
+            - generic [ref=f1e31]:
+              - generic [ref=f1e32]: Vị trí ứng tuyển
+              - textbox "Vị trí ứng tuyển" [ref=f1e33]:
+                - /placeholder: Bỏ trống sẽ lấy theo CV
+          - group "Cách làm hồ sơ" [ref=f1e34]:
+            - generic [ref=f1e36]:
+              - generic [ref=f1e37] [cursor=pointer]:
+                - radio "Làm lại theo mẫu Light Human" [checked] [ref=f1e38]
+                - text: Làm lại theo mẫu Light Human
+              - generic [ref=f1e39] [cursor=pointer]:
+                - radio "Giữ nguyên CV gốc, chỉ thêm đầu trang & chân trang" [ref=f1e40]
+                - text: Giữ nguyên CV gốc, chỉ thêm đầu trang & chân trang
+          - generic [ref=f1e41]:
+            - group "Ngôn ngữ hồ sơ" [ref=f1e42]:
+              - generic [ref=f1e44]:
+                - generic [ref=f1e45] [cursor=pointer]:
+                  - radio "Tiếng Việt" [checked] [ref=f1e46]
+                  - text: Tiếng Việt
+                - generic [ref=f1e47] [cursor=pointer]:
+                  - radio "English" [ref=f1e48]
+                  - text: English
+            - group "Số điện thoại, email của ứng viên" [ref=f1e49]:
+              - generic [ref=f1e51]:
+                - generic [ref=f1e52] [cursor=pointer]:
+                  - radio "Ẩn khỏi hồ sơ" [checked] [ref=f1e53]
+                  - text: Ẩn khỏi hồ sơ
+                - generic [ref=f1e54] [cursor=pointer]:
+                  - radio "Giữ lại trong hồ sơ" [ref=f1e55]
+                  - text: Giữ lại trong hồ sơ
+          - button "Bắt đầu đọc CV" [disabled] [ref=f1e56]
+        - generic [ref=f1e57]:
+          - generic [ref=f1e58]:
+            - generic [ref=f1e59]: Các bước xử lý
+            - status [ref=f1e60]: Chưa bắt đầu
+          - generic [ref=f1e61]:
+            - generic [ref=f1e62]:
+              - generic [ref=f1e63]: "1"
+              - generic [ref=f1e66]: Nhận file CV và kiểm tra định dạng
+            - generic [ref=f1e68]:
+              - generic [ref=f1e69]: "2"
+              - generic [ref=f1e72]: Đọc chữ trong CV
+            - generic [ref=f1e74]:
+              - generic [ref=f1e75]: "3"
+              - generic [ref=f1e78]: Tách các mục, tìm họ tên và chức danh
+            - generic [ref=f1e80]:
+              - generic [ref=f1e81]: "4"
+              - generic [ref=f1e84]: Ẩn số điện thoại, email, địa chỉ
+            - generic [ref=f1e86]:
+              - generic [ref=f1e87]: "5"
+              - generic [ref=f1e90]: Tách kinh nghiệm, học vấn, kỹ năng
+            - generic [ref=f1e92]:
+              - generic [ref=f1e93]: "6"
+              - generic [ref=f1e96]: Lấy ảnh chân dung từ CV gốc
+            - generic [ref=f1e98]:
+              - generic [ref=f1e99]: "7"
+              - generic [ref=f1e101]: Dựng PDF và kiểm tra chất lượng
+    - generic [ref=f1e103]:
+      - heading "Hồ sơ PDF" [level=2] [ref=f1e105]
+      - generic [ref=f1e125]:
+        - heading "Chưa có hồ sơ" [level=3] [ref=f1e126]
+        - paragraph [ref=f1e127]: Bản PDF theo mẫu Light Human sẽ hiện ở đây. Bạn có thể sửa nội dung và so với CV gốc trước khi tải về.
+        - generic [ref=f1e128]:
+          - generic [ref=f1e129]: Chọn file CV ở khung bên trái
+          - generic [ref=f1e130]: Nhập tên dự án và vị trí (nếu có)
+          - generic [ref=f1e131]: Xem bản PDF, sửa nếu cần, rồi tải về

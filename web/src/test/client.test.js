@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import {
   extractCv,
+  applyHeaderFooter,
   translateCv,
   getConfig,
   validateCv,
@@ -10,6 +11,7 @@ import {
   deletePhoto,
   getDownloadUrl,
   getPdfPageUrl,
+  getOriginalFileUrl,
   getOriginalPageUrl,
 } from '../api/client'
 
@@ -147,6 +149,7 @@ describe('API Client Module', () => {
     expect(getDownloadUrl('r1', true)).toBe('/api/pdf/download/r1?save_copy=true')
     expect(getDownloadUrl('r1', false)).toBe('/api/pdf/download/r1?save_copy=false')
     expect(getPdfPageUrl('r1', 2)).toBe('/api/preview/pdf/r1/2')
+    expect(getOriginalFileUrl('r1')).toBe('/api/preview/original/r1/file')
     expect(getOriginalPageUrl('r1', 1)).toBe('/api/preview/original/r1/1')
   })
 
@@ -160,5 +163,33 @@ describe('API Client Module', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     await expect(validateCv({})).rejects.toThrow('Dữ liệu không hợp lệ.')
+  })
+
+  // Kiểm tra applyHeaderFooter gửi multipart/form-data tới /api/cv/header-footer
+  it('applyHeaderFooter gửi POST /api/cv/header-footer kèm keep_contact', async () => {
+    const mockRes = { run_id: 'r2', format_mode: 'header_footer', filename: 'LH - CV.pdf' }
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => mockRes,
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const file = new File(['pdf'], 'cv.pdf', { type: 'application/pdf' })
+    const result = await applyHeaderFooter(file, {
+      project: 'P1',
+      position: 'Dev',
+      lang: 'en',
+      keepContact: true,
+    })
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, opts] = fetchMock.mock.calls[0]
+    expect(url).toBe('/api/cv/header-footer')
+    expect(opts.method).toBe('POST')
+    expect(opts.body.get('project')).toBe('P1')
+    expect(opts.body.get('position')).toBe('Dev')
+    expect(opts.body.get('lang')).toBe('en')
+    expect(opts.body.get('keep_contact')).toBe('true')
+    expect(result).toEqual(mockRes)
   })
 })

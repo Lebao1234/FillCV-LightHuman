@@ -14,6 +14,7 @@ import {
 } from './SectionEditors.jsx'
 
 import Field from '../Field.jsx'
+import { IconButton } from './parts.jsx'
 const EDITORS_MAP = {
   text: TextSection,
   bullets: BulletsSection,
@@ -36,7 +37,41 @@ const SECTION_TYPE_LABELS = {
   references: 'Người tham chiếu',
 }
 
-// Form chỉnh sửa toàn bộ nội dung hồ sơ ứng viên (Tab "Chỉnh sửa nội dung")
+const CONVERTIBLE_TYPES = ['tags', 'bullets', 'cards', 'text']
+
+function extractFlatLines(sec) {
+  if (sec.type === 'text') return (sec.paragraphs || []).filter((x) => x.trim())
+  if (sec.type === 'bullets') return (sec.bullets || []).filter((x) => x.trim())
+  if (sec.type === 'tags') return (sec.tags || []).filter((x) => x.trim())
+  if (sec.type === 'cards') {
+    const out = []
+    for (const c of sec.cards || []) {
+      if (c.title?.trim()) out.push(c.title.trim())
+      for (const item of c.items || []) {
+        if (item.trim()) out.push(item.trim())
+      }
+    }
+    return out
+  }
+  return []
+}
+
+function convertSectionType(sec, nextType) {
+  if (sec.type === nextType) return sec
+  const lines = extractFlatLines(sec)
+  const cleared = { ...sec, type: nextType, paragraphs: [], bullets: [], tags: [], cards: [] }
+  if (nextType === 'tags') {
+    return { ...cleared, tags: lines.map((s) => s.replace(/\*\*/g, '').trim()).filter(Boolean) }
+  }
+  if (nextType === 'bullets') return { ...cleared, bullets: lines }
+  if (nextType === 'text') return { ...cleared, paragraphs: lines }
+  if (nextType === 'cards') {
+    return { ...cleared, cards: lines.length ? [{ title: '', items: lines }] : [] }
+  }
+  return sec
+}
+
+// Form chỉnh sửa toàn bộ nội dung hồ sơ ứng viên (cột trái, hiện sau khi đọc CV xong)
 export default function ProfileForm({
   cv,
   onChangeCv,
@@ -104,11 +139,11 @@ export default function ProfileForm({
   }
 
   return (
-    <div className="bg-white p-4 border border-line rounded-md">
-      {/* Lỗi cần sửa trước khi lưu: hiện ngay tại tab này, không phải sang tab PDF mới thấy */}
+    <div className="bg-white">
+      {/* Lỗi cần sửa trước khi lưu: hiện ngay tại form này, không phải nhìn sang bản PDF mới thấy */}
       {structureErrors.length > 0 && (
         <div className="lh-alert err" role="alert">
-          <div className="t">Hồ sơ chưa hợp lệ — sửa các chỗ sau rồi mới lưu được</div>
+          <div className="t">Cần sửa các chỗ sau rồi mới lưu được</div>
           <ul>
             {structureErrors.map((err, i) => (
               <li key={i}>{err}</li>
@@ -119,7 +154,7 @@ export default function ProfileForm({
 
       {violations.length > 0 && (
         <div className="lh-alert err" role="alert">
-          <div className="t">Còn thông tin nhạy cảm — phải sửa trước khi tải PDF</div>
+          <div className="t">Hồ sơ còn thông tin nhạy cảm — cần xoá trước khi tải PDF</div>
           <ul>
             {violations.map((v, i) => (
               <li key={i}>
@@ -140,26 +175,29 @@ export default function ProfileForm({
       )}
 
       {/* Dự án và Vị trí */}
-      <div className="form-row mb-4">
-        <Field label="Tên dự án">
-          <input
-            type="text"
-            className="form-input"
-            placeholder="Message Coffee"
-            value={project || ''}
-            onChange={(e) => onChangeProject(e.target.value)}
-          />
-        </Field>
-        <Field label="Vị trí (dùng cho tên file PDF)">
-          <input
-            type="text"
-            className="form-input"
-            placeholder="Kế toán trưởng"
-            value={position || ''}
-            onChange={(e) => onChangePosition(e.target.value)}
-          />
-        </Field>
-      </div>
+      <section className="form-block">
+        <h3>Hồ sơ gửi khách</h3>
+        <div className="form-row">
+          <Field label="Tên dự án">
+            <input
+              type="text"
+              className="form-input"
+              placeholder="Ví dụ: Message Coffee"
+              value={project || ''}
+              onChange={(e) => onChangeProject(e.target.value)}
+            />
+          </Field>
+          <Field label="Vị trí (dùng cho tên file PDF)">
+            <input
+              type="text"
+              className="form-input"
+              placeholder="Ví dụ: Kế toán trưởng"
+              value={position || ''}
+              onChange={(e) => onChangePosition(e.target.value)}
+            />
+          </Field>
+        </div>
+      </section>
 
       {/* Ảnh chân dung */}
       <PortraitEditor runId={runId} photoUrl={photoUrl} onPhotoChange={onChangePhoto} />
@@ -170,107 +208,95 @@ export default function ProfileForm({
       {/* Hàng ô số liệu */}
       <StatsEditor cv={cv} onChange={onChangeCv} />
 
-      {/* Danh sách các mục nội dung */}
-      <div className="mt-6">
-        <div className="flex justify-between items-center mb-3">
-          <h4 className="m-0">Các mục nội dung ({sections.length})</h4>
-          <div className="flex gap-2 items-center">
-            <select
-              className="form-input text-sm py-1 px-2"
-              value={newType}
-              onChange={(e) => setNewType(e.target.value)}
-            >
-              {Object.entries(SECTION_TYPE_LABELS).map(([k, label]) => (
-                <option key={k} value={k}>
-                  {label}
-                </option>
-              ))}
-            </select>
-            <button type="button" className="btn btn-primary text-sm" onClick={addSection}>
-              + Thêm mục
-            </button>
-          </div>
-        </div>
+      {/* Danh sách các mục nội dung: mỗi mục là một dòng trong dàn ý, tiêu đề sửa ngay tại chỗ */}
+      <section className="form-block">
+        <h3>Các mục nội dung</h3>
+        <p className="form-hint">Thứ tự ở đây là thứ tự các mục trong bản PDF.</p>
 
         {sections.map((sec, idx) => {
           const isOpen = openSections[idx] !== false // Mặc định mở
           const EditorComponent = EDITORS_MAP[sec.type] || TextSection
+          const convertible = CONVERTIBLE_TYPES.includes(sec.type)
           return (
-            <div
-              key={idx} className="border border-line rounded-md mb-3 bg-white overflow-hidden"
-            >
-              {/* Header của mục */}
-              <div
-                className={`flex cursor-pointer items-center justify-between bg-soft px-3 py-2 ${isOpen ? 'border-b border-line' : ''}`}
-                onClick={() => toggleSection(idx)}
-              >
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold text-sm text-ink">
-                    {idx + 1}. {sec.title || '(Chưa có tiêu đề)'}
-                  </span>
-                  <span className="text-xs text-faint">({sec.type})</span>
-                </div>
-
-                <div className="flex gap-1 items-center"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <button
-                    type="button"
-                    className="btn btn-tertiary py-0.5 px-1.5"
-                    onClick={() => moveSection(idx, -1)}
-                    disabled={idx === 0}
-                    title="Di chuyển lên"
-                    aria-label="Di chuyển lên"
+            <div key={idx} className="section-item">
+              {/* Dòng tiêu đề của mục: mở/đóng, tên mục, kiểu trình bày, sắp xếp */}
+              <div className="section-head">
+                <IconButton
+                  icon={isOpen ? 'open' : 'closed'}
+                  label={isOpen ? 'Thu gọn mục' : 'Mở mục'}
+                  aria-expanded={isOpen}
+                  onClick={() => toggleSection(idx)}
+                />
+                <input
+                  type="text"
+                  className="section-title"
+                  placeholder="Tên mục"
+                  aria-label="Tiêu đề mục"
+                  value={sec.title || ''}
+                  onChange={(e) => updateSection(idx, { ...sec, title: e.target.value })}
+                />
+                {convertible ? (
+                  <select
+                    className="section-type"
+                    aria-label="Định dạng mục"
+                    value={sec.type}
+                    onChange={(e) => updateSection(idx, convertSectionType(sec, e.target.value))}
                   >
-                    ▲
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-tertiary py-0.5 px-1.5"
+                    {CONVERTIBLE_TYPES.map((t) => (
+                      <option key={t} value={t}>
+                        {SECTION_TYPE_LABELS[t]}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="section-type-fixed">{SECTION_TYPE_LABELS[sec.type] || sec.type}</span>
+                )}
+                <div className="flex">
+                  <IconButton icon="up" label="Di chuyển lên" onClick={() => moveSection(idx, -1)} disabled={idx === 0} />
+                  <IconButton
+                    icon="down"
+                    label="Di chuyển xuống"
                     onClick={() => moveSection(idx, 1)}
                     disabled={idx === sections.length - 1}
-                    title="Di chuyển xuống"
-                    aria-label="Di chuyển xuống"
-                  >
-                    ▼
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-tertiary text-err py-0.5 px-1.5"
-                    onClick={() => removeSection(idx)}
-                    title="Xoá mục này"
-                    aria-label="Xoá mục này"
-                  >
-                    ✕
-                  </button>
-                  <span className="text-xs text-faint ml-1">
-                    {isOpen ? '▲' : '▼'}
-                  </span>
+                  />
+                  <IconButton icon="remove" label="Xoá mục này" danger onClick={() => removeSection(idx)} />
                 </div>
               </div>
 
-              {/* Nội dung bên trong mục khi mở */}
               {isOpen && (
-                <div className="p-3">
-                  <Field label="Tiêu đề mục" small className="mb-3">
-                    <input
-                      type="text"
-                      className="form-input"
-                      value={sec.title || ''}
-                      onChange={(e) => updateSection(idx, { ...sec, title: e.target.value })}
-                    />
-                  </Field>
-
+                <div className="section-body">
                   <EditorComponent section={sec} onChange={(updated) => updateSection(idx, updated)} />
                 </div>
               )}
             </div>
           )
         })}
-      </div>
+
+        {/* Thêm mục mới: đặt cuối danh sách, đúng chỗ mục mới sẽ hiện ra */}
+        <div className="section-add">
+          <label htmlFor="new-section-type" className="text-sm text-muted">
+            Thêm mục mới kiểu
+          </label>
+          <select
+            id="new-section-type"
+            className="form-input w-auto"
+            value={newType}
+            onChange={(e) => setNewType(e.target.value)}
+          >
+            {Object.entries(SECTION_TYPE_LABELS).map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <button type="button" className="btn btn-secondary" onClick={addSection}>
+            Thêm mục
+          </button>
+        </div>
+      </section>
 
       {/* Thanh lưu: luôn nằm sát đáy màn hình khi cuộn form dài */}
-      <div className="sticky bottom-0 -mx-4 -mb-4 mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-white px-4 py-3">
+      <div className="sticky bottom-0 mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-white py-3">
         <div role="status" aria-live="polite" className="text-sm">
           {isSaving ? (
             <span className="text-muted">Đang lưu và dựng lại PDF...</span>
@@ -278,7 +304,7 @@ export default function ProfileForm({
             <span className="font-semibold text-warn">Có thay đổi chưa lưu</span>
           ) : savedAt ? (
             <span className="font-semibold text-ok">
-              Đã lưu lúc {savedAt.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} · PDF đã cập nhật
+              Đã lưu lúc {savedAt.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}, PDF đã cập nhật
             </span>
           ) : (
             <span className="text-muted">Chưa có thay đổi</span>
@@ -288,7 +314,7 @@ export default function ProfileForm({
         <div className="flex flex-wrap items-center gap-2">
           {onRevert && (
             <button type="button" className="btn btn-tertiary text-sm" onClick={onRevert} disabled={isSaving}>
-              Về bản đọc ban đầu
+              Khôi phục bản ban đầu
             </button>
           )}
           {onViewPdf && !isDirty && !isSaving && (

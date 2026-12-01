@@ -8,16 +8,16 @@ describe('ExtractionPanel Component', () => {
   it('hiển thị form kéo thả file và các ô nhập dự án khi chưa có hồ sơ', () => {
     render(<ExtractionPanel />)
 
-    expect(screen.getByText('Trạng thái bóc tách CV')).toBeInTheDocument()
+    expect(screen.getByText('Đọc CV ứng viên')).toBeInTheDocument()
     expect(
       screen.getByText(/Kéo thả file CV vào đây hoặc bấm để chọn/i)
     ).toBeInTheDocument()
     expect(screen.getByPlaceholderText(/Message Coffee/i)).toBeInTheDocument()
-    expect(screen.getByText(/Ngôn ngữ xuất hồ sơ/i)).toBeInTheDocument()
-    expect(screen.getByText(/Thông tin liên hệ \(SĐT, Email\.\.\.\)/i)).toBeInTheDocument()
-    expect(screen.getByLabelText(/Cắt bỏ toàn bộ liên hệ/i)).toBeInTheDocument()
-    expect(screen.getByLabelText(/Giữ nguyên liên hệ/i)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Bắt đầu bóc tách CV/i })).toBeInTheDocument()
+    expect(screen.getByText(/Ngôn ngữ hồ sơ/i)).toBeInTheDocument()
+    expect(screen.getByText(/Số điện thoại, email của ứng viên/i)).toBeInTheDocument()
+    expect(screen.getByLabelText(/Ẩn khỏi hồ sơ/i)).toBeInTheDocument()
+    expect(screen.getByLabelText(/Giữ lại trong hồ sơ/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Bắt đầu đọc CV/i })).toBeInTheDocument()
   })
 
   // Kiểm tra hiển thị thời gian bóc tách và ngôn ngữ trong thẻ nguồn file
@@ -34,8 +34,8 @@ describe('ExtractionPanel Component', () => {
       />
     )
 
-    expect(screen.getByText(/Hoàn tất trong 1.25s/i)).toBeInTheDocument()
-    expect(screen.getByText(/English/i)).toBeInTheDocument()
+    expect(screen.getByText(/Xong sau 1.25 giây/i)).toBeInTheDocument()
+    expect(screen.getByText(/tiếng Anh/i)).toBeInTheDocument()
   })
 
   // Kiểm tra hiển thị banner hàng đợi khi đang xếp hàng
@@ -48,8 +48,8 @@ describe('ExtractionPanel Component', () => {
       />
     )
 
-    expect(screen.getByText(/Vị trí thứ #2/i)).toBeInTheDocument()
-    expect(screen.getByText(/Đang trong hàng đợi/i)).toBeInTheDocument()
+    expect(screen.getByText(/bạn đứng thứ 2/i)).toBeInTheDocument()
+    expect(screen.getByText(/Đang chờ tới lượt/i)).toBeInTheDocument()
   })
 
   // Kiểm tra hiển thị thông tin ứng viên và các thẻ kết quả khi bóc tách xong
@@ -95,7 +95,7 @@ describe('ExtractionPanel Component', () => {
       />
     )
 
-    const resetBtn = screen.getByRole('button', { name: /Làm mới \/ Nạp CV khác/i })
+    const resetBtn = screen.getByRole('button', { name: /Làm CV khác/i })
     fireEvent.click(resetBtn)
     expect(handleReset).toHaveBeenCalledTimes(1)
   })
@@ -111,11 +111,11 @@ describe('ExtractionPanel Component', () => {
     fireEvent.change(fileInput, { target: { files: [file] } })
 
     // Chọn giữ nguyên liên hệ
-    const keepRadio = screen.getByLabelText(/Giữ nguyên liên hệ/i)
+    const keepRadio = screen.getByLabelText(/Giữ lại trong hồ sơ/i)
     fireEvent.click(keepRadio)
 
     // Bấm bóc tách
-    const submitBtn = screen.getByRole('button', { name: /Bắt đầu bóc tách CV/i })
+    const submitBtn = screen.getByRole('button', { name: /Bắt đầu đọc CV/i })
     fireEvent.click(submitBtn)
 
     expect(handleSubmit).toHaveBeenCalledWith(
@@ -132,5 +132,28 @@ describe('ExtractionPanel Component', () => {
     expect(screen.getByText('Không có trong CV')).toBeInTheDocument()
     rerender(<ExtractionPanel cvData={cv} originalName="a.pdf" photoUrl="/api/photo/preview/r1" />)
     expect(screen.getByText('Đã lấy từ CV gốc')).toBeInTheDocument()
+  })
+
+  // Kiểm tra chọn chế độ Chỉ chèn header & footer và gửi đúng formatMode
+  it('cho phép chọn chế độ Chỉ chèn header & footer và truyền formatMode khi submit', () => {
+    const handleSubmit = vi.fn()
+    const { container } = render(<ExtractionPanel onSubmitCv={handleSubmit} />)
+
+    const hfRadio = screen.getByLabelText(/Giữ nguyên CV gốc, chỉ thêm đầu trang & chân trang/i)
+    fireEvent.click(hfRadio)
+
+    const file = new File(['pdf'], 'cv.pdf', { type: 'application/pdf' })
+    const fileInput = container.querySelector('input[type="file"]')
+    fireEvent.change(fileInput, { target: { files: [file] } })
+
+    const submitBtn = screen.getByRole('button', { name: /Thêm đầu trang & chân trang/i })
+    fireEvent.click(submitBtn)
+
+    expect(handleSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        formatMode: 'header_footer',
+        keepContact: false,
+      })
+    )
   })
 })
