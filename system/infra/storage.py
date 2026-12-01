@@ -4,10 +4,10 @@ File PDF + JSON trong data/output chứa họ tên + quá trình làm việc c�
 Mặc định xoá file quá 30 ngày; đổi bằng biến môi trường OUTPUT_RETENTION_DAYS (0 = tắt tự xoá).
 """
 import logging
-import os
 import time
 from pathlib import Path
 
+from infra import settings
 from infra.logging_setup import log_error
 
 log = logging.getLogger("storage")   # giữ tên cũ cho log
@@ -20,11 +20,7 @@ EXPIRING_SUFFIXES = {".pdf", ".json"}
 # Số ngày giữ PDF đã xuất
 def retention_days() -> int:
     """Số ngày giữ PDF đã xuất. Trống/sai -> 30; '0' -> tắt tự xoá."""
-    try:
-        days = int(os.getenv("OUTPUT_RETENTION_DAYS", ""))
-    except ValueError:
-        return DEFAULT_RETENTION_DAYS
-    return max(days, 0)
+    return settings.output_retention_days()
 
 
 # Xoá PDF quá hạn trong thư mục output

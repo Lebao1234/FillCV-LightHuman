@@ -171,6 +171,7 @@ export default function App() {
           if (res.cv && JSON.stringify(cvRef.current) === JSON.stringify(targetCv)) setCvData(res.cv)
           setSavedSnapshot(JSON.stringify([savedCv, targetPrj, targetPos]))
         }
+        if (res.run_id && res.run_id !== targetRunId) setRunId(res.run_id)
         setPdfData(res)
         setCurrentFingerprint(res.fingerprint)
         setSummary(res.summary || '')

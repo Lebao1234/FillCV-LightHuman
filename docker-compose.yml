@@ -35,11 +35,18 @@ services:
       - TRANSLATE_MODEL_DIR_EN_VI=data/models/opus-mt-en-vi
       # Tự xoá PDF sau N ngày (0 = không xoá)
       - OUTPUT_RETENTION_DAYS=30
+      - TRUSTED_PROXY_HEADERS=1
       - HOST=0.0.0.0
       - PORT=8000
     mem_limit: 4g
+    cpus: "2.0"
     # Chromium cần shared memory lớn hơn mặc định Docker (64MB)
     shm_size: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 30s
@@ -51,6 +58,11 @@ services:
     image: nginx:1.28-alpine
     container_name: fillcv-nginx
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       # Đăng nhập đang tắt tạm thời -> chỉ mở cổng 80 cho chính máy này. Bật lại đăng nhập rồi mới đổi về "80:80".
       - "127.0.0.1:80:80"

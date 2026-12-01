@@ -14,6 +14,7 @@ import hashlib
 import json
 import logging
 import os
+import secrets
 import threading
 import uuid
 from datetime import datetime
@@ -24,8 +25,8 @@ from zoneinfo import ZoneInfo
 _ROOT = Path(__file__).resolve().parent.parent
 _REPO_ROOT = _ROOT.parent if (_ROOT.parent / "system").exists() else _ROOT
 DEFAULT_LOG_DIR = _REPO_ROOT / "data" / "logs"   # gốc dự án / data / logs
-LOG_FILE_MAX_BYTES = 1_000_000   # ~1 MB mỗi file
-LOG_BACKUP_COUNT = 5                # giữ app.log.1 … app.log.5
+LOG_FILE_MAX_BYTES = int(os.getenv("LOG_MAX_BYTES") or 1_000_000)   # ~1 MB mỗi file
+LOG_BACKUP_COUNT = int(os.getenv("LOG_BACKUP_COUNT") or 5)          # giữ app.log.1 … app.log.5
 LOG_FORMAT = "%(asctime)s %(levelname)-7s [%(run_id)s] %(name)s: %(message)s"
 # Giờ trong log luôn là giờ Việt Nam: container Docker mặc định UTC -> lệch 7 tiếng so với máy chạy trực tiếp
 LOG_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
@@ -45,10 +46,10 @@ _run_id: contextvars.ContextVar[str] = contextvars.ContextVar("run_id", default=
 # run_id
 # ---------------------------------------------------------------------------
 
-# Tạo mã cho một lượt xử lý CV
+# Tạo mã cho một lượt xử lý CV (128-bit ngẫu nhiên, chống đoán ID phiên)
 def new_run_id() -> str:
-    """Mã ngắn cho một lượt xử lý CV."""
-    return uuid.uuid4().hex[:8]
+    """Mã ngẫu nhiên 32 ký tự hex (128-bit) cho một lượt xử lý CV."""
+    return secrets.token_hex(16)
 
 
 # Gắn run_id cho các dòng log tiếp theo

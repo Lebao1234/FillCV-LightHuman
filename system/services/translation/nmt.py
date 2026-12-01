@@ -70,7 +70,7 @@ _COMPANY_EN_RE = [(re.compile(rf"^\s*(?P<name>.+?)[\s,]+(?:{pat})\s*$", re.IGNOR
 _PERIOD_PRESENT = re.compile(r"\b(?:Present|Now|Current|Currently|Today)\b", re.IGNORECASE)   # "Aug 2022 – Present" -> "Aug 2022 – Nay"
 _LATIN_WORD = re.compile(r"[A-Za-z]{2,}")                                                      # có chữ để dịch (không chỉ số/ký hiệu)
 _VI_WORD_RATIO = 0.55  # từ trông như tiếng Việt chiếm từ ngần này trở lên số từ thì đoạn coi là tiếng Việt (khi dịch sang vi)
-_EN_FUNCTION_WORDS = re.compile(r"(?:the|and|for|with|of|at|by|from|using)", re.IGNORECASE)   # từ chức năng chỉ tiếng Anh có
+_EN_FUNCTION_WORDS = re.compile(r"\b(?:the|and|for|with|of|at|by|from|using)\b", re.IGNORECASE)   # từ chức năng chỉ tiếng Anh có
 # Âm tiết tiếng Việt viết không dấu ("kinh", "doanh", "cho"): phụ âm đầu + vần + phụ âm cuối hợp lệ. Từ không khớp
 # ("Led", "team", "Managed") là từ tiếng Anh rõ ràng — không dùng "2 từ không dấu liền nhau" vì "kinh doanh" cũng vậy.
 _VI_SYLLABLE = re.compile(
@@ -149,67 +149,6 @@ class Ct2Engine:
         return out
 
 
-# Bộ dịch thật loại mBART (VinAI Translate vi2en): cần sentencepiece.bpe.model, có mã ngôn ngữ vi_VN / en_XX
-class Ct2MbartEngine:
-    """Nạp mô hình VinAI vi2en đã chuyển sang CTranslate2 (model.bin + sentencepiece.bpe.model). Dùng chung cả tiến trình."""
-
-    SPECIAL = {"</s>", "<s>", "<pad>", "vi_VN", "en_XX"}
-
-    # Nạp mô hình và bộ tách từ từ thư mục mô hình
-    def __init__(self, model_dir, threads: int) -> None:
-        import ctranslate2
-        import sentencepiece
-
-        self.name = f"{model_dir.name} (CTranslate2 int8)"
-        self._translator = ctranslate2.Translator(
-            str(model_dir), device="cpu", compute_type="int8", inter_threads=1, intra_threads=threads
-        )
-        self._sp = sentencepiece.SentencePieceProcessor(model_file=str(model_dir / "sentencepiece.bpe.model"))
-
-    # Dịch một lô câu (mô hình chỉ có chiều vi -> en)
-    def translate(self, texts: list[str], target: str = "en") -> list[str]:
-        if target != "en":
-            raise TranslatorUnavailable("Mô hình dịch offline hiện tại chỉ dịch tiếng Việt sang tiếng Anh.")
-        # Đầu vào mBART: các mảnh + "</s>" + mã ngôn ngữ nguồn; đầu ra bắt đầu bằng mã ngôn ngữ đích (target_prefix)
-        sources = [self._sp.encode(t, out_type=str) + ["</s>", "vi_VN"] for t in texts]
-        results = self._translator.translate_batch(
-            sources, target_prefix=[["en_XX"]] * len(sources), beam_size=4, max_decoding_length=256
-        )
-        return [self._sp.decode([p for p in r.hypotheses[0] if p not in self.SPECIAL]).strip() for r in results]
-
-
-# Bộ dịch thật loại NLLB-200: cần sentencepiece.bpe.model, hỗ trợ cả 2 chiều vie_Latn <-> eng_Latn
-class Ct2NllbEngine:
-    """Nạp mô hình NLLB-200 đã chuyển sang CTranslate2 (model.bin + sentencepiece.bpe.model). Dùng chung cả tiến trình."""
-
-    SPECIAL = {"</s>", "<s>", "<pad>", "<unk>", "vie_Latn", "eng_Latn"}
-    targets = ("en", "vi")
-    online = False
-    _LANG_PAIR = {"en": ("vie_Latn", "eng_Latn"), "vi": ("eng_Latn", "vie_Latn")}
-
-    # Nạp mô hình và bộ tách từ từ thư mục mô hình
-    def __init__(self, model_dir, threads: int) -> None:
-        import ctranslate2
-        import sentencepiece
-
-        self.name = f"{model_dir.name} (NLLB-200 CTranslate2 int8)"
-        self._translator = ctranslate2.Translator(
-            str(model_dir), device="cpu", compute_type="int8", inter_threads=1, intra_threads=threads
-        )
-        self._sp = sentencepiece.SentencePieceProcessor(model_file=str(model_dir / "sentencepiece.bpe.model"))
-
-    # Dịch một lô câu theo chiều vi -> en hoặc en -> vi
-    def translate(self, texts: list[str], target: str = "en") -> list[str]:
-        if target not in self._LANG_PAIR:
-            raise TranslatorUnavailable("Mô hình NLLB-200 chỉ hỗ trợ dịch Việt ↔ Anh.")
-        src_lang, tgt_lang = self._LANG_PAIR[target]
-        sources = [[src_lang] + self._sp.encode(t, out_type=str) + ["</s>"] for t in texts]
-        results = self._translator.translate_batch(
-            sources, target_prefix=[[tgt_lang]] * len(sources), beam_size=4, max_decoding_length=256
-        )
-        return [self._sp.decode([p for p in r.hypotheses[0] if p not in self.SPECIAL]).strip() for r in results]
-
-
 # Ghép hai mô hình một chiều (vd Opus-MT vi-en + en-vi) thành một bộ dịch hai chiều
 class PairEngine:
     """Chọn mô hình theo ngôn ngữ đích; mỗi mô hình chỉ dịch một chiều."""
@@ -229,23 +168,13 @@ class PairEngine:
         return self._by_target[target].translate(texts, target)
 
 
-# Kiểm tra nhanh bộ từ vựng có phải NLLB-200 (chứa token vie_Latn) không
-def _is_nllb_dir(model_dir) -> bool:
-    for name in ("shared_vocabulary.json", "shared_vocabulary.txt"):
-        vocab_file = model_dir / name
-        if vocab_file.is_file() and "vie_Latn" in vocab_file.read_text(encoding="utf-8", errors="ignore"):
-            return True
-    return False
-
-
-# Loại mô hình trong thư mục: "marian" (Opus-MT), "nllb" (NLLB-200), "mbart" (VinAI) hoặc None nếu thiếu file
+# Kiểm tra nhanh mô hình Opus-MT (Marian) trong thư mục: model.bin + source.spm + target.spm.
+# Không hỗ trợ NLLB-200 (CC-BY-NC 4.0) và VinAI mBART (AGPL-3.0) trên đường chạy production.
 def model_kind(model_dir) -> str | None:
     if not (model_dir / "model.bin").is_file():
         return None
     if (model_dir / "source.spm").is_file() and (model_dir / "target.spm").is_file():
         return "marian"
-    if (model_dir / "sentencepiece.bpe.model").is_file():
-        return "nllb" if _is_nllb_dir(model_dir) else "mbart"
     return None
 
 
@@ -267,24 +196,22 @@ def set_engine(engine: Engine | None) -> None:
 
 # Mô hình và thư viện đã đủ để dịch chưa (kiểm tra nhẹ, chưa nạp mô hình)
 def is_available() -> bool:
-    """True khi dịch máy được bật và (đã gắn bộ dịch HOẶC thư mục mô hình + thư viện đã đủ)."""
+    """True khi dịch máy được bật và (đã gắn bộ dịch HOẶC thư mục mô hình Opus-MT + thư viện đã đủ)."""
     if settings.translator_name() == "none":
         return False
     if _engine is not None:
         return True
-    if model_kind(settings.translate_model_dir()) is None:
+    if model_kind(settings.translate_model_dir()) != "marian":
         return False
     return all(importlib.util.find_spec(m) is not None for m in ("ctranslate2", "sentencepiece"))
 
 
-# Các ngôn ngữ đích bộ dịch hiện tại dịch sang được: NLLB-200 hỗ trợ ("en", "vi"), Opus-MT/VinAI chỉ ("en",)
+# Các ngôn ngữ đích bộ dịch hiện tại dịch sang được: Opus-MT vi-en -> ("en",), có thêm en-vi -> ("en", "vi")
 def supported_targets() -> tuple[str, ...]:
     if not is_available():
         return ()
     if _engine is not None:
         return tuple(getattr(_engine, "targets", ("en",)))
-    if model_kind(settings.translate_model_dir()) == "nllb":
-        return ("en", "vi")
     return ("en", "vi") if model_kind(settings.translate_model_dir_en_vi()) == "marian" else ("en",)
 
 
@@ -305,15 +232,17 @@ def _get_engine() -> Engine:
         if _engine is None:
             if not is_available():
                 raise TranslatorUnavailable(
-                    "Chưa bật dịch máy trên máy chủ (thiếu mô hình dịch). Xem docs/dich-may-offline.md để cài."
+                    "Chưa bật dịch máy trên máy chủ (thiếu mô hình Opus-MT). Xem docs/dich-may-offline.md để cài."
                 )
             model_dir = settings.translate_model_dir()
-            kind = model_kind(model_dir)
-            engine_cls = {"nllb": Ct2NllbEngine, "mbart": Ct2MbartEngine}.get(kind, Ct2Engine)
+            if model_kind(model_dir) != "marian":
+                raise TranslatorUnavailable(
+                    "Chỉ hỗ trợ mô hình Opus-MT (CTranslate2) trên máy chủ production."
+                )
             try:
-                main = engine_cls(model_dir, settings.translate_threads())
+                main = Ct2Engine(model_dir, settings.translate_threads())
                 envi_dir = settings.translate_model_dir_en_vi()
-                if kind != "nllb" and model_kind(envi_dir) == "marian":
+                if model_kind(envi_dir) == "marian":
                     # Thêm mô hình chiều Anh -> Việt nếu có (Opus-MT en-vi)
                     _engine = PairEngine(main, Ct2Engine(envi_dir, settings.translate_threads(), target="vi"))
                 else:

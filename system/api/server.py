@@ -7,7 +7,6 @@ và phục vụ file tĩnh web/dist khi chạy production.
 import asyncio
 from contextlib import asynccontextmanager
 import logging
-import os
 from pathlib import Path
 import sys
 
@@ -103,13 +102,13 @@ all_routes = list(api_routes)
 if web_dist:
     all_routes.append(Mount("/", app=SpaStaticFiles(directory=str(web_dist), html=True), name="static"))
 
-# Middleware CORS cho môi trường dev
+# Middleware CORS đọc danh sách origin từ settings (mặc định chỉ dev localhost)
 middleware = [
     Middleware(
         CORSMiddleware,
-        allow_origins=["*"],
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_origins=settings.cors_origins(),
+        allow_methods=["GET", "POST", "DELETE"],
+        allow_headers=["Content-Type", "Accept"],
     ),
 ]
 
@@ -127,9 +126,7 @@ app = Starlette(
 def run() -> None:
     """Chạy server bằng Uvicorn với 1 worker."""
     import uvicorn
-    host = os.environ.get("HOST", "127.0.0.1")
-    port = int(os.environ.get("PORT", "8000"))
-    uvicorn.run("api.server:app", host=host, port=port, reload=False, workers=1)
+    uvicorn.run("api.server:app", host=settings.host(), port=settings.port(), reload=False, workers=1)
 
 
 if __name__ == "__main__":

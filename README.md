@@ -368,6 +368,16 @@ Không đặt thì dùng mặc định. Dự án **không đọc** file `.env`; 
 |---|---|---|
 | `HOST` | `127.0.0.1` | Địa chỉ bind của backend (trong Docker là `0.0.0.0`, chỉ trong mạng Docker) |
 | `PORT` | `8000` | Cổng HTTP |
+| `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Danh sách origin được phép gọi CORS (phân cách bằng dấu phẩy) |
+| `TRUSTED_PROXY_HEADERS` | `0` | Đặt `1` khi chạy sau nginx/reverse proxy để đọc IP thật qua `X-Real-IP` |
+| `EXTRACT_RATE_LIMIT_PER_MIN` | `15` | Giới hạn số lượt trích xuất CV mỗi phút trên một IP |
+| `RATE_LIMIT_PER_MIN` | `30` | Giới hạn số lượt gọi các endpoint xử lý nặng khác mỗi phút trên một IP |
+| `MAX_RUNS` | `100` | Số phiên tối đa giữ trong RAM (`RunStore`) |
+| `RUN_TTL_MINUTES` | `120` | Thời gian giữ phiên trong RAM khi không truy cập (phút) |
+| `RUN_STORE_MAX_MB` | `512` | Tổng dung lượng RAM tối đa cho dữ liệu các phiên đang mở (MB) |
+| `PREVIEW_CACHE_MAX` | `64` | Số trang ảnh xem trước PDF tối đa lưu trong cache RAM |
+| `LOG_MAX_BYTES` | `1000000` | Dung lượng tối đa mỗi file log trước khi xoay vòng (bytes) |
+| `LOG_BACKUP_COUNT` | `5` | Số file log xoay vòng được giữ lại |
 | `CV_EXTRACTOR` | `rules` | `rules` (đọc PDF theo luật) hoặc `manual` (luôn khung trống nhập tay) |
 | `EXTRACT_MAX_CONCURRENT` | `2` | Số lượt đọc CV chạy cùng lúc; người tới sau xếp hàng |
 | `EXTRACT_QUEUE_TIMEOUT` | `300` | Giây chờ tối đa khi xếp hàng đọc CV |

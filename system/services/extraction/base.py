@@ -110,15 +110,36 @@ def stage_run(runs: list[StageRun], stage: Stage, progress: Progress | None) -> 
         runs.append(run)
 
 
-# Chặn file rỗng hoặc quá lớn trước khi xử lý (S7)
-def check_file(file_bytes: bytes, filename: str) -> None:
-    """Lỗi -> ExtractionError có câu thông báo dễ hiểu. Giới hạn: settings.MAX_UPLOAD_MB."""
+# Kiểm tra magic bytes khớp với đuôi file để chặn file giả mạo định dạng
+def _matches_magic(file_bytes: bytes, ext: str) -> bool:
+    if ext == ".pdf":
+        return b"%PDF-" in file_bytes[:1024]
+    if ext == ".png":
+        return file_bytes.startswith(b"\x89PNG\r\n\x1a\n")
+    if ext in (".jpg", ".jpeg"):
+        return file_bytes.startswith(b"\xff\xd8\xff")
+    if ext == ".docx":
+        return file_bytes.startswith((b"PK\x03\x04", b"PK\x05\x06"))
+    return True
+
+
+# Chặn file rỗng, quá lớn, sai đuôi hoặc sai magic bytes trước khi xử lý (S7)
+def check_file(file_bytes: bytes, filename: str, allowed_exts: tuple[str, ...] | None = None) -> None:
+    """Lỗi -> ExtractionError có câu thông báo dễ hiểu. Giới hạn: settings.MAX_UPLOAD_MB và magic bytes."""
     if not file_bytes:
         raise ExtractionError(f"File '{Path(filename).name}' trống.")
     size_mb = len(file_bytes) / (1024 * 1024)
     if size_mb > settings.MAX_UPLOAD_MB:
         raise ExtractionError(f"File nặng {size_mb:.1f} MB, vượt giới hạn {settings.MAX_UPLOAD_MB} MB. "
                               "Hãy nén hoặc xuất lại file nhẹ hơn rồi gửi lại.")
+    exts = allowed_exts or settings.CV_EXTENSIONS
+    ext = Path(filename or "").suffix.lower()
+    if ext not in exts:
+        raise ExtractionError(f"Không hỗ trợ định dạng '{ext or 'không có đuôi'}'. "
+                              f"Chỉ nhận: {', '.join(exts)}.")
+    if not _matches_magic(file_bytes, ext):
+        raise ExtractionError(f"Nội dung file không đúng định dạng '{ext}'. "
+                              "Hãy kiểm tra lại file gốc rồi tải lên.")
 
 
 # Kiểm tra hồ sơ theo schema, trả dict đã chuẩn hoá (lỗi -> pydantic.ValidationError)

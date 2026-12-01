@@ -38,6 +38,90 @@ def _env_int(name: str, default: int) -> int:
         return default
 
 
+# Đọc số nguyên không âm từ biến môi trường (cho phép 0)
+def _env_nonneg_int(name: str, default: int) -> int:
+    try:
+        num = int(os.getenv(name, ""))
+        return num if num >= 0 else default
+    except ValueError:
+        return default
+
+
+# Địa chỉ bind của server API
+def host() -> str:
+    """Địa chỉ bind HTTP server. HOST; mặc định 127.0.0.1."""
+    return os.getenv("HOST", "127.0.0.1").strip() or "127.0.0.1"
+
+
+# Cổng HTTP của server API
+def port() -> int:
+    """Cổng HTTP server. PORT; mặc định 8000."""
+    return _env_int("PORT", 8000)
+
+
+# Danh sách origin CORS hợp lệ
+def cors_origins() -> list[str]:
+    """Danh sách origin được phép gọi CORS. CORS_ORIGINS (phân cách bằng dấu phẩy); mặc định chỉ localhost dev."""
+    raw = os.getenv("CORS_ORIGINS", "").strip()
+    if not raw:
+        return ["http://localhost:5173", "http://127.0.0.1:5173"]
+    return [o.strip() for o in raw.split(",") if o.strip()]
+
+
+# Có tin cậy header X-Real-IP / X-Forwarded-For từ reverse proxy (nginx) không
+def trusted_proxy_headers() -> bool:
+    """TRUSTED_PROXY_HEADERS=1 khi chạy sau nginx/reverse proxy để lấy đúng IP thật của client."""
+    return os.getenv("TRUSTED_PROXY_HEADERS", "0").strip().lower() in {"1", "true", "yes", "on"}
+
+
+# Giới hạn bộ nhớ phiên RunStore trong RAM
+def max_runs() -> int:
+    """Số phiên tối đa lưu trong RAM. MAX_RUNS; mặc định 100."""
+    return _env_int("MAX_RUNS", 100)
+
+
+# Thời gian sống của một phiên trong RAM (phút)
+def run_ttl_minutes() -> int:
+    """Số phút giữ phiên trong RAM khi không truy cập. RUN_TTL_MINUTES; mặc định 120."""
+    return _env_int("RUN_TTL_MINUTES", 120)
+
+
+# Dung lượng RAM tối đa cho RunStore (MB)
+def run_store_max_mb() -> int:
+    """Tổng dung lượng tối đa của dữ liệu phiên trong RAM (MB). RUN_STORE_MAX_MB; mặc định 512."""
+    return _env_int("RUN_STORE_MAX_MB", 512)
+
+
+# Số trang ảnh PNG tối đa giữ trong cache xem trước
+def preview_cache_max() -> int:
+    """Số trang ảnh xem trước PDF tối đa trong RAM. PREVIEW_CACHE_MAX; mặc định 64."""
+    return _env_int("PREVIEW_CACHE_MAX", 64)
+
+
+# Giới hạn tần suất gửi CV trích xuất / phút / IP
+def extract_rate_limit_per_min() -> int:
+    """Số lượt trích xuất CV tối đa mỗi phút trên một IP. EXTRACT_RATE_LIMIT_PER_MIN; mặc định 15."""
+    return _env_int("EXTRACT_RATE_LIMIT_PER_MIN", 15)
+
+
+# Giới hạn tần suất các endpoint xử lý nặng khác / phút / IP
+def rate_limit_per_min() -> int:
+    """Số lượt gọi tối đa mỗi phút cho các endpoint dựng PDF / dịch / cắt ảnh. RATE_LIMIT_PER_MIN; mặc định 30."""
+    return _env_int("RATE_LIMIT_PER_MIN", 30)
+
+
+# Thư mục lưu log
+def log_dir() -> Path:
+    """Thư mục ghi log ứng dụng. LOG_DIR; mặc định data/logs ở gốc dự án."""
+    return _env_path("LOG_DIR", REPO_ROOT / "data" / "logs")
+
+
+# Số ngày giữ PDF/JSON đã xuất (0 = không tự xoá)
+def output_retention_days() -> int:
+    """Số ngày lưu trữ bản sao PDF/JSON trong OUTPUT_DIR. OUTPUT_RETENTION_DAYS; mặc định 30."""
+    return _env_nonneg_int("OUTPUT_RETENTION_DAYS", 30)
+
+
 # ---------------------------------------------------------------------------
 # Đuôi file (A5) — trước đây lặp ở app.py, extract.py, render.py
 # ---------------------------------------------------------------------------

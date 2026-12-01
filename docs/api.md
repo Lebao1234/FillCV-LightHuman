@@ -12,12 +12,19 @@ Mọi endpoint đều tuân thủ các quy tắc bảo mật từ [CLAUDE.md](fi
 
 ### 1.1. Health Check
 * **Endpoint:** `GET /health`
-* **Mô tả:** Kiểm tra sức khoẻ ứng dụng (thay thế cho `/_stcore/health` của Streamlit). Dùng cho Docker HEALTHCHECK, Nginx và giám sát.
+* **Mô tả:** Kiểm tra sức khoẻ ứng dụng (quyền ghi `OUTPUT_DIR`/`LOG_DIR`, Playwright, OCR, dịch máy). Dùng cho Docker HEALTHCHECK, Nginx và giám sát.
 * **Headers:** Không yêu cầu.
-* **Response `200 OK`:**
+* **Response `200 OK` (`503 Service Unavailable` nếu thư mục ghi hoặc Playwright lỗi):**
 ```json
 {
-  "status": "ok"
+  "status": "ok",
+  "checks": {
+    "output_writable": true,
+    "logs_writable": true,
+    "playwright_ready": true,
+    "ocr_ready": true,
+    "translation_ready": true
+  }
 }
 ```
 
@@ -91,7 +98,7 @@ Các mã chỉ xuất hiện trong log (không trả cho giao diện): `RENDER_T
   * `project`: Chuỗi (không bắt buộc, tên dự án).
   * `position`: Chuỗi (không bắt buộc, vị trí ứng tuyển).
   * `keep_contact`: `"true"` (không bắt buộc, mặc định cắt bỏ): giữ SĐT/email/địa chỉ/link của ứng viên và đưa vào `facts` (nhãn "Điện thoại", "Email", "Địa chỉ", "Website", "Mạng xã hội"; tiếng Anh: "Phone", "Address"...) thay vì cắt bỏ. Các loại đã giữ không còn nằm trong `model_notes.removed`.
-* **Accept:** `text/event-stream` (mặc định cho web client) hoặc `application/json`.
+* **Accept:** `text/event-stream`
 * **Response Stream (`text/event-stream`):**
   * *Khi phải xếp hàng:*
     ```text
@@ -107,7 +114,7 @@ Các mã chỉ xuất hiện trong log (không trả cho giao diện): `RENDER_T
     ```text
     event: done
     data: {
-      "run_id": "run_20261119_153000_abc123",
+      "run_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
       "cv": {
         "full_name": "Nguyễn Văn A",
         "target_title": "Kế toán trưởng",
@@ -142,8 +149,9 @@ Các mã chỉ xuất hiện trong log (không trả cho giao diện): `RENDER_T
     data: {"error": "File CV bị hỏng hoặc không đúng định dạng. Hãy mở file, lưu lại thành PDF hoặc DOCX rồi gửi lại."}
     ```
 * **Mã lỗi HTTP (nếu gửi request sai hoặc vượt dung lượng/tần suất trước khi stream):**
-  * `400 Bad Request`: `{"error": "Chị vui lòng đính kèm file CV trước khi gửi."}` hoặc file quá lớn/rỗng.
-  * `429 Too Many Requests`: `{"error": "Bạn đang gửi CV quá nhanh. Vui lòng chờ ít phút rồi thử lại."}` khi gửi vượt quá 15 yêu cầu / phút trên một IP.
+  * `400 Bad Request`: `{"error": "Chị vui lòng đính kèm file CV trước khi gửi."}` hoặc file rỗng / sai định dạng / sai magic bytes.
+  * `413 Content Too Large`: file vượt giới hạn `MAX_UPLOAD_MB`.
+  * `429 Too Many Requests`: `{"error": "Bạn đang gửi CV quá nhanh. Vui lòng chờ ít phút rồi thử lại."}` khi gửi vượt quá `EXTRACT_RATE_LIMIT_PER_MIN` (mặc định 15) yêu cầu / phút trên một IP.
 
 ### 2.2. Chỉ chèn header & footer Light Human (giữ nguyên CV gốc)
 * **Endpoint:** `POST /api/cv/header-footer`
@@ -247,11 +255,12 @@ Các mã chỉ xuất hiện trong log (không trả cho giao diện): `RENDER_T
   "lang": "vi"
 }
 ```
-* **Accept:** `application/json` hoặc `text/event-stream`.
+* **Accept:** `application/json`
 * **Response `200 OK`:**
 ```json
 {
-  "run_id": "run_20261119_153000_abc123",
+  "run_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  "format_mode": "template",
   "filename": "LH - CV Ke toan truong - Nguyen Van A - 19112026.pdf",
   "fingerprint": "8f3b2c1a...",
   "lang": "vi",
@@ -259,7 +268,7 @@ Các mã chỉ xuất hiện trong log (không trả cho giao diện): `RENDER_T
   "summary": "Hồ sơ ứng viên: Nguyễn Văn A – Kế toán trưởng...",
   "checklist": [
     {"code": "pii", "item": "Không còn SĐT, email, link, ngày sinh của ứng viên", "ok": true, "detail": "Sạch"},
-    {"code": "pages", "item": "Số trang gọn (1-2 trang)", "ok": true, "detail": "2 trang (độ đầy trang cuối: 85%)"}
+    {"code": "last_page", "item": "Trang cuối không gần trống", "ok": true, "detail": "2 trang, trang cuối dùng 85%"}
   ],
   "cv": { ... },
   "status": {

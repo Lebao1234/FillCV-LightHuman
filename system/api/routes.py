@@ -8,10 +8,14 @@ Tuân thủ nghiêm ngặt các quy tắc từ CLAUDE.md:
 """
 import asyncio
 import base64
+from collections import OrderedDict
 import hashlib
+import importlib.util
 import io
 import json
 import logging
+import os
+import threading
 import time
 from pathlib import Path
 
@@ -21,6 +25,7 @@ from starlette.responses import JSONResponse, Response, StreamingResponse
 from core import pdf_status, pipeline
 from infra import logging_setup, settings
 from services.extraction import base as extraction
+from services.extraction.rules import ocr
 from services.pdf import labels, render
 from services.translation import nmt
 from services.privacy import checks
@@ -29,17 +34,46 @@ from api.state import RunData, run_store
 log = logging.getLogger("app")
 
 # Cache ảnh xem trước PDF (hash sha256 + page -> bytes png)
-_preview_cache: dict[tuple[str, int], bytes] = {}
+_preview_cache: OrderedDict[tuple[str, int], bytes] = OrderedDict()
 _preview_cache_lock = asyncio.Lock()
-MAX_PREVIEW_CACHE = 64
 
 
-# Lưu ảnh render trang PDF vào cache
+# Lưu ảnh render trang PDF vào cache LRU
 def _cache_preview(pdf_hash: str, page: int, png_bytes: bytes) -> None:
-    if len(_preview_cache) >= MAX_PREVIEW_CACHE and (pdf_hash, page) not in _preview_cache:
-        oldest_key = next(iter(_preview_cache))
-        _preview_cache.pop(oldest_key, None)
-    _preview_cache[(pdf_hash, page)] = png_bytes
+    max_items = settings.preview_cache_max()
+    key = (pdf_hash, page)
+    _preview_cache[key] = png_bytes
+    _preview_cache.move_to_end(key)
+    while len(_preview_cache) > max_items:
+        _preview_cache.popitem(last=False)
+
+
+# Kiểm tra thư mục có tồn tại/tạo được và có quyền ghi hay không (dùng cho /health)
+def _dir_writable(path: Path) -> bool:
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe = path / f".health_{os.getpid()}"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
+# Đọc file tải lên theo từng chunk, chặn sớm ngay khi vượt MAX_UPLOAD_MB trước khi giữ toàn bộ trong RAM
+async def _read_upload_limited(file_field, max_mb: int) -> bytes:
+    max_bytes = max_mb * 1024 * 1024
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file_field.read(65536)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise ValueError(f"File vượt giới hạn {max_mb} MB. Hãy nén hoặc xuất lại file nhẹ hơn rồi gửi lại.")
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 # JSON báo lỗi phía máy chủ: câu tiếng Việt + mã loại lỗi + mã riêng của lần lỗi (tìm được trong app_errors.jsonl)
@@ -53,10 +87,24 @@ def _render_message(exc: Exception, fallback: str) -> str:
     return str(exc) if isinstance(exc, render.RenderError) else fallback
 
 
-# Kiểm tra sức khoẻ của ứng dụng
+# Kiểm tra sức khoẻ của ứng dụng và các thành phần phụ thuộc
 async def health(request: Request) -> JSONResponse:
-    """Kiểm tra server còn sống, thay thế /_stcore/health của Streamlit."""
-    return JSONResponse({"status": "ok"})
+    """Kiểm tra server, quyền ghi OUTPUT_DIR/LOG_DIR và sự sẵn sàng của Playwright/OCR/NMT."""
+    output_ok = _dir_writable(settings.output_dir())
+    logs_ok = _dir_writable(logging_setup.log_dir())
+    playwright_ok = importlib.util.find_spec("playwright") is not None
+    checks_info = {
+        "output_writable": output_ok,
+        "logs_writable": logs_ok,
+        "playwright_ready": playwright_ok,
+        "ocr_ready": ocr.available(),
+        "translation_ready": nmt.is_available(),
+    }
+    healthy = output_ok and logs_ok and playwright_ok
+    return JSONResponse(
+        {"status": "ok" if healthy else "degraded", "checks": checks_info},
+        status_code=200 if healthy else 503,
+    )
 
 
 # Lấy cấu hình khởi tạo cho client
@@ -89,9 +137,9 @@ async def get_config(request: Request) -> JSONResponse:
     })
 
 
-# Bộ đếm giới hạn tần suất gửi CV (tránh spam / làm nghẽn hàng đợi đọc CV)
-class ExtractRateLimiter:
-    """Giới hạn tần suất trích xuất CV theo địa chỉ IP (mặc định 15 yêu cầu / phút)."""
+# Bộ đếm giới hạn tần suất theo IP (tránh spam / làm nghẽn hàng đợi xử lý nặng)
+class RateLimiter:
+    """Giới hạn tần suất yêu cầu theo địa chỉ IP trong cửa sổ trượt."""
 
     def __init__(self, max_requests: int = 15, window_seconds: float = 60.0):
         self.max_requests = max_requests
@@ -99,6 +147,7 @@ class ExtractRateLimiter:
         self._history: dict[str, list[float]] = {}
         self._lock = asyncio.Lock()
 
+    # Kiểm tra IP có còn lượt trong cửa sổ hiện tại không
     async def is_allowed(self, ip: str) -> bool:
         now = time.monotonic()
         async with self._lock:
@@ -115,17 +164,26 @@ class ExtractRateLimiter:
             return True
 
 
-_extract_rate_limiter = ExtractRateLimiter(max_requests=15, window_seconds=60.0)
+_extract_rate_limiter = RateLimiter(max_requests=settings.extract_rate_limit_per_min(), window_seconds=60.0)
+_heavy_rate_limiter = RateLimiter(max_requests=settings.rate_limit_per_min(), window_seconds=60.0)
+
+
+# Lấy địa chỉ IP thực của client (chỉ đọc X-Real-IP khi bật TRUSTED_PROXY_HEADERS=1)
+def _client_ip(request: Request) -> str:
+    if settings.trusted_proxy_headers():
+        real_ip = (request.headers.get("x-real-ip") or "").strip()
+        if real_ip:
+            return real_ip
+        forwarded = (request.headers.get("x-forwarded-for") or "").strip()
+        if forwarded:
+            return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
 
 
 # Trích xuất nội dung CV và stream tiến độ/kết quả qua SSE
 async def extract_cv(request: Request) -> Response:
     """Nhận file CV tải lên, xử lý qua pipeline.read_cv và stream tiến độ qua SSE."""
-    # Kiểm tra giới hạn tần suất theo IP người dùng
-    client_ip = request.headers.get("x-forwarded-for") or (request.client.host if request.client else "unknown")
-    if "," in client_ip:
-        client_ip = client_ip.split(",")[0].strip()
-
+    client_ip = _client_ip(request)
     if not await _extract_rate_limiter.is_allowed(client_ip):
         log.warning("Rate limit trích xuất CV vượt ngưỡng đối với IP: %s", client_ip)
         return JSONResponse(
@@ -151,7 +209,10 @@ async def extract_cv(request: Request) -> Response:
     position = str(form.get("position") or "").strip()
     keep_contact = str(form.get("keep_contact") or "").strip().lower() in {"1", "true", "yes", "on"}
 
-    file_bytes = await file_field.read()
+    try:
+        file_bytes = await _read_upload_limited(file_field, settings.MAX_UPLOAD_MB)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=413)
     if not file_bytes:
         return JSONResponse({"error": "File CV rỗng, vui lòng chọn file khác."}, status_code=400)
 
@@ -165,32 +226,40 @@ async def extract_cv(request: Request) -> Response:
     logging_setup.set_run_id(run_id)
     log.info("Nhận CV %s (%.0f KB)", logging_setup.mask_filename(filename), len(file_bytes) / 1024)
 
-    run = run_store.get_or_create(run_id)
-    run.original_bytes = file_bytes
-    run.original_name = filename
-    run.project = project
-    run.position = position
+    run = RunData(
+        run_id=run_id,
+        original_bytes=file_bytes,
+        original_name=filename,
+        project=project,
+        position=position,
+    )
+    run_store.set(run)
 
     # Generator tạo sự kiện Server-Sent Events (SSE)
     async def sse_event_stream():
-        event_queue = asyncio.Queue()
+        event_queue: asyncio.Queue = asyncio.Queue(maxsize=64)
         loop = asyncio.get_running_loop()
         labels_list = pipeline.stage_labels()
+        cancel_event = threading.Event()
+
+        def _push(ev_type: str, payload) -> None:
+            if cancel_event.is_set():
+                return
+            try:
+                event_queue.put_nowait((ev_type, payload))
+            except asyncio.QueueFull:
+                pass
 
         # Báo vị trí trong hàng đợi
         def on_wait(pos: int) -> None:
-            loop.call_soon_threadsafe(
-                event_queue.put_nowait,
-                ("wait", {"queue_pos": pos, "what": "đọc CV"}),
-            )
+            if not cancel_event.is_set():
+                loop.call_soon_threadsafe(_push, "wait", {"queue_pos": pos, "what": "đọc CV"})
 
         # Báo tiến độ giai đoạn thật
         def on_progress(step: int) -> None:
-            step_label = labels_list[step] if step < len(labels_list) else ""
-            loop.call_soon_threadsafe(
-                event_queue.put_nowait,
-                ("progress", {"step": step, "label": step_label, "labels": labels_list}),
-            )
+            if not cancel_event.is_set():
+                step_label = labels_list[step] if step < len(labels_list) else ""
+                loop.call_soon_threadsafe(_push, "progress", {"step": step, "label": step_label, "labels": labels_list})
 
         # Chạy trích xuất trong worker thread để không chặn event loop
         def run_extraction():
@@ -207,44 +276,53 @@ async def extract_cv(request: Request) -> Response:
                     keep_contact=keep_contact,
                 )
                 elapsed = round(time.monotonic() - t0, 2)
-                loop.call_soon_threadsafe(event_queue.put_nowait, ("result", (res, elapsed)))
+                loop.call_soon_threadsafe(_push, "result", (res, elapsed))
             except Exception as exc:
                 if not getattr(exc, "error_id", None):          # lỗi lọt qua read_cv mà chưa được ghi log
                     logging_setup.tag_error(exc, "CV_READ_FAILED", logging_setup.log_error(
                         log, "CV_READ_FAILED", "Lỗi khi đọc CV %s (%s)", logging_setup.mask_filename(filename),
                         type(exc).__name__))
-                loop.call_soon_threadsafe(event_queue.put_nowait, ("exception", exc))
+                loop.call_soon_threadsafe(_push, "exception", exc)
 
         asyncio.create_task(asyncio.to_thread(run_extraction))
 
-        while True:
-            item_type, item_data = await event_queue.get()
-            if item_type == "wait":
-                yield f"event: wait\ndata: {json.dumps(item_data, ensure_ascii=False)}\n\n"
-            elif item_type == "progress":
-                yield f"event: progress\ndata: {json.dumps(item_data, ensure_ascii=False)}\n\n"
-            elif item_type == "result":
-                res, elapsed = item_data
-                run.photo = res.photo
-                payload = {
-                    "run_id": run_id,
-                    "cv": res.cv,
-                    "has_photo": res.photo is not None,
-                    "photo_url": f"/api/photo/preview/{run_id}" if res.photo is not None else None,
-                    "warnings": [{"path": w.path, "message": w.message} for w in res.warnings],
-                    "confidence": res.confidence,
-                    "original_filename": filename,
-                    "elapsed_seconds": elapsed,
-                }
-                yield f"event: done\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
-                break
-            elif item_type == "exception":
-                err = item_data
-                error_msg = str(err) if isinstance(err, (pipeline.CVReadError, extraction.ExtractionError)) else pipeline.read_error_message(err)
-                error_data = {"error": error_msg, "error_code": getattr(err, "error_code", None),
-                              "error_id": getattr(err, "error_id", None)}
-                yield f"event: error\ndata: {json.dumps(error_data, ensure_ascii=False)}\n\n"
-                break
+        try:
+            while True:
+                if await request.is_disconnected():
+                    cancel_event.set()
+                    break
+                try:
+                    item_type, item_data = await asyncio.wait_for(event_queue.get(), timeout=1.0)
+                except asyncio.TimeoutError:
+                    continue
+                if item_type == "wait":
+                    yield f"event: wait\ndata: {json.dumps(item_data, ensure_ascii=False)}\n\n"
+                elif item_type == "progress":
+                    yield f"event: progress\ndata: {json.dumps(item_data, ensure_ascii=False)}\n\n"
+                elif item_type == "result":
+                    res, elapsed = item_data
+                    run.photo = res.photo
+                    payload = {
+                        "run_id": run_id,
+                        "cv": res.cv,
+                        "has_photo": res.photo is not None,
+                        "photo_url": f"/api/photo/preview/{run_id}" if res.photo is not None else None,
+                        "warnings": [{"path": w.path, "message": w.message} for w in res.warnings],
+                        "confidence": res.confidence,
+                        "original_filename": filename,
+                        "elapsed_seconds": elapsed,
+                    }
+                    yield f"event: done\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+                    break
+                elif item_type == "exception":
+                    err = item_data
+                    error_msg = str(err) if isinstance(err, (pipeline.CVReadError, extraction.ExtractionError)) else pipeline.read_error_message(err)
+                    error_data = {"error": error_msg, "error_code": getattr(err, "error_code", None),
+                                  "error_id": getattr(err, "error_id", None)}
+                    yield f"event: error\ndata: {json.dumps(error_data, ensure_ascii=False)}\n\n"
+                    break
+        finally:
+            cancel_event.set()
 
     return StreamingResponse(
         sse_event_stream(),
@@ -292,6 +370,9 @@ async def validate_cv(request: Request) -> JSONResponse:
 # Dịch nội dung hồ sơ tiếng Việt sang tiếng Anh (dịch máy offline)
 async def translate_cv(request: Request) -> JSONResponse:
     """Dịch phần chữ tự do của hồ sơ sang `target` ("en" mặc định | "vi"). Trả hồ sơ đã dịch + báo cáo từng đoạn."""
+    if not await _heavy_rate_limiter.is_allowed(_client_ip(request)):
+        return JSONResponse({"error": "Bạn thao tác quá nhanh. Vui lòng chờ ít phút rồi thử lại."}, status_code=429)
+
     try:
         body = await request.json()
     except Exception:
@@ -367,6 +448,7 @@ def _finalize_pdf_response(
     run.project = project
     run.position = position
     run.keep_contact = keep_contact
+    run_store.set(run)
 
     import pymupdf as fitz
     with fitz.open(stream=pdf_res.pdf_bytes, filetype="pdf") as doc:
@@ -408,6 +490,9 @@ def _finalize_pdf_response(
 # Chèn header & footer Light Human trực tiếp lên CV gốc (giữ nguyên bố cục)
 async def apply_header_footer(request: Request) -> Response:
     """Nhận file CV gốc (PDF/ảnh), giữ nguyên kiểu CV và chỉ chèn header & footer Light Human."""
+    if not await _heavy_rate_limiter.is_allowed(_client_ip(request)):
+        return JSONResponse({"error": "Bạn đang gửi CV quá nhanh. Vui lòng chờ ít phút rồi thử lại."}, status_code=429)
+
     content_type = request.headers.get("content-type", "")
     if "multipart/form-data" not in content_type:
         return JSONResponse({"error": "Yêu cầu phải là multipart/form-data."}, status_code=400)
@@ -429,7 +514,10 @@ async def apply_header_footer(request: Request) -> Response:
         lang = "vi"
     keep_contact = str(form.get("keep_contact") or "").strip().lower() in {"1", "true", "yes", "on"}
 
-    file_bytes = await file_field.read()
+    try:
+        file_bytes = await _read_upload_limited(file_field, settings.MAX_UPLOAD_MB)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=413)
     if not file_bytes:
         return JSONResponse({"error": "File CV rỗng, vui lòng chọn file khác."}, status_code=400)
 
@@ -450,11 +538,14 @@ async def apply_header_footer(request: Request) -> Response:
     log.info("Nhận CV %s chế độ header & footer (%.0f KB, keep_contact=%s)",
              logging_setup.mask_filename(filename), len(file_bytes) / 1024, keep_contact)
 
-    run = run_store.get_or_create(run_id)
-    run.original_bytes = file_bytes
-    run.original_name = filename
-    run.project = project
-    run.position = position
+    run = RunData(
+        run_id=run_id,
+        original_bytes=file_bytes,
+        original_name=filename,
+        project=project,
+        position=position,
+    )
+    run_store.set(run)
     run.format_mode = "header_footer"
     run.keep_contact = keep_contact
 
@@ -493,24 +584,33 @@ async def apply_header_footer(request: Request) -> Response:
 # Dựng file PDF cho hồ sơ
 async def build_pdf(request: Request) -> Response:
     """Dựng PDF từ hồ sơ đang sửa (hoặc dựng lại chế độ header_footer từ file gốc)."""
+    if not await _heavy_rate_limiter.is_allowed(_client_ip(request)):
+        return JSONResponse({"error": "Bạn thao tác quá nhanh. Vui lòng chờ ít phút rồi thử lại."}, status_code=429)
+
     try:
         body = await request.json()
     except Exception:
         return JSONResponse({"error": "Dữ liệu JSON không hợp lệ."}, status_code=400)
 
     run_id = str(body.get("run_id") or "")
-    run = run_store.get_or_create(run_id) if run_id else RunData(run_id=logging_setup.new_run_id())
+    existing = run_store.get(run_id) if run_id else None
+    format_mode = str(body.get("format_mode") or (existing.format_mode if existing else "template") or "template")
+
+    if format_mode == "header_footer":
+        if not existing or not existing.original_bytes:
+            return JSONResponse({"error": "Không tìm thấy file CV gốc để chèn header & footer."}, status_code=404)
+        run = existing
+    else:
+        # Không cho phép client tự gán run_id lạ chưa có trên máy chủ (chống ghi đè/IDOR)
+        run = existing or RunData(run_id=logging_setup.new_run_id())
     logging_setup.set_run_id(run.run_id)
 
     project = str(body.get("project") or "")
     position = str(body.get("position") or "")
     lang = str(body.get("lang") or "vi")
     keep_contact = bool(body.get("keep_contact", False))
-    format_mode = str(body.get("format_mode") or run.format_mode or "template")
 
     if format_mode == "header_footer":
-        if not run.original_bytes:
-            return JSONResponse({"error": "Không tìm thấy file CV gốc để chèn header & footer."}, status_code=404)
         run.format_mode = "header_footer"
 
         def do_build_hf():
@@ -640,7 +740,8 @@ async def preview_original_page(request: Request) -> Response:
 
     ext = Path(run.original_name).suffix.lower()
     if ext in settings.IMAGE_EXTENSIONS:
-        return Response(run.original_bytes, media_type="image/png")
+        mime = "image/jpeg" if ext in (".jpg", ".jpeg") else "image/png"
+        return Response(run.original_bytes, media_type=mime)
 
     if ext != ".pdf":
         return JSONResponse({"error": "File DOCX: không xem trước được, hãy mở file gốc để đối chiếu."}, status_code=400)
@@ -720,9 +821,11 @@ async def preview_pdf_page(request: Request) -> Response:
         return JSONResponse({"error": "Chưa có bản PDF cho phiên này."}, status_code=404)
 
     pdf_hash = hashlib.sha256(run.pdf_bytes).hexdigest()
-    cached = _preview_cache.get((pdf_hash, page_num))
-    if cached:
-        return Response(cached, media_type="image/png")
+    async with _preview_cache_lock:
+        cached = _preview_cache.get((pdf_hash, page_num))
+        if cached is not None:
+            _preview_cache.move_to_end((pdf_hash, page_num))
+            return Response(cached, media_type="image/png")
 
     try:
         import pymupdf as fitz
@@ -731,7 +834,8 @@ async def preview_pdf_page(request: Request) -> Response:
                 return JSONResponse({"error": "Trang xem trước không tồn tại."}, status_code=404)
             pix = doc[page_num - 1].get_pixmap(dpi=110)
             png_bytes = pix.tobytes("png")
-        _cache_preview(pdf_hash, page_num, png_bytes)
+        async with _preview_cache_lock:
+            _cache_preview(pdf_hash, page_num, png_bytes)
         return Response(png_bytes, media_type="image/png")
     except Exception:
         error_id = logging_setup.log_error(log, "PREVIEW_PDF_FAILED", "Không tạo được ảnh xem trước PDF")
@@ -794,6 +898,9 @@ async def download_pdf(request: Request) -> Response:
 # Cắt ảnh chân dung tỉ lệ 29:38
 async def crop_photo(request: Request) -> JSONResponse:
     """Cắt ảnh chân dung thành tỉ lệ 29:38 theo khuôn mặt (OpenCV)."""
+    if not await _heavy_rate_limiter.is_allowed(_client_ip(request)):
+        return JSONResponse({"error": "Bạn thao tác quá nhanh. Vui lòng chờ ít phút rồi thử lại."}, status_code=429)
+
     try:
         form = await request.form()
     except Exception:
@@ -804,15 +911,18 @@ async def crop_photo(request: Request) -> JSONResponse:
         return JSONResponse({"error": "Vui lòng chọn file ảnh để tải lên."}, status_code=400)
 
     filename = getattr(file_field, "filename", "") or "photo.png"
-    photo_bytes = await file_field.read()
+    try:
+        photo_bytes = await _read_upload_limited(file_field, settings.MAX_UPLOAD_MB)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=413)
     if not photo_bytes:
         return JSONResponse({"error": "File ảnh rỗng."}, status_code=400)
 
     try:
-        extraction.check_file(photo_bytes, filename)
+        extraction.check_file(photo_bytes, filename, allowed_exts=settings.IMAGE_EXTENSIONS)
         cropped_png = render.crop_portrait(photo_bytes)
         photo_b64 = "data:image/png;base64," + base64.b64encode(cropped_png).decode("ascii")
-        photo_id = f"photo_{hashlib.md5(photo_bytes).hexdigest()[:10]}"
+        photo_id = f"photo_{hashlib.sha256(photo_bytes).hexdigest()[:10]}"
         return JSONResponse({
             "photo_b64": photo_b64,
             "photo_id": photo_id,

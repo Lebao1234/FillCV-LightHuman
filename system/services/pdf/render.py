@@ -34,6 +34,13 @@ from infra.tokens import FONT, PDF_MARGIN_MM, css_vars
 
 log = logging.getLogger("render")   # giữ tên cũ cho log
 
+# Chống ảnh giải nén quá lớn (decompression bomb)
+if Image.MAX_IMAGE_PIXELS is None or Image.MAX_IMAGE_PIXELS > 50_000_000:
+    Image.MAX_IMAGE_PIXELS = 50_000_000
+
+DOCX_MAX_MEDIA_BYTES = 25 * 1024 * 1024
+DOCX_MAX_TOTAL_BYTES = 50 * 1024 * 1024
+
 TEMPLATE_DIR = Path(__file__).parent / "template"  # services/pdf/template/ — chứa template HTML & CSS
 VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 
@@ -303,9 +310,10 @@ def _pick_photo(candidates: list[tuple[bytes, float, int]]) -> bytes | None:
         try:
             with Image.open(io.BytesIO(data)) as orig_img:  # Q3
                 im = orig_img.copy()
-        except Exception:
+        except Exception as e:
             # R3: ảnh nhúng không đọc được (EMF, hỏng...) là chuyện thường gặp -> WARNING, bỏ qua ảnh đó
-            log.warning("Bỏ qua một ảnh ứng viên không đọc được", exc_info=True)
+            log_error(log, "PHOTO_CANDIDATE_SKIPPED", "Bỏ qua một ảnh ứng viên không đọc được (%s)",
+                      type(e).__name__, level=logging.WARNING)
             continue
         has_face = _find_face(im) is not None
         has_round = _box_inside_round_avatar(im.split()[-1]) is not None if "A" in im.mode else False
@@ -350,8 +358,9 @@ def extract_photo_from_pdf(pdf_bytes: bytes) -> bytes | None:
                 if smask and not pix.alpha:
                     try:
                         pix = fitz.Pixmap(pix, fitz.Pixmap(doc, smask))
-                    except Exception:
-                        log.warning("Không ghép được lớp trong suốt của ảnh, dùng ảnh gốc", exc_info=True)
+                    except Exception as e:
+                        log_error(log, "PHOTO_SMASK_FAILED", "Không ghép được lớp trong suốt của ảnh (%s), dùng ảnh gốc",
+                                  type(e).__name__, level=logging.WARNING)
                 candidates.append((pix.tobytes("png"), ratio, -page_no))
         photo = _pick_photo(candidates)
         if photo is None and has_scanned_page:
@@ -372,18 +381,26 @@ def extract_photo_from_image(img_bytes: bytes) -> bytes | None:
 
 # Lấy ảnh chân dung từ DOCX
 def extract_photo_from_docx(docx_bytes: bytes) -> bytes | None:
-    """Lấy ảnh chân dung trong DOCX (ảnh nằm trong word/media/)."""
+    """Lấy ảnh chân dung trong DOCX (ảnh nằm trong word/media/), chặn zip bomb theo kích thước giải nén."""
     candidates = []
+    total_read = 0
     with zipfile.ZipFile(io.BytesIO(docx_bytes)) as z:
-        for filename in z.namelist():
+        for info in z.infolist():
+            filename = info.filename
             if not re.match(r"word/media/.+\.(png|jpe?g|bmp|gif|tiff?)$", filename, re.IGNORECASE):
                 continue
+            if info.file_size > DOCX_MAX_MEDIA_BYTES or total_read + info.file_size > DOCX_MAX_TOTAL_BYTES:
+                log_error(log, "DOCX_ZIP_BOMB", "Bỏ qua ảnh DOCX vượt giới hạn giải nén", exc_info=False,
+                          level=logging.WARNING)
+                continue
+            total_read += info.file_size
             data = z.read(filename)
             try:
                 with Image.open(io.BytesIO(data)) as im:
                     w, h = im.size
-            except Exception:
-                log.warning("Bỏ qua một ảnh trong DOCX không đọc được", exc_info=True)
+            except Exception as e:
+                log_error(log, "DOCX_IMAGE_SKIPPED", "Bỏ qua một ảnh trong DOCX không đọc được (%s)",
+                          type(e).__name__, level=logging.WARNING)
                 continue
             if w >= EMBEDDED_IMAGE_MIN_PX and h >= EMBEDDED_IMAGE_MIN_PX and ACCEPTED_ASPECT[0] <= h / w <= ACCEPTED_ASPECT[1]:
                 candidates.append((data, h / w, 0))

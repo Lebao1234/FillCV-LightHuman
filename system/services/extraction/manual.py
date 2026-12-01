@@ -50,7 +50,9 @@ def probe_file(data: bytes, filename: str) -> str:
                 return f"PDF {doc.page_count} trang, {'có' if has_text else 'không có'} lớp chữ"
         if ext == ".docx":
             with zipfile.ZipFile(io.BytesIO(data)) as z:
-                z.getinfo("word/document.xml")
+                info = z.getinfo("word/document.xml")
+                if info.file_size > 25 * 1024 * 1024:
+                    raise ValueError("DOCX quá lớn khi giải nén")
             return "DOCX"
         if ext in IMAGE_EXTENSIONS:
             from PIL import Image
