@@ -82,6 +82,7 @@ class EducationItem(_Base):
     title: str
     detail: Optional[str] = None
     period: Optional[str] = None
+    note: Optional[str] = None
 
 
 # Người tham chiếu

@@ -66,7 +66,7 @@ def logical_items(lines: list[Line]) -> list[Item]:
     prev: Line | None = None
     # Khoảng cách dòng điển hình của mục: CV giãn dòng rộng (gấp ~2 lần chữ) vẫn nối được dòng bị xuống hàng
     gaps = [b.y0 - a.y1 for a, b in zip(lines, lines[1:]) if b.page == a.page and b.col == a.col and b.y0 - a.y1 > 0]
-    typical_gap = median(gaps) if len(gaps) >= 3 else 0.0
+    typical_gap = median(gaps) if gaps else 0.0
     for l in lines:
         cont = False
         # câu bị ngắt sang trang sau: dòng đầu trang mới bắt đầu bằng chữ thường
@@ -76,10 +76,11 @@ def logical_items(lines: list[Line]) -> list[Item]:
             lo, hi = (prev.left, prev.right) if prev.right > prev.left else (prev.x0, prev.x1)
             span_w = max(hi - lo, 1)
             lower_cont = l.text[:1].islower()
+            quote_cont = l.text[:1] in ('"', "'", "“", "‘")
             short_tail = len(l.text.split()) <= 3 and not prev.text.rstrip().endswith((".", "!", "?"))
-            margin = 0.32 if lower_cont else (0.25 if short_tail else 0.12)
+            margin = 0.32 if (lower_cont or quote_cont) else (0.25 if short_tail else 0.12)
             full = prev.x1 >= hi - margin * span_w
-            close = next_page or (l.y0 - prev.y1) < max(l.size * 0.9, typical_gap * 1.25)
+            close = next_page or (l.y0 - prev.y1) < max(l.size * (1.4 if quote_cont else 0.9), typical_gap * 1.25)
             has_label = label_of(l.text) is not None and not lower_cont
             fresh = has_label or _has_range(l.text) or prev.text.rstrip().endswith((":", ".", "!", "?"))
             cont = (full and close and not fresh and "\t" not in prev.text and prev.bold == l.bold
@@ -158,9 +159,18 @@ def _group_title(it: Item) -> str:
 
 
 # =============================================================================== Kinh nghiệm làm việc
-# Dòng mở đầu một công việc: không phải gạch đầu dòng, ngắn, có khoảng thời gian "từ – đến"
+# Dòng mở đầu một công việc: ngắn, có khoảng thời gian "từ – đến" (cho phép bullet nếu là dòng neo công ty/ngày)
 def _is_anchor(it: Item) -> bool:
-    return not it.bullet and it.words <= 25 and _has_range(it.plain)
+    if it.words > 25 or not _has_range(it.plain):
+        return False
+    if not it.bullet:
+        return True
+    rest = cut_period(it.plain, date.today())[0]
+    return (
+        "\t" in it.first.text
+        or _companyish(rest, it.first)
+        or (it.words <= 15 and 1 <= len(rest.split()) <= 6 and not rest.endswith((".", ":", ";")) and not label_of(rest))
+    )
 
 
 # Một phần đầu công việc có vẻ là tên công ty không
@@ -181,7 +191,18 @@ def _assign_head(parts: list[tuple[str, Line]]) -> tuple[str, str, list[str]]:
             comp, _, others = _assign_head(parts[:k] + parts[k + 1:])
             return comp, lab[1], others
     role_words = exp["role_words"]
-    comp = next((p for p, l in parts if rulebook.contains_any(p, exp["company_words"])), None)
+    comp = (
+        next(
+            (p for p, ln in parts
+             if not ln.bullet and rulebook.contains_any(p, exp["company_words"]) and not rulebook.contains_any(p, role_words)),
+            None,
+        )
+        or next(
+            (p for p, _ in parts if rulebook.contains_any(p, exp["company_words"]) and not rulebook.contains_any(p, role_words)),
+            None,
+        )
+        or next((p for p, _ in parts if rulebook.contains_any(p, exp["company_words"])), None)
+    )
     if comp is None:
         # Không có từ khoá công ty: chỉ lấy phần đậm không chứa từ khoá chức danh làm công ty
         comp = next(
@@ -254,6 +275,7 @@ def build_experience(raw: RawSection, items: list[Item], today: date) -> Built |
         return None
     built = Built({"type": "experience", "title": raw.title, "jobs": []})
     used: set[int] = set()
+    has_bold_items = any(not it.bullet and it.first.bold for it in items)
     starts: list[tuple[int, int, list[int]]] = []           # (anchor, đầu khối, các ý thuộc phần đầu)
     for n, a in enumerate(anchors):
         head = [a]
@@ -263,13 +285,30 @@ def build_experience(raw: RawSection, items: list[Item], today: date) -> Built |
             it = items[b]
             long_name = it.words > 12 and not (it.words <= 20 and _companyish(it.plain, None))
             is_role_line = it.words <= 12 and rulebook.contains_any(it.plain, rulebook.rules()["experience"]["role_words"])
-            if (it.bullet or long_name or label_of(it.plain) or it.plain.endswith((":", ".", ";")) or b in used
+            # CV kiểu TopCV hay đặt chấm tròn đầu dòng trước chức danh (đậm hoặc Type3 không có cờ đậm) ngay trên dòng ngày tháng
+            bullet_role_font = it.first.bold or (
+                not has_bold_items and is_role_line and not any(ch in it.plain for ch in ",.;")
+            )
+            prev_company_or_bold = (
+                b == a - 2
+                and not items[a - 1].bullet
+                and (items[a - 1].first.bold or _companyish(items[a - 1].plain, items[a - 1].first))
+            )
+            bullet_role = (
+                it.bullet
+                and bullet_role_font
+                and not label_of(it.plain)
+                and not it.plain.endswith((":", ".", ";"))
+                and it.words <= 15
+                and (b == a - 1 or prev_company_or_bold)
+            )
+            if ((it.bullet and not bullet_role) or long_name or label_of(it.plain) or it.plain.endswith((":", ".", ";")) or b in used
                     or _is_anchor(it) or it.first.x0 > items[a].first.x0 + 8
                     or not (it.first.bold or it.first.upper or _companyish(it.plain, None) or is_role_line)):
                 break
             words = rulebook.rules()["experience"]["company_words"]
             known = [items[h].plain for h in head if h != a or not label_of(cut_period(items[a].plain, today)[0])]
-            if rulebook.contains_any(it.plain, words) and any(rulebook.contains_any(k, words) for k in known):
+            if not is_role_line and rulebook.contains_any(it.plain, words) and any(rulebook.contains_any(k, words) for k in known):
                 break                                        # đã có tên công ty; dòng trên là tiêu đề phụ của mục
             head.insert(0, b)
             b -= 1
@@ -288,9 +327,10 @@ def build_experience(raw: RawSection, items: list[Item], today: date) -> Built |
             group_break = explicit_group or (len(head) >= 2 and _is_group_title(it, nxt_after))
             company_or_bold = it.first.bold or it.first.upper or _companyish(it.plain, None)
             max_indent = 28 if (len(head) == 1 and company_or_bold) else 8
+            same_row_right = abs(it.first.y0 - items[a].first.y0) <= max(items[a].first.size * 0.7, 5.0) and it.first.x0 > items[a].first.x0
             if (it.bullet or it.words > 12 or label_of(it.plain) or it.plain.endswith((":", ".", ";"))
                     or (not has_dates and (it.words > 12 or it.plain[:1].islower()))
-                    or it.first.x0 > items[a].first.x0 + max_indent
+                    or (not same_row_right and it.first.x0 > items[a].first.x0 + max_indent)
                     or group_break):
                 break
             # dòng ngắn ngay sau nhưng là phần đầu của công việc kế tiếp (nhìn lùi của anchor sau) -> dừng
@@ -312,6 +352,11 @@ def build_experience(raw: RawSection, items: list[Item], today: date) -> Built |
             period = p or period
             parts += [(x, items[i].first) for x in parts_of(rest)]
         comp, role, others = _assign_head(parts)
+        # Tên công ty bị ngắt 2 dòng khi dòng đầu ghép chung ngày tháng ("Công ty ...  03/2014 - 05/2016" + "Khẩu Bình Tây")
+        if comp and others and len(others[0].split()) <= 5 and not label_of(others[0]) \
+                and not rulebook.contains_any(others[0], rulebook.rules()["experience"]["role_words"]) \
+                and any(i == a + 1 for i in head):
+            comp = f"{comp} {others.pop(0)}"
         indented = job is not None and items[a].first.x0 > built_anchor_x + 8
         marked = items[a].plain.startswith(GROUP_MARKS)           # "▸ Giai đoạn kế toán (2019 – 2020)" trong 1 công ty
         if job is not None and (marked or not comp and (indented or items[a].first.italic or len(head) == 1)):
@@ -367,7 +412,11 @@ def _fill_body(target: dict, body: list[Item]) -> None:
         if group is None:
             group = {"title": None, "bullets": []}
             target["groups"].append(group)
-        group["bullets"].append(it.text)
+        if " • " in it.text or it.text.rstrip().endswith(" •") or len(it.text.split(" · ")) >= 3:
+            parts = [p.strip() for p in re.split(r"\s*[•·]\s*", it.text) if p.strip()]
+            group["bullets"].extend(parts)
+        else:
+            group["bullets"].append(it.text)
     target["groups"] = [g for g in target["groups"] if g["bullets"] or g["title"]]
 
 
@@ -414,6 +463,8 @@ def _split_at(text: str) -> tuple[str, str | None]:
 
 
 # Dọn khoảng trắng thừa trong ngoặc: '( Đại học )' -> '(Đại học)' (dùng chung từ infra.text_utils)
+def _tidy(text: str | None) -> str | None:
+    return tidy_inline(text)
 def _tidy(text: str | None) -> str | None:
     return tidy_inline(text)
 
@@ -480,6 +531,13 @@ def _education_content_led(infos: list[tuple[Item, str, dates.Period | None]]) -
     return [e for e in (_edu_entry(x["pieces"], x["period"]) for x in entries) if e]
 
 
+_EDU_NOTE_RE = re.compile(
+    r"^(?:tốt\s+nghiệp|loại\s+tốt\s+nghiệp|xếp\s+loại|gpa|điểm|học\s+bổng|thành\s+tích|giải\s+thưởng|"
+    r"đạt\s+|hoàn\s+thành|honors?|awards?|scholarship|classification|grade|distinction|merit)\b",
+    re.IGNORECASE,
+)
+
+
 # Dựng mục học vấn: mỗi văn bằng một dòng (tên bằng – nơi cấp, năm)
 def build_education(raw: RawSection, items: list[Item], today: date) -> Built:
     """Ý mới bắt đầu ở dòng có năm, gạch đầu dòng hoặc dòng đậm; dòng tiếp theo không có năm -> nối vào chi tiết.
@@ -494,10 +552,45 @@ def build_education(raw: RawSection, items: list[Item], today: date) -> Built:
         return built
     entries: list[list[Item]] = []
     for it in items:
-        if not entries or (it.bullet and not _edu_label(it.plain)) or it.first.bold or dates.find_period(it.plain, today):
-            if entries and not it.bullet and not dates.find_period(it.plain, today) and len(entries[-1]) == 1 \
+        it_period = dates.find_period(it.plain, today)
+        if not entries or (it.bullet and not _edu_label(it.plain)) or it.first.bold or it_period:
+            if entries and not it.bullet and not it_period and len(entries[-1]) == 1 \
                     and dates.find_period(entries[-1][0].plain, today) and not entries[-1][0].plain.strip(" 0123456789/–-"):
                 entries[-1].append(it)                           # dòng chỉ có năm, tên trường ở dòng sau
+                continue
+            # Văn bằng/trường ở dòng trên chưa có mốc thời gian, dòng dưới là "năm + Tốt nghiệp:/Chuyên ngành:" -> gộp chung
+            prev_has_period = bool(entries and any(dates.find_period(prev.plain, today) for prev in entries[-1]))
+            rest_no_date = _cut_dates(it.first.text if len(it.lines) == 1 else it.plain, today)[0].strip(" :") if it_period else ""
+            if (
+                entries
+                and not it.bullet
+                and it_period
+                and not prev_has_period
+                and (not rest_no_date or label_of(rest_no_date) or _edu_label(rest_no_date))
+            ):
+                entries[-1].append(it)
+                continue
+            is_cert_line = it.plain.lower().startswith(("chứng nhận", "chung nhan", "chứng chỉ", "chung chi", "certificate"))
+            if (
+                entries
+                and not it_period
+                and not is_cert_line
+                and (
+                    label_of(it.plain)
+                    or (
+                        rulebook.contains_any(it.plain, rulebook.rules()["education"]["degree_words"])
+                        and not any(
+                            rulebook.contains_any(
+                                p.plain,
+                                ["cu nhan", "ky su", "thac si", "tien si", "cao dang", "trung cap",
+                                 "bachelor", "master", "mba", "msc", "phd"],
+                            )
+                            for p in entries[-1]
+                        )
+                    )
+                )
+            ):
+                entries[-1].append(it)
                 continue
             entries.append([it])
         else:
@@ -511,10 +604,17 @@ def build_education(raw: RawSection, items: list[Item], today: date) -> Built:
             continue
         edu = rulebook.rules()["education"]
         deg = next((x for x in parts if rulebook.contains_any(x, edu["degree_words"])), None)
-        not_school = next((x for x in parts if not rulebook.contains_any(x, edu["school_words"])), None)
+        not_school = next(
+            (x for x in parts if not rulebook.contains_any(x, edu["school_words"]) and not _edu_label(x) and not label_of(x)),
+            None,
+        )
         title = deg or not_school or parts[0]
-        detail = " – ".join(x for x in parts if x != title) or None
-        built.section["education"].append({"title": title, "detail": detail, "period": p.text if p else None})
+        rest_parts = [x for x in parts if x != title]
+        detail_parts = [x for x in rest_parts if not _EDU_NOTE_RE.match(x)]
+        note_parts = [x for x in rest_parts if _EDU_NOTE_RE.match(x)]
+        detail = " – ".join(detail_parts) or None
+        note = " – ".join(note_parts) or None
+        built.section["education"].append({"title": title, "detail": detail, "period": p.text if p else None, "note": note})
         if not p:
             built.confidence[f"education[{len(built.section['education']) - 1}]"] = 0.65
     return built

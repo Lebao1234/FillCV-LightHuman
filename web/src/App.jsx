@@ -70,8 +70,9 @@ export default function App() {
   // Tab đang chọn
   const [activeTab, setActiveTab] = useState('pdf')
 
-  // Nội dung hồ sơ mới nhất, để biết người dùng có gõ thêm trong lúc đang dựng PDF không
+  // Nội dung hồ sơ và ảnh chân dung mới nhất, để kiểm tra thay đổi khi dựng PDF
   const cvRef = useRef(null)
+  const photoRef = useRef(null)
   // Khi nội dung đã được dịch: {base, baseLang, out, outLang} — bản trước khi dịch và bản dịch, để quay về ngôn ngữ gốc khôi phục đúng bản cũ
   const translatedRef = useRef(null)
 
@@ -85,10 +86,17 @@ export default function App() {
     cvRef.current = cvData
   }, [cvData])
 
+  useEffect(() => {
+    photoRef.current = photoUrl
+  }, [photoUrl])
+
   // Có chỉnh sửa nào chưa được lưu vào bản PDF không (so với lần dựng gần nhất)
   const isDirty = useMemo(
-    () => Boolean(cvData) && Boolean(savedSnapshot) && JSON.stringify([cvData, project, position]) !== savedSnapshot,
-    [cvData, project, position, savedSnapshot]
+    () =>
+      Boolean(cvData) &&
+      Boolean(savedSnapshot) &&
+      JSON.stringify([cvData, project, position, photoUrl ?? null]) !== savedSnapshot,
+    [cvData, project, position, photoUrl, savedSnapshot]
   )
 
   // Chặn đóng/tải lại trang khi còn chỉnh sửa chưa lưu (nội dung chỉ nằm trong trình duyệt)
@@ -151,7 +159,8 @@ export default function App() {
       targetPos,
       targetLang,
       targetKeepContact = keepContact,
-      targetFormatMode = formatMode
+      targetFormatMode = formatMode,
+      targetPhotoUrl = photoRef.current
     ) => {
       setIsBuildingPdf(true)
       try {
@@ -169,7 +178,7 @@ export default function App() {
           const savedCv = res.cv || targetCv
           // Chỉ đồng bộ form khi người dùng chưa gõ thêm trong lúc chờ, tránh ghi đè chữ họ vừa nhập
           if (res.cv && JSON.stringify(cvRef.current) === JSON.stringify(targetCv)) setCvData(res.cv)
-          setSavedSnapshot(JSON.stringify([savedCv, targetPrj, targetPos]))
+          setSavedSnapshot(JSON.stringify([savedCv, targetPrj, targetPos, targetPhotoUrl ?? null]))
         }
         if (res.run_id && res.run_id !== targetRunId) setRunId(res.run_id)
         setPdfData(res)
@@ -268,6 +277,7 @@ export default function App() {
         setRunId(data.run_id)
         setCvData(data.cv)
         setCv0(data.cv)
+        photoRef.current = data.photo_url || null
         setPhotoUrl(data.photo_url)
         setOriginalName(data.original_filename)
         setProject(prj)
@@ -309,7 +319,7 @@ export default function App() {
                 .catch((err) => console.error('Lỗi validate:', err))
             }
           }
-          handleBuildPdf(cvForPdf, data.run_id, prj, firstPosition, langForPdf, chosenKeepContact)
+          handleBuildPdf(cvForPdf, data.run_id, prj, firstPosition, langForPdf, chosenKeepContact, 'template', data.photo_url || null)
         }
         buildFirst()
       },
@@ -421,6 +431,24 @@ export default function App() {
       .catch((err) => console.error('Lỗi validate:', err))
   }
 
+  // Cập nhật ảnh chân dung của phiên và tính lại dấu vân tay để bật nút Lưu PDF
+  const handlePhotoChange = (newPhotoUrl) => {
+    const nextPhoto = newPhotoUrl || null
+    photoRef.current = nextPhoto
+    setPhotoUrl(nextPhoto)
+    if (cvData) {
+      validateCv(cvData, project, position, runId, pdfLang, keepContact)
+        .then((val) => {
+          setStructureErrors(val.structure_errors || [])
+          setViolations(val.violations || [])
+          if (val.fingerprint) {
+            setCurrentFingerprint(val.fingerprint)
+          }
+        })
+        .catch((err) => console.error('Lỗi validate:', err))
+    }
+  }
+
   // Lưu chỉnh sửa: dựng lại PDF theo mẫu từ nội dung đang sửa
   const handleSaveEdits = async () => {
     const ok = await handleBuildPdf(cvData, runId, project, position, pdfLang, keepContact)
@@ -463,6 +491,7 @@ export default function App() {
     setRunId(null)
     setCvData(null)
     setCv0(null)
+    photoRef.current = null
     setPhotoUrl(null)
     setOriginalName('')
     setProject('')
@@ -515,7 +544,7 @@ export default function App() {
     structureErrors, violations, handleSubmitCv, handleReset, isBusy, activeTab, setActiveTab,
     handleTabKeyDown, pdfData, pdfStatus, handleBuildPdf, runId, keepContact, formatMode,
     reviewed, setReviewed, handleChangeLang, handleChangeKeepContact,
-    handleCvChange, handleSaveEdits, handleRevert, photoUrl, setPhotoUrl, isDirty, savedAt,
+    handleCvChange, handleSaveEdits, handleRevert, photoUrl, setPhotoUrl, handlePhotoChange, isDirty, savedAt,
     translation: config?.translation, isTranslating, translateReport, translateError,
   }
 

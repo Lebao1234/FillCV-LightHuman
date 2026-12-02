@@ -67,7 +67,7 @@ ENGLISH_MIN_WORDS = 40         # chỉ đoán ngôn ngữ khi trang có ít nh�
 ENGLISH_MAX_VI_RATIO = 0.04    # tỉ lệ từ có dấu tiếng Việt thấp hơn mức này -> thử đọc lại bằng tiếng Anh
 BULLET_MAX_HEIGHT = 0.55       # ký hiệu cao dưới tỉ lệ này so với chữ cùng dòng (và ngắn <= 3 ký tự) là dấu đầu dòng
 JUNK_MAX_CONF = 40             # từ <= 2 ký tự có độ tin cậy dưới mức này coi là rác (viền ảnh, hoạ tiết)
-KEEP_SYMBOLS = set("-–—&+/|:@%.,")   # ký hiệu đứng riêng vẫn giữ (gạch nối, &, dấu hai chấm...)
+KEEP_SYMBOLS = set("-–—&+/|:@%.,")
 
 
 # Đường dẫn chương trình Tesseract (None nếu máy chủ chưa cài)
@@ -258,8 +258,8 @@ def _mask_icons(gray):
 
 
 # Chuẩn bị ảnh cho Tesseract và tìm các mảng nền tối cần đọc riêng; trả (ảnh xám PIL, khung các mảng trên ảnh đó)
-def prepare_page(data: bytes):
-    """Ảnh đã xoay theo EXIF, bỏ nền trong suốt, đúng cỡ, đảo màu mảng tối, xoá bóng, nắn nghiêng, thêm lề trắng.
+def prepare_page(data: bytes, deskew: bool = True):
+    """Ảnh đã xoay theo EXIF, bỏ nền trong suốt, đúng cỡ, đảo màu mảng tối, xoá bóng, nắn nghiêng (tuỳ chọn), thêm lề trắng.
     Ảnh phải nắn nghiêng thì khung mảng tối không còn khớp -> trả danh sách rỗng (đọc cả trang một lượt)."""
     import cv2
     import numpy as np
@@ -287,7 +287,7 @@ def prepare_page(data: bytes):
     flat = np.clip((flat.astype(np.float32) - 255.0) * 1.5 + 255.0, 0, 255).astype(np.uint8)
     # Thanh kỹ năng nhiều màu trên mảng nền tối chỉ đậm hẳn sau khi làm phẳng nền + tăng tương phản -> xoá thêm lượt nữa
     flat = _mask_icons(_mask_bars(flat))
-    straight = _deskew(flat)
+    straight = _deskew(flat) if deskew else flat
     if straight is not flat:
         boxes = []
     boxes = [(x0 + BORDER, y0 + BORDER, x1 + BORDER, y1 + BORDER) for x0, y0, x1, y1 in boxes]
@@ -370,10 +370,15 @@ def _group_lines(words: list[dict]) -> dict[tuple, list[dict]]:
     return groups
 
 
-# Sửa dấu "/" của ngày bị đọc nhầm thành I, l, | hoặc 1: "07I2026" / "0612026" -> "07/2026" (chỉ khi khớp đúng mẫu tháng-năm)
+# Sửa dấu "/" của ngày bị đọc nhầm ("4!2024", "07I2026" -> "4/2024", "07/2026") và email rớt dấu "." trước đuôi miền
 def _fix_date_token(text: str) -> str:
-    m = re.fullmatch(r"(0[1-9]|1[0-2])[Il|1](19[5-9]\d|20[0-4]\d)", text)
-    return f"{m.group(1)}/{m.group(2)}" if m else text
+    m = re.fullmatch(r"(0?[1-9]|1[0-2])[Il|1!](19[5-9]\d|20[0-4]\d)", text)
+    if m:
+        return f"{m.group(1)}/{m.group(2)}"
+    m_mail = re.fullmatch(r"([\w.+\-]+@[a-z0-9\-]{3,})(com|net|org|vn|edu|gov|info|biz|io)", text, re.IGNORECASE)
+    if m_mail:
+        return f"{m_mail.group(1)}.{m_mail.group(2)}"
+    return text
 
 
 # Dòng dạng "<ký hiệu ngắn> TIÊU ĐỀ IN HOA": ký hiệu đầu dòng là biểu tượng của tiêu đề (CV thiết kế), không phải chữ
@@ -394,9 +399,39 @@ def _icon_before_heading(ws: list[dict]) -> bool:
     return not ws[0]["text"].isupper() and len(rest_tokens) >= 2
 
 
+# Loại bỏ từ thuộc dòng bị Tesseract tách trùng chồng lên cùng toạ độ (giữ dòng có độ tin cậy cao hơn)
+def _drop_overlapping_lines(words: list[dict]) -> list[dict]:
+    lines = list(_group_lines(words).items())
+    if len(lines) < 2:
+        return words
+    meta = []
+    for k, ws in lines:
+        x0 = min(w["x"] for w in ws)
+        y0 = min(w["y"] for w in ws)
+        x1 = max(w["x"] + w["w"] for w in ws)
+        y1 = max(w["y"] + w["h"] for w in ws)
+        good_chars = sum(len(w["text"]) for w in ws if w["conf"] >= 60)
+        meta.append((k, ws, x0, y0, x1, y1, (good_chars, mean_confidence(ws), len(ws), x1 - x0)))
+    drop_keys: set[tuple] = set()
+    for i, (k1, _, x10, y10, x11, y11, s1) in enumerate(meta):
+        for k2, _, x20, y20, x21, y21, s2 in meta[i + 1:]:
+            if k1[0] != k2[0]:
+                continue
+            oy = min(y11, y21) - max(y10, y20)
+            ox = min(x11, x21) - max(x10, x20)
+            min_h = max(1, min(y11 - y10, y21 - y20))
+            min_w = max(1, min(x11 - x10, x21 - x20))
+            if oy >= min_h * 0.5 and ox >= min_w * 0.5:
+                drop_keys.add(k2 if s1 >= s2 else k1)
+    if not drop_keys:
+        return words
+    return [w for w in words if (w.get("region", 0), w.get("pass", 0), w["block"], w["par"], w["line"]) not in drop_keys]
+
+
 # Làm sạch kết quả Tesseract: đổi dấu đầu dòng bị đọc nhầm ("e", "se", "¢"...) về "•", bỏ rác quanh khung ảnh/hoạ tiết, sửa ngày
 def clean_words(words: list[dict]) -> list[dict]:
     """Dấu đầu dòng nhận ra theo KÍCH THƯỚC (rất thấp so với chữ cùng dòng) chứ không theo ký tự, vì mỗi CV vẽ một kiểu."""
+    words = _drop_overlapping_lines(words)
     out = []
     for ws in _group_lines(words).values():
         body = [w["h"] for w in ws if len(w["text"]) >= 3 and w["conf"] >= 50] or [w["h"] for w in ws]
@@ -499,7 +534,9 @@ def _missed_lines(img, words: list[dict], page_w: int) -> list[tuple[int, int, i
 
     gray = np.asarray(img)
     ink = (gray < 150).astype(np.uint8)
-    for w in words:                                            # xoá phần đã đọc được (nới khung 30% chiều cao chữ)
+    for w in words:                                            # xoá phần đã đọc được rõ (giữ từ conf < 55 để lượt bù đọc lại cả dòng)
+        if w["conf"] < 55:
+            continue
         pad = int(w["h"] * 0.3) + 2
         ink[max(0, w["y"] - pad):w["y"] + w["h"] + pad, max(0, w["x"] - pad):w["x"] + w["w"] + pad] = 0
     gap = max(3, int(page_w * RECOVER_WORD_GAP))
@@ -523,12 +560,15 @@ def _usable_recovery(words: list[dict]) -> bool:
 
 
 # Lượt đọc chính (--psm 3) + đọc bù từng dòng bị bỏ sót (--psm 7, một dòng chữ); từ đọc bù mang `pass` riêng
-def _ocr_with_recovery(img, page_w: int, deadline: float | None, langs: str | None = None) -> list[dict]:
+def _ocr_with_recovery(img, page_w: int, deadline: float | None, langs: str | None = None,
+                       recover: bool = True) -> list[dict]:
     """`page_w`: bề rộng ảnh CẢ TRANG (ảnh truyền vào có thể chỉ là một mảng cắt ra) để ngưỡng theo tỉ lệ trang đúng.
-    Đọc bù chỉ chạy khi còn thời gian trong hạn chót của trang; hết giờ thì giữ kết quả lượt chính."""
+    Đọc bù chỉ chạy khi `recover=True` và còn thời gian trong hạn chót của trang."""
     from PIL import ImageOps
 
     words = run_tesseract(img, langs, deadline=deadline)
+    if not recover:
+        return words
     for k, (x0, y0, x1, y1) in enumerate(_missed_lines(img, words, page_w), start=1):
         if _remaining(deadline) < RECOVER_MIN_SECONDS:
             break
@@ -537,44 +577,88 @@ def _ocr_with_recovery(img, page_w: int, deadline: float | None, langs: str | No
         box = (left, top, min(img.width, x1 + pad), min(img.height, y1 + pad))   # không cắt ra ngoài ảnh (PIL tô đen)
         got = run_tesseract(ImageOps.expand(img.crop(box), border=BORDER, fill=255), langs, psm=7, deadline=deadline)
         if _usable_recovery(got):
-            words += [{**w, "x": w["x"] + left - BORDER, "y": w["y"] + top - BORDER, "pass": k} for w in got]
+            rec = [{**w, "x": w["x"] + left - BORDER, "y": w["y"] + top - BORDER, "pass": k} for w in got]
+            # Bỏ từ biên đọc lại trùng lên từ conf >= 60 đã đọc rõ trước đó; ngược lại bỏ từ conf < 60 bị đọc đè
+            rec = [
+                rw for rw in rec
+                if not any(
+                    w["conf"] >= 60
+                    and min(w["y"] + w["h"], rw["y"] + rw["h"]) - max(w["y"], rw["y"]) > min(w["h"], rw["h"]) * 0.4
+                    and min(w["x"] + w["w"], rw["x"] + rw["w"]) - max(w["x"], rw["x"]) > min(w["w"], rw["w"]) * 0.3
+                    for w in words
+                )
+            ]
+            if rec:
+                rx0, ry0 = min(w["x"] for w in rec), min(w["y"] for w in rec)
+                rx1, ry1 = max(w["x"] + w["w"] for w in rec), max(w["y"] + w["h"] for w in rec)
+                words = [
+                    w for w in words
+                    if not (
+                        w["conf"] < 60
+                        and min(w["y"] + w["h"], ry1) - max(w["y"], ry0) > 0
+                        and min(w["x"] + w["w"], rx1) - max(w["x"], rx0) > 0
+                    )
+                ]
+                words += rec
     return words
 
 
 # Đọc một trang: ưu tiên mô hình tiếng Việt (đọc dấu tốt hơn khi KHÔNG trộn tiếng Anh); trang gần như không có dấu
 # (CV tiếng Anh) thì đọc lại bằng mô hình tiếng Anh và giữ bản có độ tin cậy cao hơn
-def _read_page(img, deadline: float | None, page_w: int | None = None) -> list[dict]:
+def _read_page(img, deadline: float | None, page_w: int | None = None, langs: str | None = None,
+               recover: bool = True) -> list[dict]:
     page_w = page_w or img.width
-    words = clean_words(_ocr_with_recovery(img, page_w, deadline))
-    if (len(words) >= ENGLISH_MIN_WORDS and _vietnamese_ratio(words) < ENGLISH_MAX_VI_RATIO
+    words = clean_words(_ocr_with_recovery(img, page_w, deadline, langs, recover=recover))
+    if (langs is None and recover and len(words) >= ENGLISH_MIN_WORDS
+            and _vietnamese_ratio(words) < ENGLISH_MAX_VI_RATIO
             and ENGLISH_LANG in _installed_langs() and settings.ocr_langs() != ENGLISH_LANG):
-        english = clean_words(_ocr_with_recovery(img, page_w, deadline, ENGLISH_LANG))
+        english = clean_words(_ocr_with_recovery(img, page_w, deadline, ENGLISH_LANG, recover=recover))
         if mean_confidence(english) > mean_confidence(words):
             return english
     return words
 
 
-# Đọc trang có mảng nền tối: đọc RIÊNG từng mảng và phần còn lại để Tesseract không ghép chữ hai vùng vào một dòng
+# Đọc trang có mảng nền tối: chỉ tách đọc RIÊNG thanh bên/ô hẹp (tránh ghép chữ hai cột vào một dòng);
+# dải đầu/chân trang trải rộng đã được `_invert_boxes` đảo màu sạch nên giữ nguyên để Tesseract đọc liền mạch
 def _read_regions(img, boxes: list[tuple[int, int, int, int]],
-                  deadline: float | None) -> tuple[list[dict], float | None]:
+                  deadline: float | None, langs: str | None = None,
+                  recover: bool = True) -> tuple[list[dict], float | None]:
     """Trả (từ theo toạ độ ảnh cả trang, vị trí khe cột theo điểm ảnh nếu có thanh bên)."""
     from PIL import ImageDraw, ImageOps
 
-    if not boxes:
-        return _read_page(img, deadline), None
+    isolated = [b for b in boxes if b[2] - b[0] <= img.width * 0.55 or b[3] - b[1] >= img.height * SIDEBAR_MIN_HEIGHT]
+    if not isolated:
+        return _read_page(img, deadline, langs=langs, recover=recover), None
     rest = img.copy()
     draw = ImageDraw.Draw(rest)
-    for box in boxes:
+    for box in isolated:
         draw.rectangle(box, fill=255)
-    words = _read_page(rest, deadline)
+    words = _read_page(rest, deadline, langs=langs, recover=recover)
     gutter = None
-    for k, (x0, y0, x1, y1) in enumerate(boxes, start=1):
+    for k, (x0, y0, x1, y1) in enumerate(isolated, start=1):
         crop = ImageOps.expand(img.crop((x0, y0, x1, y1)), border=BORDER, fill=255)
-        for w in _read_page(crop, deadline, img.width):
+        for w in _read_page(crop, deadline, img.width, langs=langs, recover=recover):
             words.append({**w, "x": w["x"] + x0 - BORDER, "y": w["y"] + y0 - BORDER, "region": k})
         if y1 - y0 >= img.height * SIDEBAR_MIN_HEIGHT and x1 - x0 <= img.width * SIDEBAR_MAX_WIDTH:
             gutter = float(x1 if (x0 + x1) / 2 < img.width / 2 else x0)
     return words, gutter
+
+
+# Kiểm tra một trang PDF có phải trang ảnh chụp/quét không (chỉ có ảnh phủ gần hết trang, không có chữ vector thật)
+def page_is_picture(page) -> bool:
+    """True khi trang có ảnh phủ >= PICTURE_COVER và không có lớp chữ vector thật (rỗng, 3 Tr hoặc GlyphLessFont)."""
+    import pymupdf as fitz
+
+    area = max(page.rect.width * page.rect.height, 1.0)
+    biggest = max((abs((fitz.Rect(i["bbox"]) & page.rect).get_area()) for i in page.get_image_info()), default=0.0)
+    if biggest / area < PICTURE_COVER:
+        return False
+    txt = page.get_text("text").strip()
+    contents = page.read_contents() or b""
+    has_hidden_ocr = bool(re.search(rb"\b3\s+Tr\b", contents))
+    fonts = {f[3] or "" for f in page.get_fonts()}
+    has_glyphless = any("glyphless" in f.lower() for f in fonts)
+    return len(txt) < pdf_text.MIN_CHARS or has_hidden_ocr or has_glyphless
 
 
 # PDF chỉ là ảnh chụp/quét: mỗi trang có một ảnh phủ gần hết trang (lớp chữ nếu có là do app chụp tự gắn, hay sai dấu)
@@ -589,25 +673,27 @@ def pdf_is_picture(data: bytes) -> bool:
         with fitz.open(stream=data, filetype="pdf") as doc:
             if doc.page_count == 0:
                 return False
-            has_visible_vector_text = True
-            for page in doc:
-                area = max(page.rect.width * page.rect.height, 1.0)
-                biggest = max((abs((fitz.Rect(i["bbox"]) & page.rect).get_area()) for i in page.get_image_info()),
-                              default=0.0)
-                if biggest / area < PICTURE_COVER:
-                    return False
-                txt = page.get_text("text").strip()
-                contents = page.read_contents() or b""
-                has_hidden_ocr = bool(re.search(rb"\b3\s+Tr\b", contents))
-                fonts = {f[3] or "" for f in page.get_fonts()}
-                has_glyphless = any("glyphless" in f.lower() for f in fonts)
-                if len(txt) < pdf_text.MIN_CHARS or has_hidden_ocr or has_glyphless:
-                    has_visible_vector_text = False
-        return not has_visible_vector_text
+            return all(page_is_picture(page) for page in doc)
     except Exception as e:
         log_error(log, "PICTURE_PDF_CHECK_FAILED", "Không kiểm tra được PDF có phải ảnh chụp không (%s) — đọc theo "
                   "lớp chữ", type(e).__name__, level=logging.WARNING)
         return False
+
+
+# Đọc các từ OCR giữ nguyên toạ độ không xoay nghiêng để xác định đúng vị trí che thông tin liên hệ
+def read_words_exact(png_bytes: bytes, langs: str | None = None, recover: bool = True) -> tuple[list[dict], int, int]:
+    """Trả (danh sách từ sạch theo toạ độ ảnh không kèm lề BORDER, width, height); lỗi/chưa bật OCR -> ([], 0, 0)."""
+    if not available():
+        return [], 0, 0
+    deadline = time.monotonic() + settings.ocr_timeout()
+    img, boxes = prepare_page(png_bytes, deskew=False)
+    words, _ = _read_regions(img, boxes, deadline, langs=langs, recover=recover)
+    w_no_border = max(1, img.width - 2 * BORDER)
+    h_no_border = max(1, img.height - 2 * BORDER)
+    clean = []
+    for w in clean_words(words):
+        clean.append({**w, "x": w["x"] - BORDER, "y": w["y"] - BORDER})
+    return clean, w_no_border, h_no_border
 
 
 # DPI dựng một trang PDF (khổ tính bằng điểm, 72 điểm = 1 inch): OCR_DPI, hạ xuống nếu ảnh sẽ vượt MAX_PIXELS

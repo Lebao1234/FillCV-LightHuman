@@ -26,8 +26,8 @@ export default function HomePage() {
     handleSubmitCv, handleReset, isBusy, activeTab, setActiveTab, handleTabKeyDown, pdfData, pdfStatus,
     handleBuildPdf, runId, keepContact, formatMode = 'template', reviewed, setReviewed,
     handleChangeLang, handleChangeKeepContact, handleCvChange, setProject, setPosition, photoUrl, setPhotoUrl,
-    isDirty, savedAt, handleSaveEdits, handleRevert, translation, isTranslating, translateReport,
-    translateError,
+    handlePhotoChange, isDirty, savedAt, handleSaveEdits, handleRevert, translation, isTranslating,
+    translateReport, translateError,
   } = useOutletContext()
 
   const isHeaderFooterOnly = formatMode === 'header_footer'
@@ -73,7 +73,7 @@ export default function HomePage() {
               onChangePosition={setPosition}
               runId={runId}
               photoUrl={photoUrl}
-              onChangePhoto={setPhotoUrl}
+              onChangePhoto={handlePhotoChange || setPhotoUrl}
               isDirty={isDirty}
               isSaving={isBuildingPdf}
               savedAt={savedAt}

@@ -191,16 +191,17 @@ def find_name_and_title(lines: list[Line], body: float, ident: Identity) -> None
             continue
         if rulebook.match_heading(t):
             break
-        if (nxt.bullet or content.label_of(t) or len(t.split()) > 10
+        if (nxt.bullet or content.label_of(t) or len(t.split()) > 20
                 or checks.scan_text(t) or dates.find_period(t) or ADDRESS.search(t)):
             continue
         title_parts = [t]
         _consume_left_segment(nxt, ident)
-        # Chức danh bị ngắt 2 dòng cùng cột/cỡ chữ (vd: "Nhân Viên Chăm Sóc Khách" / "Hàng")
+        # Chức danh bị ngắt 2 dòng cùng cột/cỡ chữ (vd: "Nhân Viên Chăm Sóc Khách" / "Hàng", hoặc nhiều vai trò ngăn bằng '/')
         if "\t" not in nxt.text and idx + 1 < len(lines):
             nxt2 = lines[idx + 1]
             t2, sz2, bold2, upper2 = _left_tab_view(nxt2)
-            if (nxt2.page == 0 and not nxt2.bullet and t2 and len(t2.split()) <= 4
+            max_tail_words = 10 if t.rstrip().endswith(("/", "-", "–")) else 6
+            if (nxt2.page == 0 and not nxt2.bullet and t2 and len(t2.split()) <= max_tail_words
                     and abs(sz2 - nxt_sz) <= 1.0 and bold2 == nxt_bold
                     and -nxt_sz * 0.3 <= nxt2.y0 - nxt.y1 <= nxt_sz * 1.3
                     and nxt2.col == nxt.col

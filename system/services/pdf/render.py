@@ -5,6 +5,7 @@ Hàm chính: build_pdf(cv, project, position, photo_bytes, out_dir, lang='vi') -
 `lang` = ngôn ngữ xuất PDF ('vi' | 'en'): nhãn cố định + tiêu đề mục chuẩn theo services/pdf/labels.py.
 """
 import base64
+from collections import OrderedDict
 import io
 import json
 import logging
@@ -12,6 +13,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import zipfile
 from datetime import date, datetime
@@ -263,20 +265,46 @@ def _box_inside_round_avatar(alpha: Image.Image) -> tuple[int, int, int, int] | 
     return round(cx - w / 2), round(cy - h / 2), round(cx + w / 2), round(cy + h / 2)
 
 
-# Cắt ảnh chân dung 29:38
-def crop_portrait(img_bytes: bytes) -> bytes:
-    """Cắt theo tỉ lệ 29:38 (quanh khuôn mặt nếu tìm thấy, không thì cắt giữa), KHÔNG mặt nạ tròn. Trả JPEG."""
+# Chuẩn hoá ảnh (xoay theo EXIF, thay nền trong suốt bằng trắng) và phát hiện avatar tròn nếu cần
+def _prepare_portrait_rgb(img_bytes: bytes, detect_round: bool = False) -> tuple[Image.Image, tuple[int, int, int, int] | None]:
+    """Mở ảnh chân dung, xoay đúng chiều EXIF và chuyển sang RGB nền trắng."""
     im = Image.open(io.BytesIO(img_bytes))
     im = ImageOps.exif_transpose(im)                  # xoay đúng chiều ảnh chụp từ điện thoại
     round_box = None
     if im.mode in ("RGBA", "LA", "PA") or (im.mode == "P" and "transparency" in im.info):
         im = im.convert("RGBA")                       # ảnh đã tách nền -> đặt lên nền trắng
-        round_box = _box_inside_round_avatar(im.getchannel("A"))
+        if detect_round:
+            round_box = _box_inside_round_avatar(im.getchannel("A"))
         bg = Image.new("RGB", im.size, "white")
         bg.paste(im, mask=im.getchannel("A"))
         im = bg
     else:
         im = im.convert("RGB")
+    return im, round_box
+
+
+# Thu nhỏ ảnh vừa chiều rộng tối đa (nếu vượt) và nén ra JPEG chuẩn CV
+def _encode_portrait_jpeg(im: Image.Image) -> bytes:
+    """Giữ tỉ lệ hiện có của ảnh, giới hạn chiều rộng tối đa PHOTO_MAX_WIDTH_PX và xuất bytes JPEG."""
+    if im.width > PHOTO_MAX_WIDTH_PX:
+        new_h = max(1, round(im.height * PHOTO_MAX_WIDTH_PX / im.width))
+        im = im.resize((PHOTO_MAX_WIDTH_PX, new_h), Image.LANCZOS)
+    out = io.BytesIO()
+    im.save(out, "JPEG", quality=PHOTO_JPEG_QUALITY)
+    return out.getvalue()
+
+
+# Chuẩn hoá ảnh đã được người dùng tự cắt trên giao diện (không tự cắt lại theo khuôn mặt)
+def normalize_portrait(img_bytes: bytes) -> bytes:
+    """Chuẩn hoá ảnh chân dung do người dùng tự chọn khung cắt trên giao diện thành JPEG nền trắng."""
+    im, _ = _prepare_portrait_rgb(img_bytes, detect_round=False)
+    return _encode_portrait_jpeg(im)
+
+
+# Cắt ảnh chân dung 29:38
+def crop_portrait(img_bytes: bytes) -> bytes:
+    """Cắt theo tỉ lệ 29:38 (quanh khuôn mặt nếu tìm thấy, không thì cắt giữa), KHÔNG mặt nạ tròn. Trả JPEG."""
+    im, round_box = _prepare_portrait_rgb(img_bytes, detect_round=True)
     w, h = im.size
     ratio = PHOTO_ASPECT
     face = None if round_box else _find_face(im)
@@ -292,11 +320,7 @@ def crop_portrait(img_bytes: bytes) -> bytes:
         top = min((h - nh) // 4, h - nh)
         box = (0, top, w, top + nh)
     im = im.crop(box)
-    if im.width > PHOTO_MAX_WIDTH_PX:
-        im = im.resize((PHOTO_MAX_WIDTH_PX, round(PHOTO_MAX_WIDTH_PX / ratio)), Image.LANCZOS)
-    out = io.BytesIO()
-    im.save(out, "JPEG", quality=PHOTO_JPEG_QUALITY)
-    return out.getvalue()
+    return _encode_portrait_jpeg(im)
 
 
 # Chọn ảnh chân dung tốt nhất
@@ -511,7 +535,7 @@ def html_to_pdf_batch(htmls: list[str], pdfs: list[Path], lang: str = "vi") -> N
         t0 = time.monotonic()
         try:
             result = subprocess.run(
-                [sys.executable, "-m", "services.pdf.render_worker", str(job_list), get_run_id(), lang],   # lang: footer
+                [sys.executable, "-B", "-m", "services.pdf.render_worker", str(job_list), get_run_id(), lang],   # lang: footer
                 cwd=PROJECT_ROOT,                  # chạy module trong package -> thư mục làm việc phải là gốc dự án
                 capture_output=True, text=True, timeout=render_timeout(),
             )
@@ -667,10 +691,155 @@ def _sample_bg_color(page, rect) -> tuple[float, float, float]:
         return (1.0, 1.0, 1.0)
 
 
-# Cắt bỏ liên kết và thông tin liên hệ trên từng trang PDF gốc
-def _redact_pdf_contacts(doc) -> None:
-    """Xoá link liên hệ ngoài và redact (xoá hẳn text) SĐT, email, đường link, MXH, ngày sinh đầy đủ."""
-    for page in doc:
+_ORG_OR_SCHOOL_RE = re.compile(
+    r"\b(?:đại học|dai hoc|cao đẳng|cao dang|học viện|hoc vien|trung cấp|thpt|thcs|"
+    r"university|college|academy|school|công ty|cong ty|tập đoàn|tnhh|cổ phần|corporation|company)\b",
+    re.IGNORECASE,
+)
+
+
+# Kiểm tra đoạn ngắn có phải địa chỉ liên hệ cá nhân không (tránh xoá nhầm tên trường/công ty hay câu mô tả dài)
+def _is_contact_address_segment(seg: str, page_idx: int, page_y_ratio: float, line_has_contact: bool) -> bool:
+    from services.extraction.rules import text_patterns as tp
+
+    cleaned = re.sub(r"^[•·●▪*\-–\s]+", "", seg).strip()
+    if not cleaned or len(cleaned.split()) > 10:
+        return False
+    if tp.ADDRESS_LABEL.match(cleaned):
+        return True
+    if _ORG_OR_SCHOOL_RE.search(cleaned):
+        return False
+    if not (line_has_contact or (page_idx == 0 and page_y_ratio <= 0.35)):
+        return False
+    return bool(tp.ADDRESS.search(cleaned))
+
+
+_OCR_EMAIL_RE = re.compile(
+    r"[A-Za-z0-9._+\-]{2,}\s*@\s*[A-Za-z0-9.,\-]{3,}"
+    r"|[A-Za-z0-9._+\-]{3,}(?:@|\s*[©®]\s*|\s+)(?:gmail|yahoo|outlook|hotmail|icloud|protonmail|ymail|live)[.,]?(?:com|vn)\b",
+    re.IGNORECASE,
+)
+
+
+# Tìm thêm email/SĐT bị OCR rơi dấu chấm hoặc tách khoảng trắng quanh '@'
+def _tolerant_contact_ranges(seg_text: str, page_idx: int, page_y_ratio: float, line_has_contact: bool) -> list[tuple[int, int]]:
+    ranges: list[tuple[int, int]] = []
+    for m in _OCR_EMAIL_RE.finditer(seg_text):
+        ranges.append((m.start(), m.end()))
+    # Đoạn toàn số ngắn ở dải liên hệ đầu trang hoặc cùng dòng với email/SĐT (không phải mốc năm 2022 - 2025)
+    cleaned = re.sub(r"^[•·●▪*\-–\s]+", "", seg_text).strip()
+    if (line_has_contact or (page_idx == 0 and page_y_ratio <= 0.35)) and cleaned and len(cleaned.split()) <= 5:
+        digits = re.sub(r"\D", "", cleaned)
+        if len(digits) >= 7 and not any(c.isalpha() for c in cleaned) and not re.search(r"\b(?:19|20)\d{2}\s*[-–/]", cleaned):
+            m_lead = re.match(r"^[•·●▪*\-–\s]+", seg_text)
+            ranges.append((m_lead.end() if m_lead else 0, len(seg_text)))
+    return ranges
+
+
+# Gom danh sách từ (x0, y0, x1, y1, text) thành từng dòng và từng ô ngang để tìm đúng khung cần che
+def _find_contact_rects_from_words(
+    word_boxes: list[tuple[float, float, float, float, str]],
+    page_rect,
+    page_idx: int,
+) -> list:
+    import statistics
+    import pymupdf as fitz
+
+    if not word_boxes:
+        return []
+
+    # 1. Gom các từ nằm trên cùng một hàng ngang dựa theo độ chồng lấn trục y
+    sorted_words = sorted(word_boxes, key=lambda w: ((w[1] + w[3]) / 2, w[0]))
+    lines: list[list[tuple[float, float, float, float, str]]] = []
+    for w in sorted_words:
+        if not lines:
+            lines.append([w])
+            continue
+        last_line = lines[-1]
+        l_y0 = min(x[1] for x in last_line)
+        l_y1 = max(x[3] for x in last_line)
+        l_h = max(l_y1 - l_y0, 1.0)
+        w_h = max(w[3] - w[1], 1.0)
+        overlap = min(w[3], l_y1) - max(w[1], l_y0)
+        cy_diff = abs((w[1] + w[3]) / 2 - (l_y0 + l_y1) / 2)
+        if overlap > 0.35 * min(w_h, l_h) or cy_diff <= 0.55 * max(w_h, l_h):
+            last_line.append(w)
+        else:
+            lines.append([w])
+
+    rects = []
+    pad = 1.5
+    for line in lines:
+        line.sort(key=lambda w: w[0])
+        heights = [max(w[3] - w[1], 1.0) for w in line]
+        lh = statistics.median(heights) if heights else 10.0
+        line_cy = statistics.median((w[1] + w[3]) / 2 for w in line)
+        page_y_ratio = (line_cy - page_rect.y0) / max(page_rect.height, 1.0)
+
+        # 2. Tách dòng thành các ô ngang cách nhau bởi khoảng trống lớn (vd SĐT | Email | Địa chỉ)
+        segments: list[list[tuple[float, float, float, float, str]]] = [[line[0]]]
+        for w in line[1:]:
+            prev = segments[-1][-1]
+            if w[0] - prev[2] > lh * 1.6:
+                segments.append([w])
+            else:
+                segments[-1].append(w)
+
+        seg_texts = [" ".join(w[4] for w in seg) for seg in segments]
+        line_has_contact = any(
+            checks.scan_text(t, keep_contact=False) or _OCR_EMAIL_RE.search(t) for t in seg_texts
+        )
+
+        for seg, seg_text in zip(segments, seg_texts):
+            # Lập chỉ mục ký tự của từng từ trong seg_text để khoanh đúng nhóm từ khớp regex
+            spans: list[tuple[int, int, tuple[float, float, float, float, str]]] = []
+            pos = 0
+            for idx, w in enumerate(seg):
+                if idx > 0:
+                    pos += 1
+                end = pos + len(w[4])
+                spans.append((pos, end, w))
+                pos = end
+
+            matched_ranges: list[tuple[int, int]] = []
+            for kind, val in checks.scan_text(seg_text, keep_contact=False):
+                start = seg_text.find(val)
+                if start >= 0:
+                    matched_ranges.append((start, start + len(val)))
+            matched_ranges.extend(_tolerant_contact_ranges(seg_text, page_idx, page_y_ratio, line_has_contact))
+            if _is_contact_address_segment(seg_text, page_idx, page_y_ratio, line_has_contact):
+                # Bỏ dấu đầu dòng nếu có và che phần giá trị sau ':' hoặc toàn bộ đoạn địa chỉ
+                m_lbl = re.match(r"^(?:[•·●▪*\-–]+\s*)?(?:address|dia\s*chi|địa\s*chỉ)\s*:\s*", seg_text, re.IGNORECASE)
+                if m_lbl and m_lbl.end() < len(seg_text):
+                    matched_ranges.append((m_lbl.end(), len(seg_text)))
+                else:
+                    m_lead = re.match(r"^[•·●▪*\-–\s]+", seg_text)
+                    matched_ranges.append((m_lead.end() if m_lead else 0, len(seg_text)))
+
+            for m_start, m_end in matched_ranges:
+                hit_words = [w for s0, s1, w in spans if s1 > m_start and s0 < m_end]
+                if not hit_words:
+                    continue
+                r = fitz.Rect(
+                    max(page_rect.x0, min(w[0] for w in hit_words) - pad),
+                    max(page_rect.y0, min(w[1] for w in hit_words) - pad),
+                    min(page_rect.x1, max(w[2] for w in hit_words) + pad),
+                    min(page_rect.y1, max(w[3] for w in hit_words) + pad),
+                )
+                if r.width > 0 and r.height > 0 and not any(existing == r or existing.contains(r) for existing in rects):
+                    rects.append(r)
+    return rects
+
+
+# Cắt bỏ liên kết và thông tin liên hệ trên từng trang PDF gốc (hỗ trợ cả PDF chữ, PDF scan/ảnh và file ảnh)
+def _redact_pdf_contacts(doc, lang: str | None = None) -> None:
+    """Xoá link liên hệ ngoài và redact SĐT, email, đường link, MXH, ngày sinh đầy đủ, địa chỉ liên hệ.
+
+    Nếu `lang == "en"` và đã cài gói `eng`, dùng thẳng gói `eng` (1 lượt) thay vì chạy lặp nhiều ngôn ngữ.
+    """
+    from services.extraction.rules import ocr
+
+    for page_idx, page in enumerate(doc):
         # 1. Xoá hyperlink liên hệ (mailto, tel, URL ngoài Light Human)
         for lnk in list(page.get_links()):
             uri = (lnk.get("uri") or "").strip()
@@ -682,31 +851,60 @@ def _redact_pdf_contacts(doc) -> None:
             ):
                 page.delete_link(lnk)
 
-        # 2. Thu thập tất cả chuỗi PII từ text toàn trang và từng dòng
-        candidates: list[str] = []
-        for _, val in checks.scan_text(page.get_text("text"), keep_contact=False):
-            candidates.append(val)
-        for blk in page.get_text("dict").get("blocks", []):
-            for line in blk.get("lines", []):
-                line_text = "".join(sp.get("text", "") for sp in line.get("spans", []))
-                for _, val in checks.scan_text(line_text, keep_contact=False):
-                    candidates.append(val)
+        # 2. Tìm vùng che từ lớp chữ vector (nếu trang có chữ vector thật)
+        rects_to_redact = []
+        raw_words = page.get_text("words") or []
+        vector_words = [(float(w[0]), float(w[1]), float(w[2]), float(w[3]), str(w[4])) for w in raw_words if w[4]]
+        if not ocr.page_is_picture(page):
+            rects_to_redact.extend(_find_contact_rects_from_words(vector_words, page.rect, page_idx))
+            # Dự phòng bằng search_for cho trường hợp từ nằm rời span trong text layer
+            candidates: list[str] = [val for _, val in checks.scan_text(page.get_text("text"), keep_contact=False)]
+            for val in sorted(set(candidates), key=len, reverse=True):
+                found = page.search_for(val)
+                if not found:
+                    compact = re.sub(r"\s+", " ", val).strip()
+                    if compact and compact != val:
+                        found = page.search_for(compact)
+                rects_to_redact.extend(found)
 
-        # Ưu tiên chuỗi dài trước để tránh cắt dở phần đầu của URL dài
-        unique_vals = sorted(set(candidates), key=len, reverse=True)
-        has_redact = False
-        for val in unique_vals:
-            rects = page.search_for(val)
-            if not rects:
-                # Dự phòng khi khoảng trắng trong PDF khác với chuỗi regex bắt được
-                compact = re.sub(r"\s+", " ", val).strip()
-                if compact and compact != val:
-                    rects = page.search_for(compact)
-            for rect in rects:
+        # 3. Với PDF scan/ảnh hoặc file ảnh (hoặc trang 1 có ảnh nhưng lớp chữ chưa bắt được liên hệ nào) -> dùng OCR 1 lượt theo đúng ngôn ngữ đã chọn
+        need_ocr = ocr.page_is_picture(page) or (
+            page_idx == 0 and not rects_to_redact and bool(page.get_images())
+        )
+        if need_ocr and ocr.available():
+            try:
+                dpi = ocr._render_dpi(page.rect.width, page.rect.height)
+                png_bytes = page.get_pixmap(dpi=dpi, alpha=False).tobytes("png")
+                target_lang = (
+                    ocr.ENGLISH_LANG
+                    if lang == "en" and ocr.ENGLISH_LANG in ocr._installed_langs()
+                    else None
+                )
+                ocr_words, img_w, img_h = ocr.read_words_exact(png_bytes, langs=target_lang, recover=False)
+                if ocr_words and img_w > 0 and img_h > 0:
+                    sx = page.rect.width / img_w
+                    sy = page.rect.height / img_h
+                    mapped = [
+                        (
+                            page.rect.x0 + w["x"] * sx,
+                            page.rect.y0 + w["y"] * sy,
+                            page.rect.x0 + (w["x"] + w["w"]) * sx,
+                            page.rect.y0 + (w["y"] + w["h"]) * sy,
+                            w["text"],
+                        )
+                        for w in ocr_words
+                    ]
+                    for r in _find_contact_rects_from_words(mapped, page.rect, page_idx):
+                        if not any(existing == r or existing.contains(r) for existing in rects_to_redact):
+                            rects_to_redact.append(r)
+            except Exception as e:
+                log_error(log, "REDACT_OCR_FAILED", "Không quét được liên hệ bằng OCR ở trang %d (%s)",
+                          page_idx + 1, type(e).__name__, level=logging.WARNING, exc_info=False)
+
+        if rects_to_redact:
+            for rect in rects_to_redact:
                 bg = _sample_bg_color(page, rect)
                 page.add_redact_annot(rect, fill=bg)
-                has_redact = True
-        if has_redact:
             page.apply_redactions()
 
 
@@ -755,6 +953,35 @@ def _measure_header_bottom(page) -> float:
     return max(ys, default=default_bottom)
 
 
+_HF_BASE_CACHE_MAX = 16
+_hf_base_cache: OrderedDict[tuple[str, str, int, str], bytes] = OrderedDict()
+_hf_base_lock = threading.Lock()
+
+
+# Lấy PDF nền chỉ chứa Header & Footer từ cache hoặc dựng mới bằng Chromium
+def _get_header_footer_base_pdf(project: str, title: str, page_count: int, lang: str) -> bytes:
+    """Giữ cache LRU các khung Header & Footer đã dựng để đổi ẩn/hiện contact không cần mở lại Chromium."""
+    key = ((project or "").strip(), title, max(1, page_count), lang)
+    with _hf_base_lock:
+        cached = _hf_base_cache.get(key)
+        if cached is not None:
+            _hf_base_cache.move_to_end(key)
+            return cached
+
+    with tempfile.TemporaryDirectory() as tmp:
+        base_pdf_path = Path(tmp) / "hf_base.pdf"
+        html = render_header_footer_html(project, title, page_count=page_count, lang=lang)
+        html_to_pdf_batch([html], [base_pdf_path], lang=lang)
+        pdf_bytes = base_pdf_path.read_bytes()
+
+    with _hf_base_lock:
+        _hf_base_cache[key] = pdf_bytes
+        _hf_base_cache.move_to_end(key)
+        while len(_hf_base_cache) > _HF_BASE_CACHE_MAX:
+            _hf_base_cache.popitem(last=False)
+    return pdf_bytes
+
+
 # Dựng PDF giữ nguyên kiểu CV gốc, chỉ chèn header & footer Light Human
 def build_header_footer_pdf(
     file_bytes: bytes,
@@ -765,6 +992,8 @@ def build_header_footer_pdf(
     d: date | None = None,
     lang: str = "vi",
     keep_contact: bool = False,
+    skip_redact: bool = False,
+    redacted_out: list[bytes] | None = None,
 ) -> Path:
     """Chèn header & footer Light Human lên CV gốc (PDF/ảnh), tuỳ chọn giữ hoặc cắt thông tin liên hệ."""
     import pymupdf as fitz
@@ -778,41 +1007,39 @@ def build_header_footer_pdf(
 
     src_doc = _source_to_pdf_doc(file_bytes, filename)
     try:
-        if not keep_contact and Path(filename).suffix.lower() == ".pdf":
-            _redact_pdf_contacts(src_doc)
+        if not keep_contact and not skip_redact:
+            _redact_pdf_contacts(src_doc, lang=lang)
+            if redacted_out is not None:
+                redacted_out.append(src_doc.tobytes())
 
         page_count = src_doc.page_count
-        with tempfile.TemporaryDirectory() as tmp:
-            base_pdf_path = Path(tmp) / "hf_base.pdf"
-            html = render_header_footer_html(project, title, page_count=page_count, lang=lang)
-            html_to_pdf_batch([html], [base_pdf_path], lang=lang)
+        base_pdf_bytes = _get_header_footer_base_pdf(project, title, page_count, lang)
+        with fitz.open(stream=base_pdf_bytes, filetype="pdf") as base_doc:
+            header_bottom_y = _measure_header_bottom(base_doc[0])
+            side_margin = PDF_MARGIN_MM["left"] * MM_TO_PT
+            bottom_margin = 14.0 * MM_TO_PT
+            for idx in range(min(page_count, base_doc.page_count)):
+                dst_page = base_doc[idx]
+                src_page = src_doc[idx]
+                clip = _page_content_bbox(src_page)
+                pw, ph = dst_page.rect.width, dst_page.rect.height
+                top_y = (header_bottom_y + 3.0 * MM_TO_PT) if idx == 0 else (10.0 * MM_TO_PT)
+                bottom_y = ph - bottom_margin
+                avail_w = pw - 2.0 * side_margin
+                avail_h = max(bottom_y - top_y, 50.0)
+                scale = min(avail_w / max(clip.width, 1.0), avail_h / max(clip.height, 1.0), 1.05)
+                draw_w = clip.width * scale
+                draw_h = clip.height * scale
+                dx = side_margin + (avail_w - draw_w) / 2.0
+                dy = top_y
+                target_rect = fitz.Rect(dx, dy, dx + draw_w, dy + draw_h)
+                dst_page.show_pdf_page(target_rect, src_doc, idx, clip=clip, keep_proportion=True, overlay=True)
 
-            with fitz.open(base_pdf_path) as base_doc:
-                header_bottom_y = _measure_header_bottom(base_doc[0])
-                side_margin = PDF_MARGIN_MM["left"] * MM_TO_PT
-                bottom_margin = 14.0 * MM_TO_PT
-                for idx in range(min(page_count, base_doc.page_count)):
-                    dst_page = base_doc[idx]
-                    src_page = src_doc[idx]
-                    clip = _page_content_bbox(src_page)
-                    pw, ph = dst_page.rect.width, dst_page.rect.height
-                    top_y = (header_bottom_y + 3.0 * MM_TO_PT) if idx == 0 else (10.0 * MM_TO_PT)
-                    bottom_y = ph - bottom_margin
-                    avail_w = pw - 2.0 * side_margin
-                    avail_h = max(bottom_y - top_y, 50.0)
-                    scale = min(avail_w / max(clip.width, 1.0), avail_h / max(clip.height, 1.0), 1.05)
-                    draw_w = clip.width * scale
-                    draw_h = clip.height * scale
-                    dx = side_margin + (avail_w - draw_w) / 2.0
-                    dy = top_y
-                    target_rect = fitz.Rect(dx, dy, dx + draw_w, dy + draw_h)
-                    dst_page.show_pdf_page(target_rect, src_doc, idx, clip=clip, keep_proportion=True, overlay=True)
-
-                meta = dict(base_doc.metadata or {})
-                meta["title"] = title
-                meta["keywords"] = "FillCV-LightHuman; mode header-footer"
-                base_doc.set_metadata(meta)
-                target.write_bytes(base_doc.tobytes())
+            meta = dict(base_doc.metadata or {})
+            meta["title"] = title
+            meta["keywords"] = "FillCV-LightHuman; mode header-footer"
+            base_doc.set_metadata(meta)
+            target.write_bytes(base_doc.tobytes())
     finally:
         src_doc.close()
 

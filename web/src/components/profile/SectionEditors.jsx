@@ -135,6 +135,7 @@ export function CareerPathSection({ section, onChange }) {
 // 6. Mục học vấn (education)
 export function EducationSection({ section, onChange }) {
   const items = section.education || []
+  const updateRow = updateRowOf(section, 'education', onChange)
   return (
     <RowList
       layout="edu"
@@ -144,10 +145,20 @@ export function EducationSection({ section, onChange }) {
         { key: 'period', label: 'Thời gian' },
       ]}
       rows={items}
-      onChangeCell={updateRowOf(section, 'education', onChange)}
+      onChangeCell={updateRow}
       onRemove={removeRowOf(section, 'education', onChange)}
-      onAdd={() => onChange({ ...section, education: [...items, { title: '', detail: '', period: '' }] })}
+      onAdd={() => onChange({ ...section, education: [...items, { title: '', detail: '', period: '', note: '' }] })}
       addLabel="Thêm học vấn"
+      rowNote={(row, idx) => (
+        <AutoTextarea
+          className="mt-1.5"
+          minRows={2}
+          placeholder="Đoạn mô tả thêm: tốt nghiệp loại khá/giỏi, GPA, học bổng, thành tích trong quá trình học..."
+          aria-label="Mô tả thêm về quá trình học"
+          value={row.note || ''}
+          onChange={(e) => updateRow(idx, 'note', e.target.value)}
+        />
+      )}
     />
   )
 }

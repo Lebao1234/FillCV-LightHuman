@@ -47,6 +47,12 @@ def _env_nonneg_int(name: str, default: int) -> int:
         return default
 
 
+# Đọc danh sách chuỗi phân cách bằng dấu phẩy từ biến môi trường
+def _env_list(name: str, default: tuple[str, ...] = ()) -> list[str]:
+    raw = os.getenv(name, "").strip()
+    return [item.strip() for item in raw.split(",") if item.strip()] if raw else list(default)
+
+
 # Địa chỉ bind của server API
 def host() -> str:
     """Địa chỉ bind HTTP server. HOST; mặc định 127.0.0.1."""
@@ -59,13 +65,10 @@ def port() -> int:
     return _env_int("PORT", 8000)
 
 
-# Danh sách origin CORS hợp lệ
+# Danh sách origin CORS hợp lệ (trống = chỉ cho phép cùng origin)
 def cors_origins() -> list[str]:
-    """Danh sách origin được phép gọi CORS. CORS_ORIGINS (phân cách bằng dấu phẩy); mặc định chỉ localhost dev."""
-    raw = os.getenv("CORS_ORIGINS", "").strip()
-    if not raw:
-        return ["http://localhost:5173", "http://127.0.0.1:5173"]
-    return [o.strip() for o in raw.split(",") if o.strip()]
+    """Danh sách origin được phép gọi CORS. CORS_ORIGINS (phân cách bằng dấu phẩy); mặc định trống (same-origin)."""
+    return _env_list("CORS_ORIGINS")
 
 
 # Có tin cậy header X-Real-IP / X-Forwarded-For từ reverse proxy (nginx) không

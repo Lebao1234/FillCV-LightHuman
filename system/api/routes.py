@@ -487,6 +487,46 @@ def _finalize_pdf_response(
     return JSONResponse(payload)
 
 
+# Dựng (hoặc lấy từ cache phiên) PDF chế độ chỉ chèn header & footer để tránh chạy lại OCR/Chromium khi tích giữ/ẩn contact
+async def _build_hf_for_run(
+    run: RunData,
+    project: str,
+    position: str,
+    lang: str,
+    keep_contact: bool,
+) -> tuple[pipeline.PdfResult, str]:
+    cache_key = (project, position, lang, keep_contact)
+    cached = run.hf_cache.get(cache_key)
+    if cached is not None:
+        pdf_bytes, filename, checklist, summary, fingerprint = cached
+        return pipeline.PdfResult(pdf_bytes, filename, checklist, summary, lang), fingerprint
+
+    use_redacted = (not keep_contact) and (run.redacted_original_bytes is not None)
+    src_bytes = run.redacted_original_bytes if use_redacted else run.original_bytes
+    src_name = f"{Path(run.original_name).stem}.pdf" if use_redacted else run.original_name
+
+    # Gọi dựng trong worker thread (gắn run_id vào log)
+    def do_build_hf():
+        logging_setup.set_run_id(run.run_id)
+        kwargs = {"lang": lang, "keep_contact": keep_contact}
+        if use_redacted:
+            kwargs["skip_redact"] = True
+        return pipeline.make_header_footer_pdf(src_bytes, src_name, project, position, **kwargs)
+
+    pdf_res = await asyncio.to_thread(do_build_hf)
+    if getattr(pdf_res, "redacted_pdf_bytes", None) is not None and run.redacted_original_bytes is None:
+        run.redacted_original_bytes = pdf_res.redacted_pdf_bytes
+
+    fingerprint = pipeline.header_footer_fingerprint(
+        run.original_bytes, project, position, lang, keep_contact=keep_contact
+    )
+    if len(run.hf_cache) >= 8:
+        oldest_key = next(iter(run.hf_cache))
+        del run.hf_cache[oldest_key]
+    run.hf_cache[cache_key] = (pdf_res.pdf_bytes, pdf_res.filename, pdf_res.checklist, pdf_res.summary, fingerprint)
+    return pdf_res, fingerprint
+
+
 # Chèn header & footer Light Human trực tiếp lên CV gốc (giữ nguyên bố cục)
 async def apply_header_footer(request: Request) -> Response:
     """Nhận file CV gốc (PDF/ảnh), giữ nguyên kiểu CV và chỉ chèn header & footer Light Human."""
@@ -550,15 +590,8 @@ async def apply_header_footer(request: Request) -> Response:
     run.keep_contact = keep_contact
 
     t0 = time.monotonic()
-
-    def do_build():
-        logging_setup.set_run_id(run_id)
-        return pipeline.make_header_footer_pdf(
-            file_bytes, filename, project, position, lang=lang, keep_contact=keep_contact
-        )
-
     try:
-        pdf_res = await asyncio.to_thread(do_build)
+        pdf_res, fingerprint = await _build_hf_for_run(run, project, position, lang, keep_contact)
     except pipeline.RenderQueueTimeout as e:
         return JSONResponse({"error": str(e)}, status_code=429)
     except Exception as e:
@@ -568,7 +601,6 @@ async def apply_header_footer(request: Request) -> Response:
                                                 "nếu vẫn lỗi hãy báo quản trị viên."), "HEADER_FOOTER_FAILED", error_id)
 
     elapsed = round(time.monotonic() - t0, 2)
-    fingerprint = pipeline.header_footer_fingerprint(file_bytes, project, position, lang, keep_contact=keep_contact)
     return _finalize_pdf_response(
         run,
         pdf_res,
@@ -612,15 +644,8 @@ async def build_pdf(request: Request) -> Response:
 
     if format_mode == "header_footer":
         run.format_mode = "header_footer"
-
-        def do_build_hf():
-            logging_setup.set_run_id(run.run_id)
-            return pipeline.make_header_footer_pdf(
-                run.original_bytes, run.original_name, project, position, lang=lang, keep_contact=keep_contact
-            )
-
         try:
-            pdf_res = await asyncio.to_thread(do_build_hf)
+            pdf_res, fingerprint = await _build_hf_for_run(run, project, position, lang, keep_contact)
         except pipeline.RenderQueueTimeout as e:
             return JSONResponse({"error": str(e)}, status_code=429)
         except Exception as e:
@@ -628,9 +653,6 @@ async def build_pdf(request: Request) -> Response:
             return _server_error(_render_message(e, "Dựng PDF thất bại. Hãy thử lại; nếu vẫn lỗi hãy báo quản trị viên."),
                                  "HEADER_FOOTER_FAILED", error_id)
 
-        fingerprint = pipeline.header_footer_fingerprint(
-            run.original_bytes, project, position, lang, keep_contact=keep_contact
-        )
         return _finalize_pdf_response(run, pdf_res, fingerprint, None, project, position, keep_contact)
 
     cv = body.get("cv")
@@ -895,9 +917,9 @@ async def download_pdf(request: Request) -> Response:
     return Response(run.pdf_bytes, media_type="application/pdf", headers=headers)
 
 
-# Cắt ảnh chân dung tỉ lệ 29:38
+# Cắt ảnh chân dung tỉ lệ 29:38 và lưu vào phiên nếu có run_id
 async def crop_photo(request: Request) -> JSONResponse:
-    """Cắt ảnh chân dung thành tỉ lệ 29:38 theo khuôn mặt (OpenCV)."""
+    """Cắt ảnh chân dung thành tỉ lệ 29:38 theo khuôn mặt (OpenCV); có run_id hợp lệ thì lưu vào run.photo."""
     if not await _heavy_rate_limiter.is_allowed(_client_ip(request)):
         return JSONResponse({"error": "Bạn thao tác quá nhanh. Vui lòng chờ ít phút rồi thử lại."}, status_code=429)
 
@@ -910,6 +932,8 @@ async def crop_photo(request: Request) -> JSONResponse:
     if not file_field or not hasattr(file_field, "read"):
         return JSONResponse({"error": "Vui lòng chọn file ảnh để tải lên."}, status_code=400)
 
+    run_id = str(form.get("run_id") or "").strip()
+    manual_crop = str(form.get("manual_crop") or "").strip().lower() in {"1", "true", "yes", "on"}
     filename = getattr(file_field, "filename", "") or "photo.png"
     try:
         photo_bytes = await _read_upload_limited(file_field, settings.MAX_UPLOAD_MB)
@@ -920,12 +944,20 @@ async def crop_photo(request: Request) -> JSONResponse:
 
     try:
         extraction.check_file(photo_bytes, filename, allowed_exts=settings.IMAGE_EXTENSIONS)
-        cropped_png = render.crop_portrait(photo_bytes)
-        photo_b64 = "data:image/png;base64," + base64.b64encode(cropped_png).decode("ascii")
-        photo_id = f"photo_{hashlib.sha256(photo_bytes).hexdigest()[:10]}"
+        cropped_jpeg = render.normalize_portrait(photo_bytes) if manual_crop else render.crop_portrait(photo_bytes)
+        saved = False
+        if run_id:
+            run = run_store.get(run_id)
+            if run is not None:
+                run.photo = cropped_jpeg
+                run_store.set(run)
+                saved = True
+        photo_b64 = "data:image/jpeg;base64," + base64.b64encode(cropped_jpeg).decode("ascii")
+        photo_id = f"photo_{hashlib.sha256(cropped_jpeg).hexdigest()[:10]}"
         return JSONResponse({
             "photo_b64": photo_b64,
             "photo_id": photo_id,
+            "saved": saved,
         })
     except extraction.ExtractionError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
@@ -937,12 +969,13 @@ async def crop_photo(request: Request) -> JSONResponse:
 
 # Xem trước ảnh chân dung của phiên
 async def preview_photo(request: Request) -> Response:
-    """Lấy ảnh chân dung dạng PNG của phiên."""
+    """Lấy ảnh chân dung của phiên với đúng định dạng JPEG/PNG."""
     run_id = request.path_params.get("run_id", "")
     run = run_store.get(run_id)
     if not run or not run.photo:
         return JSONResponse({"error": "Không có ảnh chân dung."}, status_code=404)
-    return Response(run.photo, media_type="image/png")
+    media_type = "image/png" if run.photo.startswith(b"\x89PNG\r\n\x1a\n") else "image/jpeg"
+    return Response(run.photo, media_type=media_type)
 
 
 # Bỏ ảnh chân dung khỏi phiên

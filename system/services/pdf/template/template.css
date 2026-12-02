@@ -454,11 +454,20 @@ body.compact .job {
 }
 
 .edu li {
+  list-style: none;
+  position: relative;
+}
+
+.edu-main {
   display: flex;
   justify-content: space-between;
   gap: 4mm;
-  list-style: none;
-  position: relative;
+}
+
+.edu-note {
+  margin-top: 0.6mm;
+  color: var(--ink);
+  white-space: pre-line;
 }
 
 .edu li::before {

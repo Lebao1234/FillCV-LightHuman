@@ -8,6 +8,7 @@ import {
   validateCv,
   buildPdf,
   getPdfStatus,
+  cropPhoto,
   deletePhoto,
   getDownloadUrl,
   getPdfPageUrl,
@@ -127,6 +128,28 @@ describe('API Client Module', () => {
       body: JSON.stringify(params),
     })
     expect(result).toEqual(mockStatus)
+  })
+
+  // Kiểm tra cắt ảnh chân dung gửi kèm run_id và manual_crop
+  it('cropPhoto gửi POST /api/photo/crop kèm file, run_id và manual_crop', async () => {
+    const mockRes = { photo_b64: 'data:image/jpeg;base64,abc', photo_id: 'photo_1', saved: true }
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => mockRes,
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const file = new File(['img'], 'avatar.png', { type: 'image/png' })
+    const result = await cropPhoto(file, 'run_123', { manualCrop: true })
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, opts] = fetchMock.mock.calls[0]
+    expect(url).toBe('/api/photo/crop')
+    expect(opts.method).toBe('POST')
+    expect(opts.body.get('file')).toBe(file)
+    expect(opts.body.get('run_id')).toBe('run_123')
+    expect(opts.body.get('manual_crop')).toBe('1')
+    expect(result).toEqual(mockRes)
   })
 
   // Kiểm tra xoá ảnh chân dung

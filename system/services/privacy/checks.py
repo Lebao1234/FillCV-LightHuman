@@ -34,8 +34,8 @@ def _allowed_domains() -> tuple[str, ...]:
 SOCIAL_NETWORKS = ("linkedin", "facebook", "fb", "zalo", "behance", "github", "instagram", "tiktok", "skype", "telegram")
 _SOCIAL_RE = "|".join(SOCIAL_NETWORKS)
 
-# Danh sách các loại thông tin thuộc nhóm liên hệ (Contact)
-CONTACT_KINDS = {"Số điện thoại", "Email", "Đường link", "Mạng xã hội"}
+# Danh sách các loại thông tin thuộc nhóm liên hệ / cá nhân được giữ khi bật keep_contact=True
+CONTACT_KINDS = {"Số điện thoại", "Email", "Đường link", "Mạng xã hội", "Ngày sinh đầy đủ"}
 
 
 # Hàm kiểm tra điều kiện lựa chọn giữa giữ contact vào template và cắt contact như cũ
@@ -69,11 +69,13 @@ def filter_contact_violations(violations: list, keep_contact: bool = False) -> l
         return violations
 
 PATTERNS = {
-    # Đầu số: "(+84)", "(028)", "+84", "84", "0". Đầu số không nằm giữa một chuỗi khác
+    # Đầu số: "(+84)", "(028)", "+84", "+<mã quốc gia>", "84", "0". Đầu số không nằm giữa một chuỗi khác
     # (chữ, số, '.', ',', '-', '/') -> không bắt nhầm số tiền "10.000.000.000" hay mã "CPA0123456789".
+    # Khi có "+" tường minh ở đầu (vd +84..., +945...), cho phép 7–12 chữ số theo sau.
     "Số điện thoại": re.compile(
-        r"(?:\(\s*(?:\+?84|0\d{1,3})\s*\)|(?<![\w/.,\-+])(?:\+84|84|0))"
-        r"(?:[\s.\-]?\d){8,10}(?![\w/])"),
+        r"(?:\(\s*\+[1-9]\d{0,2}\s*\)|(?<![\w/.,\-+])\+[1-9]\d?)(?:[\s.\-]?\d){6,12}(?![\w/])"
+        r"|(?:\(\s*(?:84|0\d{1,3})\s*\)|(?<![\w/.,\-+])(?:84|0))(?:[\s.\-]?\d){8,10}(?![\w/])"
+    ),
     "Email": re.compile(r"[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+"),
     "Đường link": re.compile(
         # Đuôi dài (.com.vn, .edu.vn) phải đứng TRƯỚC .com/.vn, không thì 'abc.com.vn' bị cắt thành 'abc.com'

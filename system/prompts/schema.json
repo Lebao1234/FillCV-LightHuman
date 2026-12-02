@@ -154,7 +154,8 @@
             "properties": {
               "title": { "type": "string", "description": "Tên văn bằng/chứng chỉ (in đậm)." },
               "detail": { "type": ["string", "null"], "description": "Trường/nơi cấp, chuyên ngành." },
-              "period": { "type": ["string", "null"], "description": "Năm hoặc khoảng thời gian." }
+              "period": { "type": ["string", "null"], "description": "Năm hoặc khoảng thời gian." },
+              "note": { "type": ["string", "null"], "description": "Đoạn văn bổ sung: xếp loại tốt nghiệp, GPA, thành tích, học bổng..." }
             }
           }
         },

@@ -242,10 +242,16 @@ export function getDownloadUrl(runId, saveCopy = true) {
   return `${BASE_URL}/api/pdf/download/${encodeURIComponent(runId)}?save_copy=${saveCopy}`
 }
 
-// Cắt ảnh chân dung tỉ lệ 29:38
-export async function cropPhoto(file) {
+// Cắt ảnh chân dung tỉ lệ 29:38 (gửi kèm runId để lưu vào phiên; manualCrop=true giữ nguyên vùng người dùng đã cắt)
+export async function cropPhoto(file, runId = '', { manualCrop = false } = {}) {
   const formData = new FormData()
   formData.append('file', file)
+  if (runId) {
+    formData.append('run_id', runId)
+  }
+  if (manualCrop) {
+    formData.append('manual_crop', '1')
+  }
   const res = await fetch(`${BASE_URL}/api/photo/crop`, {
     method: 'POST',
     body: formData,

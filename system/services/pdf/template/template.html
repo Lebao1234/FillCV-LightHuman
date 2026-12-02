@@ -99,7 +99,10 @@
 {%- macro section_education(sec) -%}
   <ul class="edu">
   {%- for e in sec.education %}
-    <li><span><span class="tt">{{ e.title }}</span>{% if e.detail %} – {{ e.detail }}{% endif %}</span>{% if e.period %}<span class="yr">{{ e.period }}</span>{% endif %}</li>
+    <li>
+      <div class="edu-main"><span><span class="tt">{{ e.title }}</span>{% if e.detail %} – {{ e.detail }}{% endif %}</span>{% if e.period %}<span class="yr">{{ e.period }}</span>{% endif %}</div>
+      {%- if e.note %}<div class="edu-note">{{ e.note }}</div>{% endif %}
+    </li>
   {%- endfor %}
   </ul>
 {%- endmacro %}

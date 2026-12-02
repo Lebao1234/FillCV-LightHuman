@@ -31,12 +31,17 @@ class RunData:
     position: str = ""
     format_mode: str = "template"
     keep_contact: bool = False
+    redacted_original_bytes: bytes | None = None
+    hf_cache: dict[tuple[str, str, str, bool], tuple[bytes, str, list[dict[str, Any]], str, str]] = field(
+        default_factory=dict
+    )
     created_at: float = field(default_factory=time.monotonic)
     last_accessed: float = field(default_factory=time.monotonic)
 
     # Ước lượng dung lượng bộ nhớ nhị phân của phiên (bytes)
     def byte_size(self) -> int:
-        return len(self.original_bytes or b"") + len(self.pdf_bytes or b"") + len(self.photo or b"")
+        cached = len(self.redacted_original_bytes or b"") + sum(len(v[0]) for v in self.hf_cache.values())
+        return len(self.original_bytes or b"") + len(self.pdf_bytes or b"") + len(self.photo or b"") + cached
 
 
 # Kho lưu trữ các phiên xử lý CV trong bộ nhớ (có giới hạn số phiên, tổng MB và TTL)

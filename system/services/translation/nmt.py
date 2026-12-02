@@ -458,6 +458,7 @@ def collect_slots(cv: dict) -> list[Slot]:
         for ei, e in enumerate(sec.get("education") or []):
             slots += _field_slot(e, "title", f"{sp}.education[{ei}]")
             slots += _field_slot(e, "period", f"{sp}.education[{ei}]", "period")
+            slots += _field_slot(e, "note", f"{sp}.education[{ei}]")
         for ri, r in enumerate(sec.get("references") or []):
             slots += _field_slot(r, "title", f"{sp}.references[{ri}]")
             slots += _field_slot(r, "company", f"{sp}.references[{ri}]", "company")

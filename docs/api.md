@@ -375,20 +375,21 @@ Các mã chỉ xuất hiện trong log (không trả cho giao diện): `RENDER_T
 
 ### 6.1. Cắt ảnh chân dung tỉ lệ 29:38
 * **Endpoint:** `POST /api/photo/crop`
-* **Mô tả:** Nhận file ảnh tải lên, cắt khuôn mặt tỉ lệ chuẩn 29:38.
-* **Content-Type:** `multipart/form-data` (`file`)
+* **Mô tả:** Nhận file ảnh tải lên, cắt khuôn mặt tỉ lệ chuẩn 29:38 (hoặc chỉ chuẩn hoá kích thước/nền trắng nếu `manual_crop=1` khi người dùng đã tự cắt trên giao diện). Nếu gửi kèm `run_id` của phiên đang tồn tại, máy chủ lưu ảnh đã cắt vào phiên để dùng khi xác thực và dựng lại PDF.
+* **Content-Type:** `multipart/form-data` (`file`, tuỳ chọn `run_id`, tuỳ chọn `manual_crop`)
 * **Response `200 OK`:**
 ```json
 {
-  "photo_b64": "data:image/png;base64,iVBORw0KGgo...",
-  "photo_id": "photo_1732001234"
+  "photo_b64": "data:image/jpeg;base64,/9j/4AAQ...",
+  "photo_id": "photo_1732001234",
+  "saved": true
 }
 ```
 * **Mã lỗi:** `400 Bad Request` nếu file không phải ảnh hợp lệ hoặc không cắt được.
 
 ### 6.2. Lấy ảnh chân dung của phiên
 * **Endpoint:** `GET /api/photo/preview/{run_id}`
-* **Response `200 OK`:** `image/png`
+* **Response `200 OK`:** `image/jpeg` (hoặc `image/png` nếu ảnh gốc dạng PNG)
 * **Mã lỗi:** `404 Not Found` nếu phiên chưa có ảnh chân dung.
 
 ### 6.3. Bỏ ảnh chân dung khỏi phiên

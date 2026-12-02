@@ -56,6 +56,7 @@ class PdfResult:
     checklist: list[dict]
     summary: str
     lang: str = "vi"          # ngôn ngữ xuất của bản PDF này
+    redacted_pdf_bytes: bytes | None = None
 
 
 # Các giai đoạn sau phần trích xuất (do pipeline chạy, chung cho mọi bộ trích xuất)
@@ -216,13 +217,16 @@ def make_pdf(cv: dict, project: str, position: str, photo: bytes | None,
 # Dựng PDF chế độ chỉ chèn header & footer (giữ nguyên kiểu CV gốc)
 def make_header_footer_pdf(file_bytes: bytes, filename: str, project: str, position: str,
                            on_wait: Callable[[int], None] | None = None, lang: str = "vi",
-                           keep_contact: bool = False) -> PdfResult:
+                           keep_contact: bool = False, skip_redact: bool = False) -> PdfResult:
     """Chèn header & footer Light Human lên CV gốc (PDF/ảnh), giữ nguyên bố cục và tuỳ chọn liên hệ."""
     _acquire_render_slot(on_wait)
     try:
+        redacted_holder: list[bytes] = []
         with tempfile.TemporaryDirectory() as tmp:
             p = render.build_header_footer_pdf(
-                file_bytes, filename, project, position, Path(tmp), lang=lang, keep_contact=keep_contact
+                file_bytes, filename, project, position, Path(tmp),
+                lang=lang, keep_contact=keep_contact, skip_redact=skip_redact,
+                redacted_out=redacted_holder if (not keep_contact and not skip_redact) else None,
             )
             checklist = checks.scan_pdf(p, lang=lang, keep_contact=keep_contact)
             contact_note = "Giữ nguyên thông tin liên hệ" if keep_contact else "Đã cắt bỏ thông tin liên hệ"
@@ -232,7 +236,10 @@ def make_header_footer_pdf(file_bytes: bytes, filename: str, project: str, posit
                 f"• Vị trí: {position or '(không ghi)'}\n"
                 f"• Liên hệ: {contact_note}\n"
             )
-            result = PdfResult(p.read_bytes(), p.name, checklist, summary, lang)
+            result = PdfResult(
+                p.read_bytes(), p.name, checklist, summary, lang,
+                redacted_pdf_bytes=redacted_holder[0] if redacted_holder else None,
+            )
     finally:
         _render_slots.release()
     log.info("Đã chèn header & footer (%s, keep_contact=%s), checklist %d/%d đạt",
@@ -402,7 +409,7 @@ def _clean_section(sec):
         "tags": _clean_tags(sec.get("tags", [])),
         "cards": [c for c in cards if c["title"] != "" or c["items"]],
         "career_path": _clean_rows(sec.get("career_path", []), ("period", "title", "company")),
-        "education": _clean_rows(sec.get("education", []), ("title",), ("detail", "period")),
+        "education": _clean_rows(sec.get("education", []), ("title",), ("detail", "period", "note")),
         "references": _clean_rows(sec.get("references", []), ("name",), ("title", "company")),
         "jobs": jobs,
     }

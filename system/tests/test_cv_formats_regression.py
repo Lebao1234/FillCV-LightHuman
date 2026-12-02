@@ -201,7 +201,7 @@ def test_extract_joywork_2page_sidebar_cv():
     assert len(edu) == 1
     assert edu[0]["title"] == "Quan tri Kinh Doanh"
     assert "Dai hoc Mo TP.HCM" in (edu[0]["detail"] or "")
-    assert "GPA: 3.2/4.0" in (edu[0]["detail"] or "")
+    assert "GPA: 3.2/4.0" in (edu[0].get("note") or "")
 
 
 # Kiểm tra PDF Canva có ảnh nền full trang nhưng vẫn có vector text không bị đẩy sang OCR.
@@ -517,3 +517,303 @@ def test_two_col_table_glued_cell_and_wrapped_label():
     assert " ".join(t for t, _ in rows[1]["right"]).startswith("Theo doi tien trinh")
     assert "Bao" not in " ".join(t for t, _ in rows[1]["right"]).split()[:1]
     assert all("left_x1" not in r for r in rows)
+
+
+# Kiểm thử mẫu CV TopCV 2 trang 2 cột: chức danh dài nhiều dòng, danh hiệu/hoạt động tách riêng, tràn cột trang 2 và bullet đầu công việc
+def test_topcv_two_page_sidebar_and_bullet_jobs():
+    doc = fitz.open()
+    # Trang 1: khối đầu trang bên phải ảnh (x>=250) + 2 cột bên dưới (trái x=35..220, phải x=250..560)
+    p1 = doc.new_page(width=595, height=842)
+    p1.insert_text((250, 55), "TRAN THI MAI", fontname="hebo", fontsize=20)
+    p1.insert_text((250, 80), "Chuyen Vien Tuyen Dung Cap Cao/ Truong Nhom Tuyen Dung/ Truong", fontname="hebo", fontsize=11)
+    p1.insert_text((250, 96), "Nhom Nhan Su", fontname="hebo", fontsize=11)
+    p1.insert_text((250, 122), "Muc tieu nghe nghiep:", fontname="hebo", fontsize=10)
+    p1.insert_text((250, 138), "Co kinh nghiem tuyen dung end-to-end va quan ly doi ngu nhan su.", fontname="helv", fontsize=10)
+
+    # Cột trái trang 1 (x=35..225)
+    p1.insert_text((35, 210), "Thong tin ca nhan", fontname="hebo", fontsize=12)
+    p1.insert_text((35, 232), "11/06/1991", fontname="helv", fontsize=10)
+    p1.insert_text((35, 250), "maitran@example.com", fontname="helv", fontsize=10)
+    p1.insert_text((35, 268), "0909123456", fontname="helv", fontsize=10)
+
+    p1.insert_text((35, 310), "Hoc van", fontname="hebo", fontsize=12)
+    p1.insert_text((35, 332), "• Cao Dang Du Lich | Quan tri Kinh doanh", fontname="hebo", fontsize=10)
+    p1.insert_text((35, 348), "2009 - 2012   Tot nghiep: Loai Kha", fontname="helv", fontsize=10)
+
+    p1.insert_text((35, 390), "Danh hieu va giai thuong", fontname="hebo", fontsize=12)
+    p1.insert_text((35, 412), "2025", fontname="helv", fontsize=10)
+    p1.insert_text((35, 428), "Nhan Vien Uu Tu phong HCNS", fontname="helv", fontsize=10)
+
+    p1.insert_text((35, 470), "Hoat dong & So thich", fontname="hebo", fontsize=12)
+    p1.insert_text((35, 492), "• Hoat dong xa hoi (2022 - Nay):", fontname="helv", fontsize=10)
+    p1.insert_text((35, 508), "Sang lap CLB thien nguyen.", fontname="helv", fontsize=10)
+
+    # Cột phải trang 1 (x=250..560)
+    p1.insert_text((250, 210), "Nang luc cot loi", fontname="hebo", fontsize=12)
+    p1.insert_text((250, 232), "• Tuyen dung & Thu hut nhan tai:", fontname="hebo", fontsize=10)
+    p1.insert_text((250, 248), "Trien khai tuyen dung da kenh hieu qua.", fontname="helv", fontsize=10)
+
+    p1.insert_text((250, 310), "Kinh nghiem lam viec", fontname="hebo", fontsize=12)
+    p1.insert_text((250, 335), "• Talent Acquisition Lead", fontname="hebo", fontsize=10)
+    p1.insert_text((250, 352), "08/2026 - Nay", fontname="helv", fontsize=10)
+    p1.insert_text((355, 352), "Cong ty TNHH Anh Duong", fontname="hebo", fontsize=10)
+    p1.insert_text((250, 372), "Quan ly va phat trien doi ngu tuyen dung.", fontname="helv", fontsize=10)
+
+    # Trang 2: cột trái còn 1 dòng Sở thích, cột phải còn 3 công việc tiếp theo + bản quyền topcv.vn
+    p2 = doc.new_page(width=595, height=842)
+    p2.insert_text((35, 50), "• So thich: Du lich, xem phim.", fontname="helv", fontsize=10)
+
+    p2.insert_text((250, 50), "• Senior Talent Acquisition Executive (Chuyen Vien Tuyen", fontname="hebo", fontsize=10)
+    p2.insert_text((250, 66), "Dung Cap Cao)", fontname="hebo", fontsize=10)
+    p2.insert_text((250, 84), "2024 - 08/2026", fontname="helv", fontsize=10)
+    p2.insert_text((355, 84), "Cong ty CP Sao Mai", fontname="hebo", fontsize=10)
+    p2.insert_text((250, 104), "Quan ly Tuyen dung: Chu tri hoat dong tuyen dung cho 5 co so.", fontname="helv", fontsize=10)
+
+    p2.insert_text((250, 150), "• Hanh chinh Nhan su Tong hop", fontname="hebo", fontsize=10)
+    p2.insert_text((250, 168.5), "2021 - 2024", fontname="helv", fontsize=10)
+    p2.insert_text((355, 167.2), "Tap doan Binh Minh", fontname="hebo", fontsize=10)
+    p2.insert_text((250, 188), "Phu trach cham cong, tinh luong cho 200 nhan su.", fontname="helv", fontsize=10)
+
+    p2.insert_text((250, 235), "• Quan ly Co so - Trung tam Tieng Anh", fontname="hebo", fontsize=10)
+    p2.insert_text((250, 253.5), "2015 - 2021", fontname="helv", fontsize=10)
+    p2.insert_text((355, 252.2), "Cong ty TNHH Phuong Nam", fontname="hebo", fontsize=10)
+    p2.insert_text((250, 273), "Dieu hanh hoat dong van hanh tai co so.", fontname="helv", fontsize=10)
+    p2.insert_text((510, 815), "© topcv.vn", fontname="helv", fontsize=8)
+
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    res = extractor.RulesExtractor().extract(ext_base.SourceDoc(pdf_bytes, "topcv2.pdf", "", "", keep_contact=False), None)
+    cv = res.cv
+
+    # 1. Chức danh giữ đủ cả 2 dòng, không cắt bỏ dòng đầu
+    assert "Chuyen Vien Tuyen Dung Cap Cao" in (cv["target_title"] or "")
+    assert "Nhom Nhan Su" in (cv["target_title"] or "")
+
+    # 2. Kinh nghiệm có đủ 4 công việc riêng biệt (không nhét job 3, 4 thành sub_role hoặc bullet)
+    exp_sec = next(s for s in cv["sections"] if s["type"] == "experience")
+    assert len(exp_sec["jobs"]) == 4
+    companies = [j["company"] for j in exp_sec["jobs"]]
+    roles = [j["role"] for j in exp_sec["jobs"]]
+    assert any("Anh Duong" in (c or "") for c in companies)
+    assert any("Sao Mai" in (c or "") for c in companies)
+    assert any("Binh Minh" in (c or "") for c in companies)
+    assert any("Phuong Nam" in (c or "") for c in companies)
+    assert any("Senior Talent Acquisition Executive" in (r or "") for r in roles)
+    assert any("Hanh chinh Nhan su Tong hop" in (r or "") for r in roles)
+    assert any("Quan ly Co so" in (r or "") for r in roles)
+    # Dòng Sở thích ở cột trái trang 2 không bị trộn vào công việc đầu
+    assert all("So thich" not in b for j in exp_sec["jobs"] for g in (j.get("groups") or []) for b in (g.get("bullets") or []))
+
+    # 3. Danh hiệu và giải thưởng + Hoạt động & Sở thích tách thành mục riêng, không bị nuốt vào Học vấn
+    titles = [s["title"].lower() for s in cv["sections"]]
+    assert any("danh hieu" in t for t in titles)
+    assert any("hoat dong" in t for t in titles)
+    edu_sec = next(s for s in cv["sections"] if s["type"] == "education")
+    assert len(edu_sec["education"]) == 1
+    assert all("topcv.vn" not in str(s).lower() for s in cv["sections"])
+
+
+# Kiểm thử mẫu CV tiếng Anh Canva 2 cột: tên trường giữ làm tiêu đề khi chỉ có Major/GPA, không tách sai, và giữ nhóm Achievements
+def test_canva_english_edu_cert_and_achievements():
+    doc = fitz.open()
+    p = doc.new_page(width=595, height=842)
+    # Cột trái (x=25..225)
+    p.insert_text((30, 240), "033-597-0001", fontname="helv", fontsize=10)
+    p.insert_text((30, 265), "minhthu@example.com", fontname="helv", fontsize=10)
+    p.insert_text((30, 320), "EDUCATION", fontname="hebo", fontsize=20)
+    p.insert_text((30, 350), "Ho Chi Minh City Open University", fontname="hebo", fontsize=12)
+    p.insert_text((30, 368), "Major: International Business", fontname="helv", fontsize=11)
+    p.insert_text((30, 386), "2017 - 2021 | GPA: 3.3/4", fontname="helv", fontsize=11)
+    p.insert_text((30, 412), "CERTIFICATIONS", fontname="hebo", fontsize=12)
+    p.insert_text((30, 430), "• Fundamentals of Marketing - Google", fontname="helv", fontsize=10)
+    p.insert_text((30, 480), "SKILLS", fontname="hebo", fontsize=20)
+    p.insert_text((30, 505), "• English: Fluent", fontname="helv", fontsize=10)
+
+    # Cột phải (x=250..565)
+    p.insert_text((260, 55), "LE MINH THU", fontname="hebo", fontsize=28)
+    p.insert_text((260, 82), "CONTENT MODERATOR", fontname="helv", fontsize=14)
+    p.insert_text((250, 130), "Seeking a professional environment to apply analytical and content skills.", fontname="helv", fontsize=10)
+    p.insert_text((250, 220), "EXPERIENCE", fontname="hebo", fontsize=20)
+    p.insert_text((250, 250), "Talent media   6/2023 - 8/2024", fontname="hebo", fontsize=12)
+    p.insert_text((250, 268), "ALPHA Beauty & Clinic", fontname="hebo", fontsize=10)
+    p.insert_text((250, 286), "• Plan content strategies for campaigns.", fontname="helv", fontsize=9)
+    p.insert_text((250, 304), "Achievements", fontname="hebo", fontsize=11)
+    p.insert_text((250, 322), "• Produced 150+ short videos.", fontname="helv", fontsize=9)
+    p.insert_text((250, 355), "Marketing Executive   12/2024 - 2/2025", fontname="hebo", fontsize=12)
+    p.insert_text((250, 373), "BETA CO., LTD", fontname="hebo", fontsize=10)
+    p.insert_text((250, 391), "• Coordinate with KOLs to optimize content.", fontname="helv", fontsize=9)
+
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    res = extractor.RulesExtractor().extract(ext_base.SourceDoc(pdf_bytes, "canva_en.pdf", "", "", keep_contact=False), None)
+    cv = res.cv
+
+    assert cv["language"] == "en"
+    assert cv["target_title"] == "Content Moderator"
+    edu_sec = next(s for s in cv["sections"] if s["type"] == "education")
+    assert edu_sec["education"][0]["title"] == "Ho Chi Minh City Open University"
+    assert "International Business" in (edu_sec["education"][0]["detail"] or "")
+    assert edu_sec["education"][0]["period"] == "2017 – 2021"
+
+    exp_sec = next(s for s in cv["sections"] if s["type"] == "experience")
+    assert len(exp_sec["jobs"]) == 2
+    assert any((g.get("title") or "").lower() == "achievements" for g in exp_sec["jobs"][0]["groups"])
+
+
+# Kiểm thử các quy tắc mới cho OCR/bố cục: SĐT dấu '+', chức danh nhà sáng lập/cộng tác viên, sửa lỗi OCR và nối ngoặc kép xuống dòng
+def test_ocr_tokens_roles_plus_phone_and_quote_wrap():
+    # 1. Sửa token OCR ngày thiếu '/' (kể cả 1 chữ số và ký tự '!') và email rớt dấu '.'
+    assert ocr._fix_date_token("4!2024") == "4/2024"
+    assert ocr._fix_date_token("07I2026") == "07/2026"
+    assert ocr._fix_date_token("tester@gmadilcom") == "tester@gmadil.com"
+
+    # 2. Khử dòng Tesseract đọc trùng đè lên nhau (giữ dòng đủ chữ/độ tin cậy cao)
+    dup_words = [
+        {"region": 0, "pass": 0, "block": 4, "par": 1, "line": 2, "word": 1, "x": 100, "y": 200, "w": 60, "h": 20, "conf": 95.0, "text": "Nha"},
+        {"region": 0, "pass": 0, "block": 4, "par": 1, "line": 2, "word": 2, "x": 170, "y": 200, "w": 80, "h": 20, "conf": 95.0, "text": "sang"},
+        {"region": 0, "pass": 0, "block": 4, "par": 1, "line": 2, "word": 3, "x": 260, "y": 200, "w": 50, "h": 20, "conf": 95.0, "text": "lap"},
+        {"region": 0, "pass": 0, "block": 4, "par": 1, "line": 3, "word": 1, "x": 165, "y": 203, "w": 60, "h": 20, "conf": 72.0, "text": "song"},
+        {"region": 0, "pass": 0, "block": 4, "par": 1, "line": 3, "word": 2, "x": 230, "y": 203, "w": 45, "h": 20, "conf": 74.0, "text": "lao"},
+    ]
+    kept = ocr._drop_overlapping_lines(dup_words)
+    assert [w["text"] for w in kept] == ["Nha", "sang", "lap"]
+
+    # 3. Chức danh Nha sang lap / Cong tac vien (không cần in đậm như OCR), SĐT '+945 ...' và chứng chỉ ngắt dòng trước dấu ngoặc
+    doc = fitz.open()
+    p = doc.new_page(width=595, height=842)
+    p.insert_text((240, 55), "PHAM MINH KHANG", fontname="hebo", fontsize=20)
+    p.insert_text((220, 95), "+945 033 001   khangpham@example.com", fontname="helv", fontsize=10)
+    p.insert_text((35, 160), "GIOI THIEU BAN THAN", fontname="hebo", fontsize=12)
+    p.insert_text((35, 182), "Co kinh nghiem van hanh va quan li thu mua.", fontname="helv", fontsize=10)
+    p.insert_text((250, 160), "KINH NGHIEM LAM VIEC", fontname="hebo", fontsize=12)
+    p.insert_text((250, 185), "Cong ty ABC Home", fontname="helv", fontsize=10)
+    p.insert_text((250, 202), "Nha sang lap va quan li", fontname="helv", fontsize=10)
+    p.insert_text((250, 218), "10/2022 - 2025", fontname="helv", fontsize=10)
+    p.insert_text((250, 236), "Xay dung va quan li he thong ban hang.", fontname="helv", fontsize=10)
+    p.insert_text((250, 270), "He thong cho thue phong SAO MAI", fontname="helv", fontsize=10)
+    p.insert_text((250, 287), "Cong tac vien", fontname="helv", fontsize=10)
+    p.insert_text((250, 303), "4/2024 - 2025", fontname="helv", fontsize=10)
+    p.insert_text((250, 321), "Tu van khach hang va ho tro don hang.", fontname="helv", fontsize=10)
+    p.insert_text((250, 365), "CHUNG CHI", fontname="hebo", fontsize=12)
+    p.insert_text((250, 388), "• Chung nhan For admirable effort to compete in", fontname="helv", fontsize=10)
+    p.insert_text((250, 404), '"National Logistics Contest Vietnam 2024"', fontname="helv", fontsize=10)
+    p.insert_text((250, 424), "• Chung nhan hoan thanh khoa hoc: Quan tri chuoi cung ung", fontname="helv", fontsize=10)
+
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    res = extractor.RulesExtractor().extract(ext_base.SourceDoc(pdf_bytes, "banner_roles.pdf", "", "", keep_contact=False), None)
+    cv = res.cv
+    assert "Số điện thoại" in cv["model_notes"]["removed"]
+    assert "Email" in cv["model_notes"]["removed"]
+
+    exp_sec = next(s for s in cv["sections"] if s["type"] == "experience")
+    assert len(exp_sec["jobs"]) == 2
+    assert exp_sec["jobs"][0]["role"] == "Nha sang lap va quan li"
+    assert exp_sec["jobs"][0]["company"] == "Cong ty ABC Home"
+    assert exp_sec["jobs"][1]["role"] == "Cong tac vien"
+    assert "SAO MAI" in (exp_sec["jobs"][1]["company"] or "")
+
+    cert_sec = next(s for s in cv["sections"] if s["type"] == "education")
+    assert len(cert_sec["education"]) == 2
+    assert cert_sec["education"][0]["period"] == "2024"
+
+
+# Kiểm thử mẫu CV Vieclam24h 2 cột: tiêu đề tách chữ 'L ÀM', công ty ngắt 2 dòng kèm ngày trên dòng đầu có bullet, học vấn 1 khối
+def test_vieclam24h_spaced_heading_and_two_line_company_jobs():
+    doc = fitz.open()
+    p1 = doc.new_page(width=595, height=842)
+    p1.insert_text((43, 210), "LIEN HE", fontname="hebo", fontsize=13)
+    p1.insert_text((43, 232), "0909000111", fontname="helv", fontsize=10)
+    p1.insert_text((43, 250), "tan@example.com", fontname="helv", fontsize=10)
+    p1.insert_text((43, 300), "HOC VAN", fontname="hebo", fontsize=13)
+    p1.insert_text((43, 322), "2009 - 2013", fontname="helv", fontsize=10)
+    p1.insert_text((43, 338), "DAI HOC VAN HOA TPHCM", fontname="helv", fontsize=10)
+    p1.insert_text((43, 354), "• Cu Nhan Kinh Doanh", fontname="helv", fontsize=10)
+    p1.insert_text((43, 370), "• Loai tot nghiep: Kha", fontname="helv", fontsize=10)
+
+    p1.insert_text((260, 55), "TRAN NHAT TAN", fontname="hebo", fontsize=20)
+    p1.insert_text((260, 82), "CHUYEN VIEN KINH DOANH", fontname="helv", fontsize=13)
+    p1.insert_text((260, 140), "MUC TIEU NGHE NGHIEP", fontname="hebo", fontsize=13)
+    p1.insert_text((260, 162), "Co kinh nghiem kinh doanh B2B trong linh vuc y te.", fontname="helv", fontsize=10)
+    p1.insert_text((260, 210), "KINH NGHIEM L AM VIEC", fontname="hebo", fontsize=13)
+    p1.insert_text((277, 235), "• Cong ty Co Phan Xuat Nhap", fontname="helv", fontsize=11)
+    p1.insert_text((460, 235), "03/2014 - 05/2016", fontname="helv", fontsize=10)
+    p1.insert_text((277, 252), "Khau Binh Tay", fontname="helv", fontsize=11)
+    p1.insert_text((277, 269), "Nhan vien kinh doanh", fontname="helv", fontsize=10)
+    p1.insert_text((277, 286), "• Tim kiem va mo rong kenh ban hang.", fontname="helv", fontsize=10)
+    p1.insert_text((277, 320), "• Cong Ty TNHH Van Phong Pham", fontname="helv", fontsize=11)
+    p1.insert_text((460, 320), "05/2016 - 01/2021", fontname="helv", fontsize=10)
+    p1.insert_text((277, 337), "Vinhempich", fontname="helv", fontsize=11)
+    p1.insert_text((277, 354), "Truong nhom kinh doanh", fontname="helv", fontsize=10)
+    p1.insert_text((277, 371), "• Quan ly va ho tro nhom ban hang.", fontname="helv", fontsize=10)
+
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    res = extractor.RulesExtractor().extract(ext_base.SourceDoc(pdf_bytes, "vl24h.pdf", "", "", keep_contact=False), None)
+    cv = res.cv
+    exp_sec = next(s for s in cv["sections"] if s["type"] == "experience")
+    assert len(exp_sec["jobs"]) == 2
+    assert exp_sec["jobs"][0]["company"] == "Cong ty Co Phan Xuat Nhap Khau Binh Tay"
+    assert exp_sec["jobs"][0]["role"] == "Nhan vien kinh doanh"
+    assert exp_sec["jobs"][1]["company"] == "Cong Ty TNHH Van Phong Pham Vinhempich"
+    assert exp_sec["jobs"][1]["role"] == "Truong nhom kinh doanh"
+
+    edu_sec = next(s for s in cv["sections"] if s["type"] == "education")
+    assert edu_sec["education"][0]["period"] == "2009 – 2013"
+
+
+# Kiểm thử CV ngành F&B/dịch vụ: tiêu đề 'KINH NGHIỆM CÔNG VIỆC', 'Nữ' trong Thông tin liên hệ không mở mục mới,
+# công việc có bullet + tên chức danh + thời gian và gạch đầu dòng '•' gộp trong đoạn văn
+def test_fb_service_cv_kinh_nghiem_cong_viec_and_gender_in_personal():
+    doc = fitz.open()
+    p = doc.new_page(width=595, height=842)
+    p.insert_text((36, 270), "Thong tin lien he", fontname="hebo", fontsize=14)
+    p.insert_text((36, 305), "31/12/1996", fontname="helv", fontsize=14)
+    p.insert_text((36, 324), "Nu", fontname="helv", fontsize=14)
+    p.insert_text((36, 343), "0764000111", fontname="helv", fontsize=14)
+    p.insert_text((36, 362), "thaovi@example.com", fontname="helv", fontsize=14)
+    p.insert_text((36, 381), "58 Nguyen Dinh Chieu,", fontname="helv", fontsize=14)
+    p.insert_text((36, 398), "phuong 3, Q.Phu Nhuan, TP.HCM", fontname="helv", fontsize=14)
+    p.insert_text((36, 460), "Diem manh", fontname="helv", fontsize=14)
+    p.insert_text((54, 478), "• Thich nghi moi truong tot", fontname="helv", fontsize=12)
+
+    p.insert_text((266, 56), "TRAN THAO VI", fontname="helv", fontsize=36)
+    p.insert_text((266, 138), "HOC VAN", fontname="hebo", fontsize=12)
+    p.insert_text((266, 160), "Saigontourist Hospitality College", fontname="hebo", fontsize=11)
+    p.insert_text((266, 175), "10/2014-05/2016 Chuyen nganh: Quan ly nha hang", fontname="helv", fontsize=10)
+
+    p.insert_text((266, 208), "KINH NGHIEM CONG VIEC", fontname="hebo", fontsize=12)
+    p.insert_text((284, 240), "• Head Bar ,barista 10/2014-12/2017", fontname="helv", fontsize=12)
+    p.insert_text((269, 254), "CAFFE DEMO", fontname="helv", fontsize=10)
+    p.insert_text((269, 266), "- Phuc vu thuc uong.", fontname="helv", fontsize=10)
+
+    p.insert_text((284, 300), "• Hostess 3/2018-11/2021", fontname="helv", fontsize=12)
+    p.insert_text((266, 314), "Sky Lounge & Bar", fontname="helv", fontsize=12)
+    p.insert_text((269, 328), "• Chao don khach • Sap xep cho ngoi • Ban giao ca.", fontname="helv", fontsize=10)
+
+    p.insert_text((284, 360), "• Telesale 11/2020-2/2021", fontname="helv", fontsize=12)
+    p.insert_text((269, 374), "ABC Corp", fontname="helv", fontsize=11)
+    p.insert_text((269, 386), "- Tu van khach hang qua dien thoai.", fontname="helv", fontsize=10)
+
+    p.insert_text((284, 418), "• Saler ,Promoter 12/2021- Nay", fontname="helv", fontsize=12)
+    p.insert_text((266, 432), "XYZ Group", fontname="helv", fontsize=12)
+    p.insert_text((266, 446), "- Cham soc khach hang moi va cu.", fontname="helv", fontsize=10)
+
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    res = extractor.RulesExtractor().extract(ext_base.SourceDoc(pdf_bytes, "fb.pdf", "", "", keep_contact=False), None)
+    cv = res.cv
+    assert cv["gender"] == "Nữ"
+    assert cv["birth_year"] == 1996
+    assert "Địa chỉ nhà" in cv["model_notes"]["removed"]
+    assert all(s["title"].lower() != "nu" for s in cv["sections"])
+
+    exp_sec = next(s for s in cv["sections"] if s["type"] == "experience")
+    assert len(exp_sec["jobs"]) == 4
+    assert [j["role"] for j in exp_sec["jobs"]] == ["Head Bar ,barista", "Hostess", "Telesale", "Saler ,Promoter"]
+    assert len(exp_sec["jobs"][1]["groups"][0]["bullets"]) == 3

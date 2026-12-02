@@ -210,12 +210,34 @@ def _is_bullet_only(text: str) -> bool:
 
 # Gộp các dòng nằm cùng hàng TRONG CÙNG CỘT (PyMuPDF hay tách "Công ty ...   01/2019 - Nay" thành 2 khối)
 def _merge_same_row(lines: list[Line]) -> list[Line]:
-    lines = sorted(lines, key=lambda l: (*_col_key(l), round((l.y0 + l.y1) / 2), l.x0))
+    # Gom các mảnh theo dải tung độ trước khi sắp xếp trái -> phải để lệch ~1pt giữa hai ô vẫn ghép đúng hàng
+    by_col = sorted(lines, key=lambda ln: (*_col_key(ln), (ln.y0 + ln.y1) / 2, ln.x0))
+    ordered: list[Line] = []
+    band: list[Line] = []
+    band_col: tuple[int, int] | None = None
+    band_y, band_sz, band_x0, band_x1 = 0.0, 0.0, 0.0, 0.0
+    for ln in by_col:
+        ymid = (ln.y0 + ln.y1) / 2
+        key = _col_key(ln)
+        disjoint_x = ln.x0 > band_x1 - min(band_sz, ln.size) * 0.2 or ln.x1 < band_x0 + min(band_sz, ln.size) * 0.2
+        tol = max(band_sz, ln.size) * 0.65 if disjoint_x else min(band_sz, ln.size) * 0.45
+        if band and key == band_col and abs(ymid - band_y) < tol:
+            band.append(ln)
+            band_x0, band_x1 = min(band_x0, ln.x0), max(band_x1, ln.x1)
+        else:
+            if band:
+                ordered.extend(sorted(band, key=lambda item: (round(item.x0), (item.y0 + item.y1) / 2)))
+            band = [ln]
+            band_col, band_y, band_sz, band_x0, band_x1 = key, ymid, ln.size, ln.x0, ln.x1
+    if band:
+        ordered.extend(sorted(band, key=lambda item: (round(item.x0), (item.y0 + item.y1) / 2)))
+
     out: list[Line] = []
-    for ln in lines:
+    for ln in ordered:
         prev = out[-1] if out else None
         bullet_pair = prev is not None and _is_bullet_only(prev.text)
-        y_tol = max(prev.size, ln.size) * 0.65 if bullet_pair else (min(prev.size, ln.size) * 0.45 if prev else 0.0)
+        wide_pair = prev is not None and ln.x0 - prev.x1 > 12
+        y_tol = max(prev.size, ln.size) * 0.65 if (bullet_pair or wide_pair) else (min(prev.size, ln.size) * 0.45 if prev else 0.0)
         same_row = (prev is not None and _col_key(prev) == _col_key(ln)
                     and abs((prev.y0 + prev.y1) / 2 - (ln.y0 + ln.y1) / 2) < y_tol)
         if same_row and ln.x0 >= prev.x1 - min(prev.size, ln.size) * 0.2:
@@ -350,8 +372,8 @@ def _strip_bullet(ln: Line) -> None:
     m = _BULLET.match(ln.text) or _NUMBERED.match(ln.text)
     if not m or not ln.text[m.end():].strip():
         return
-    if m.group(0).strip() in ("-", "–", "—") and re.match(r"\s*[-–—]\s*\d", ln.text):
-        return                                                     # "- 2019" không phải gạch đầu dòng
+    if m.group(0).strip() in ("+", "-", "–", "—") and re.match(r"\s*[+\-–—]\s*\d", ln.text):
+        return                                                     # "+84...", "+945...", "- 2019" không phải gạch đầu dòng
     ln.bullet = True
     cut = m.end()
     ln.text = ln.text[cut:]
@@ -464,6 +486,15 @@ def layout_page(raw: list[Line], width: float, height: float, info: dict, gutter
     `gutter`: khe cột đã biết trước (OCR thấy thanh bên nền tối) -> dùng luôn, không dò khe theo chữ."""
     raw = [l for l in raw if not _WATERMARK.match(l.text)]
     gutter, top = (gutter, float("-inf")) if gutter is not None else _find_columns(raw, width)
+    if gutter is None and info.get("_gutter") is not None and raw:
+        fb = info["_gutter"]
+        left_n = sum(1 for ln in raw if ln.x1 <= fb + 2)
+        right_n = sum(1 for ln in raw if ln.x0 >= fb - 2)
+        cross_n = sum(1 for ln in raw if ln.x0 < fb - 2 and ln.x1 > fb + 2)
+        if left_n >= 1 and right_n >= 1 and cross_n <= max(1, len(raw) * 0.08):
+            gutter, top = fb, float("-inf")
+    if gutter is not None:
+        info["_gutter"] = gutter
     info["two_columns"] |= gutter is not None
     raw = _split_cross_gutter_tabs(raw, gutter, top)
     _assign_cols(raw, gutter, top)
@@ -513,6 +544,7 @@ def finalize_lines(lines: list[Line], info: dict, source: str = "pdf") -> tuple[
         _strip_bullet(l)
         l.text = re.sub(r"[ ]{2,}", " ", l.text).strip(" ")
     lines = _attach_lone_bullets(lines)
+    info.pop("_gutter", None)
     return [l for l in lines if l.text.strip()], info
 
 

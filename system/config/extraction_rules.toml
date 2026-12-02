@@ -23,6 +23,7 @@ en = ["career objective", "objective", "objectives", "summary", "professional su
 [headings.highlights]
 type = "bullets"
 vi = ["thanh tich noi bat", "thanh tuu noi bat", "diem noi bat", "thanh tuu", "thanh tich", "giai thuong", "danh hieu",
+      "danh hieu va giai thuong", "danh hieu & giai thuong", "giai thuong va danh hieu",
       "giai thuong va thanh tich", "thanh tich va giai thuong", "thanh tuu va giai thuong", "giai thuong va thanh tuu",
       "giai thuong va chung nhan", "thanh tich ca nhan"]
 en = ["key achievements", "achievements", "highlights", "awards", "honors", "honors and awards",
@@ -62,7 +63,7 @@ en = ["career path", "career progression"]
 
 [headings.experience]
 type = "experience"
-vi = ["kinh nghiem lam viec", "kinh nghiem", "qua trinh lam viec", "qua trinh cong tac", "lich su lam viec",
+vi = ["kinh nghiem lam viec", "kinh nghiem cong viec", "kinh nghiem", "qua trinh lam viec", "qua trinh cong tac", "lich su lam viec",
       "kinh nghiem chuyen mon", "qua trinh cong viec", "kinh nghiem thuc te", "kinh nghiem cong tac",
       "kinh nghiem nghe nghiep", "tom tat kinh nghiem lam viec", "kinh nghiem va du an"]
 en = ["work experience", "experience", "employment history", "professional experience", "working experience",
@@ -94,7 +95,8 @@ en = ["education", "academic background", "education and training", "certificati
 
 [headings.activities]
 type = "bullets"
-vi = ["hoat dong", "hoat dong ngoai khoa", "hoat dong xa hoi", "hoat dong tinh nguyen", "hoat dong cong dong"]
+vi = ["hoat dong", "hoat dong ngoai khoa", "hoat dong xa hoi", "hoat dong tinh nguyen", "hoat dong cong dong",
+      "hoat dong va so thich", "hoat dong & so thich"]
 en = ["activities", "extracurricular activities", "volunteer", "volunteering", "extracurricular",
       "community involvement", "leadership and activities"]
 
@@ -231,8 +233,10 @@ manager_words = ["truong phong", "pho phong", "truong nhom", "truong bo phan", "
                  "quan ly", "ke toan truong", "giam sat", "to truong", "quan doc", "truong ca",
                  "manager", "head", "lead", "leader", "director", "supervisor", "chief"]
 # Có trong một cụm chữ ở phần đầu công việc -> cụm đó là chức danh (không phải công ty / dòng mô tả)
-role_words = ["ke toan", "nhan vien", "chuyen vien", "truong", "pho", "giam doc", "quan ly", "tro ly", "thuc tap",
+role_words = ["ke toan", "nhan vien", "chuyen vien", "truong", "pho", "giam doc", "quan ly", "quan li", "tro ly", "thuc tap",
               "thu ky", "ky su", "lap trinh", "kiem toan", "thu quy", "giao vien", "tu van", "dieu phoi", "dai dien",
+              "nha sang lap", "sang lap", "cong tac vien", "ctv", "co-founder", "founder",
+              "hanh chinh nhan su", "nhan su tong hop",
               "trinh duoc vien", "duoc si", "bac si", "dieu duong", "ky thuat vien", "thu ngan", "ban hang",
               "cham soc khach hang", "giam sat", "to truong", "phu trach", "chu nhiem",
               "manager", "executive", "specialist", "officer", "assistant", "intern", "engineer", "developer",
@@ -241,7 +245,8 @@ role_words = ["ke toan", "nhan vien", "chuyen vien", "truong", "pho", "giam doc"
               "moderator", "creator", "streamer", "host", "kol", "koc", "freelancer", "excecutive",
               "copywriter", "editor", "media",
               "leader", "lead", "director", "accountant", "coordinator", "supervisor",
-              "representative", "staff", "head", "chief", "admin", "sale", "sales", "marketing", "designer", "auditor"]
+              "representative", "staff", "head", "chief", "admin", "sale", "sales", "marketing", "designer", "auditor",
+              "barista", "head bar", "hostess", "telesale", "telesales", "promoter", "saler"]
 senior_words = ["senior", "sr", "chuyen vien cao cap", "truong phong", "manager", "head", "director",
                 "giam doc", "ke toan truong", "chief"]
 

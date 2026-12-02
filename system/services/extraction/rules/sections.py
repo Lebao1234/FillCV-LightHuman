@@ -49,6 +49,7 @@ def heading_of(line: Line) -> tuple[str, str, str, str] | None:
     if len(line.text.split()) > MAX_HEADING_WORDS + 6:
         return None
     text = line.text.replace("\t", " ").strip()
+    text = re.sub(r"(?<=\b[A-ZÀ-Ỹ])\s+(?=[A-ZÀ-Ỹ]{2,}\b)", "", text)
     hit = rulebook.match_heading(text)
     if line.bullet and not (line.bold or line.upper):
         return None
@@ -132,6 +133,8 @@ def _looks_like_heading(line: Line, styles: set, nxt: Line | None) -> bool:
     r = rulebook.rules()
     if rulebook.contains_any(line.text, r["experience"]["company_words"]):
         return False
+    if rulebook.norm(line.text) in ("nam", "nu", "male", "female"):
+        return False
     return nxt is not None and not dates.find_period(nxt.text)
 
 
@@ -180,7 +183,7 @@ def split_sections(lines: list[Line]) -> tuple[list[Line], list[RawSection]]:
             and any(p.page == 0 and p.col == line.col and p.size >= body * 1.45 for p in pre)
         )
         cur_col_sec = (
-            in_col[line.col][0] if (line.col in (0, 1) and line.col in in_col and in_col[line.col][2] == line.page)
+            in_col[line.col][0] if (line.col in (0, 1) and line.col in in_col and in_col[line.col][2] <= line.page)
             else (out[-1] if out else None)
         )
         # Nhãn nội dung cùng dòng (Tools: Canva, CapCut) nằm ngay trong mục Kỹ năng/Kinh nghiệm/Học vấn, chữ thường -> không tách mục mới
@@ -197,7 +200,7 @@ def split_sections(lines: list[Line]) -> tuple[list[Line], list[RawSection]]:
                                           line.col))
             if line.col == -1:
                 in_col.clear()       # mục mới ngoài vùng 2 cột -> hết phần tiếp nối của các cột trang trước
-        elif styles and not in_hero_header and not (out and out[-1].type == "experience") and _looks_like_heading(line, styles, nxt):
+        elif styles and not in_hero_header and not (out and out[-1].type in ("experience", "personal")) and _looks_like_heading(line, styles, nxt):
             out.append(RawSection(_clean_title(line.text), None, "auto", "?", confidence=0.6,
                                   reason="tiêu đề mục không có trong bảng từ khoá — loại mục được đoán theo nội dung"))
             if line.col == -1:
@@ -209,7 +212,7 @@ def split_sections(lines: list[Line]) -> tuple[list[Line], list[RawSection]]:
                 continue
             target_sec = (
                 in_col[line.col][0]
-                if (line.col in (0, 1) and line.col in in_col and in_col[line.col][2] == line.page)
+                if (line.col in (0, 1) and line.col in in_col and in_col[line.col][2] <= line.page)
                 else out[-1]
             )
             target_sec.lines.append(line)

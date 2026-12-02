@@ -32,13 +32,13 @@ Người dùng giao tiếp bằng tiếng Việt. Định danh viết tiếng An
 cd system                                         # chạy từ system/
 python -m pip install -r requirements-dev.txt     # thư viện app + dev/test
 python -m playwright install chromium             # bắt buộc: PDF được dựng bằng Chromium
-python -m api.server                              # chạy API server tại http://127.0.0.1:8000
+python -B -m api.server                              # chạy API server tại http://127.0.0.1:8000
 
-python -m pytest -q                               # toàn bộ test backend
-python -m pytest -q -m "not slow"                 # bỏ qua test dựng PDF bằng Chromium thật
-python -m pytest -q tests/test_api_contract.py    # test hợp đồng API theo docs/api.md
-python -m pytest -q tests/test_smoke_e2e.py       # smoke test E2E với Playwright và fake_candidate.json
-python -m infra.tokens --write                    # sinh web/src/tokens.css và in bảng markdown
+python -B -m pytest -q                               # toàn bộ test backend
+python -B -m pytest -q -m "not slow"                 # bỏ qua test dựng PDF bằng Chromium thật
+python -B -m pytest -q tests/test_api_contract.py    # test hợp đồng API theo docs/api.md
+python -B -m pytest -q tests/test_smoke_e2e.py       # smoke test E2E với Playwright và fake_candidate.json
+python -B -m infra.tokens --write                    # sinh web/src/tokens.css và in bảng markdown
 ```
 
 ### Frontend (React & Vite)
@@ -64,7 +64,7 @@ docker compose up -d --build                      # truy cập http://localhost 
 - **Kiểm thử**:
   - Backend: `system/tests/test_api_contract.py` (kiểm tra toàn bộ hợp đồng API với `docs/api.md`, monkeypatch extractor và render), `system/tests/test_smoke_e2e.py` (smoke test E2E Playwright trên `fake_candidate.json`), `system/tests/test_export_language_logging.py`, `system/tests/test_rules_layout.py`.
   - Frontend: `web/src/test/` (Vitest + Testing Library: `ExtractionPanel`, `ProfileForm`, `StatusBar`, `routes`, `client.js`). Chạy Vitest từ PowerShell (trong Git Bash bị lỗi `reading 'config'`); chạy một file: `npx vitest run src/test/routes.test.jsx`.
-  - Khi sửa code backend mới, dùng `ruff check --isolated --select E4,E7,E9,F system/api system/tests` để đảm bảo code mới sạch lỗi.
+  - Khi sửa code backend mới, chạy `ruff check` từ `system/` (cấu hình sẵn `cache-dir = "../.ruff_cache"` trong `system/ruff.toml`; nếu dùng `--isolated` thì truyền `--cache-dir ../.ruff_cache`) và luôn chạy Python với `-B` (`PYTHONDONTWRITEBYTECODE=1`) để không sinh thư mục `__pycache__` trong mã nguồn, dùng chung `.pytest_cache` và `.ruff_cache` ở thư mục gốc (không tạo thêm bản sao bên trong `system/`). `system/conftest.py` cũng tự động tắt `dont_write_bytecode` và trỏ `cache_dir` ra `../.pytest_cache`.
 - Trên Windows, đặt `PYTHONIOENCODING=utf-8` khi script in tiếng Việt nếu console báo `UnicodeEncodeError`. Script chạy ngoài `system/` cần `PYTHONPATH=.` (từ `system/`).
 - Cấu hình: mọi giá trị có mặc định trong `infra/settings.py` (hoặc `config/company.toml`) và chỉ ghi đè được bằng **biến môi trường** (`HOST`, `PORT`, `CORS_ORIGINS`, `TRUSTED_PROXY_HEADERS`, `CV_EXTRACTOR`, `CV_TRANSLATOR`, `TRANSLATE_MODEL_DIR`, `TRANSLATE_MODEL_DIR_EN_VI`, `TRANSLATE_MAX_CONCURRENT`, `TRANSLATE_QUEUE_TIMEOUT`, `TRANSLATE_THREADS`, `TRANSLATE_PRELOAD`, `EXTRACT_MAX_CONCURRENT`, `EXTRACT_QUEUE_TIMEOUT`, `EXTRACT_RATE_LIMIT_PER_MIN`, `RATE_LIMIT_PER_MIN`, `MAX_UPLOAD_MB`, `MAX_CV_PAGES`, `MAX_RUNS`, `RUN_TTL_MINUTES`, `RUN_STORE_MAX_MB`, `PREVIEW_CACHE_MAX`, `OCR_ENABLED`, `OCR_LANGS`, `OCR_TIMEOUT`, `OCR_MIN_CONFIDENCE`, `OUTPUT_DIR`, `LOG_DIR`, `LOG_MAX_BYTES`, `LOG_BACKUP_COUNT`, `OUTPUT_RETENTION_DAYS`, `RENDER_*`, `COMPANY_CONFIG`, `LOGO_PATH`, `LOGO_HEADER_PATH`, `CHROMIUM_NO_SANDBOX`). Không có `.env` / `python-dotenv`.
 

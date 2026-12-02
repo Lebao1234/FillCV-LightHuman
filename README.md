@@ -368,7 +368,7 @@ Không đặt thì dùng mặc định. Dự án **không đọc** file `.env`; 
 |---|---|---|
 | `HOST` | `127.0.0.1` | Địa chỉ bind của backend (trong Docker là `0.0.0.0`, chỉ trong mạng Docker) |
 | `PORT` | `8000` | Cổng HTTP |
-| `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Danh sách origin được phép gọi CORS (phân cách bằng dấu phẩy) |
+| `CORS_ORIGINS` | *(trống)* | Danh sách origin được phép gọi CORS (phân cách bằng dấu phẩy); mặc định chỉ cho phép cùng origin (Vite proxy / nginx) |
 | `TRUSTED_PROXY_HEADERS` | `0` | Đặt `1` khi chạy sau nginx/reverse proxy để đọc IP thật qua `X-Real-IP` |
 | `EXTRACT_RATE_LIMIT_PER_MIN` | `15` | Giới hạn số lượt trích xuất CV mỗi phút trên một IP |
 | `RATE_LIMIT_PER_MIN` | `30` | Giới hạn số lượt gọi các endpoint xử lý nặng khác mỗi phút trên một IP |

@@ -7,10 +7,12 @@ và phục vụ file tĩnh web/dist khi chạy production.
 import asyncio
 from contextlib import asynccontextmanager
 import logging
+import os
 from pathlib import Path
 import sys
 
-# Không sinh thư mục __pycache__ khi khởi chạy ứng dụng
+# Không sinh thư mục __pycache__ khi khởi chạy ứng dụng hoặc tiến trình con
+os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")
 sys.dont_write_bytecode = True
 
 from starlette.applications import Starlette
@@ -102,15 +104,20 @@ all_routes = list(api_routes)
 if web_dist:
     all_routes.append(Mount("/", app=SpaStaticFiles(directory=str(web_dist), html=True), name="static"))
 
-# Middleware CORS đọc danh sách origin từ settings (mặc định chỉ dev localhost)
-middleware = [
-    Middleware(
-        CORSMiddleware,
-        allow_origins=settings.cors_origins(),
-        allow_methods=["GET", "POST", "DELETE"],
-        allow_headers=["Content-Type", "Accept"],
-    ),
-]
+# Chỉ bật CORSMiddleware khi cấu hình biến môi trường CORS_ORIGINS (mặc định dùng same-origin qua proxy/nginx)
+_cors_origins = settings.cors_origins()
+middleware = (
+    [
+        Middleware(
+            CORSMiddleware,
+            allow_origins=_cors_origins,
+            allow_methods=["GET", "POST", "DELETE"],
+            allow_headers=["Content-Type", "Accept"],
+        ),
+    ]
+    if _cors_origins
+    else []
+)
 
 # Ứng dụng Starlette duy nhất
 app = Starlette(
