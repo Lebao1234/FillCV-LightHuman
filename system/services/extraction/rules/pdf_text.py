@@ -25,6 +25,8 @@ SUBCOLUMN_MIN_REGION = 0.15    # vùng 2 cột con trong một cột (Học vấ
 SUBCOLUMN_MIN_SIDE = 0.03      # ... và một bên được ngắn (Học vấn 3 dòng cạnh Thành tích dài): đã bắt buộc mỗi bên có tiêu đề
 HEADING_MAX_WORDS = 8          # dòng dài hơn thì không xét là tiêu đề mục khi kiểm tra 2 cột
 REGION_MAX_CROSSING = 1        # ... và gần như không dòng nào cắt ngang khe (lưới thẻ 2 cột giữa CV 1 cột thì có)
+LONE_EDGE_REACH = 0.03         # dòng cách mép phải của cột không quá tỉ lệ này thì tính là chạm mép
+LONE_EDGE_SLACK = 0.15         # chỉ một dòng chạm mép: nới mép phải ra tỉ lệ này (xem finalize_lines)
 MIN_CHARS = 80                 # ít hơn số ký tự này trên cả file -> coi như không có lớp chữ
 MAX_BAD_RATIO = 0.08           # tỉ lệ ký tự lỗi (�, ký tự điều khiển) vượt mức này -> chữ lỗi mã hoá
 
@@ -482,6 +484,12 @@ def finalize_lines(lines: list[Line], info: dict, source: str = "pdf") -> tuple[
     for l in lines:
         e = edges.setdefault((l.page, l.col), [l.x0, l.x1])
         e[0], e[1] = min(e[0], l.x0), max(e[1], l.x1)
+    for key, (lo, hi) in edges.items():
+        # Chỉ MỘT dòng chạm mép phải thì chưa đủ căn cứ đó là lề (CV ít chữ: dòng chức danh dài nhất trang không phải
+        # dòng bị ngắt). Nới mép ra để dòng đó không bị coi là "hết chỗ"; dòng sau viết thường vẫn được nối như cũ.
+        reach = sum(1 for l in lines if (l.page, l.col) == key and l.x1 >= hi - LONE_EDGE_REACH * max(hi - lo, 1.0))
+        if reach < 2:
+            edges[key][1] = hi + LONE_EDGE_SLACK * max(hi - lo, 1.0)
     for l in lines:
         l.left, l.right = edges[(l.page, l.col)]
     text = "".join(l.text for l in lines)

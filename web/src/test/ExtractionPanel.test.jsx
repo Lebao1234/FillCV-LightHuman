@@ -15,8 +15,8 @@ describe('ExtractionPanel Component', () => {
     expect(screen.getByPlaceholderText(/Message Coffee/i)).toBeInTheDocument()
     expect(screen.getByText(/Ngôn ngữ hồ sơ/i)).toBeInTheDocument()
     expect(screen.getByText(/Số điện thoại, email của ứng viên/i)).toBeInTheDocument()
-    expect(screen.getByLabelText(/Ẩn khỏi hồ sơ/i)).toBeInTheDocument()
-    expect(screen.getByLabelText(/Giữ lại trong hồ sơ/i)).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Ẩn' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Giữ lại' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Bắt đầu đọc CV/i })).toBeInTheDocument()
   })
 
@@ -111,7 +111,7 @@ describe('ExtractionPanel Component', () => {
     fireEvent.change(fileInput, { target: { files: [file] } })
 
     // Chọn giữ nguyên liên hệ
-    const keepRadio = screen.getByLabelText(/Giữ lại trong hồ sơ/i)
+    const keepRadio = screen.getByRole('radio', { name: 'Giữ lại' })
     fireEvent.click(keepRadio)
 
     // Bấm bóc tách
