@@ -230,6 +230,46 @@ def test_experience_without_dates_and_non_bold_headers():
     assert exp["jobs"][0]["company"] == "Nhan hang Obagi Medical"
     assert len(exp["jobs"][0]["groups"][0]["bullets"]) == 2
 
+
+# Dấu "+" đầu dòng: "+ 3 năm..." là gạch đầu dòng; "+84 912...", "+945 033 001" là SĐT nên giữ nguyên dấu "+"
+def test_strip_bullet_plus_sign_number_vs_phone():
+    # Chạy _strip_bullet trên một dòng chữ, trả (có phải gạch đầu dòng, chữ còn lại)
+    def strip(text: str) -> tuple[bool, str]:
+        ln = pdf_text.Line(text)
+        pdf_text._strip_bullet(ln)
+        return ln.bullet, ln.text
+
+    assert strip("+ 3 năm kinh nghiệm bán hàng") == (True, "3 năm kinh nghiệm bán hàng")
+    assert strip("+ 5 dự án triển khai ERP") == (True, "5 dự án triển khai ERP")
+    assert strip("+ Quản lý nhóm 3 người") == (True, "Quản lý nhóm 3 người")
+    assert strip("+84 912 345 678") == (False, "+84 912 345 678")
+    assert strip("+945 033 001") == (False, "+945 033 001")
+    assert strip("- 2019 chuyển công tác") == (False, "- 2019 chuyển công tác")
+
+
+# Số liệu có dấu "+" trong mô tả công việc ("+20.000.000 VND") không bị coi là SĐT và không bị xoá khỏi hồ sơ
+def test_plus_amount_in_bullet_is_kept_and_phone_is_removed():
+    doc = fitz.open()
+    p = doc.new_page(width=595, height=842)
+    p.insert_text((42, 62), "TRAN THI MAU", fontname="hebo", fontsize=20)
+    p.insert_text((42, 84), "Dien thoai: +84 900 111 222", fontname="helv", fontsize=10)
+    p.insert_text((42, 130), "KINH NGHIEM LAM VIEC", fontname="hebo", fontsize=12)
+    p.insert_text((42, 152), "Cong ty TNHH Dich vu Thu Nghiem", fontname="hebo", fontsize=10)
+    p.insert_text((42, 168), "Ke toan tong hop", fontname="hebo", fontsize=10)
+    p.insert_text((42, 188), "• Doi soat cong no, doanh thu tang +20.000.000 VND moi thang.", fontname="helv", fontsize=10)
+    p.insert_text((42, 204), "• Tiet kiem chi phi +1 200 000 000 moi nam.", fontname="helv", fontsize=10)
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    res = extractor.RulesExtractor().extract(ext_base.SourceDoc(pdf_bytes, "cv.pdf", "", ""), None)
+    exp = next(s for s in res.cv["sections"] if s["type"] == "experience")
+    bullets = exp["jobs"][0]["groups"][0]["bullets"]
+    assert any("+20.000.000 VND" in b for b in bullets)
+    assert any("+1 200 000 000" in b for b in bullets)
+    assert "Số điện thoại" in res.cv["model_notes"]["removed"]
+    assert "900 111 222" not in str(res.cv)
+
+
 # Bộ dịch giả: thêm tiền tố để thấy đoạn nào đã đi qua dịch máy
 class _MarkEngine:
     name = "mark"

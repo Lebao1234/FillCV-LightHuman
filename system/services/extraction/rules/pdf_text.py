@@ -21,7 +21,7 @@ _NUMBERED = re.compile(r"^\s*(?:\d{1,2}|[a-z])[.)]\s+(?=\S)")
 _PAGE_NO = re.compile(r"^\s*(?:trang|page)?\s*\d{1,2}\s*(?:/|of|trên)\s*\d{1,2}\s*$", re.IGNORECASE)
 _WATERMARK = re.compile(r"^\s*©")                 # dòng bản quyền của trang tạo CV ("© <tên trang>") — không phải nội dung
 MIN_COLUMN_REGION = 0.4        # vùng 2 cột phía dưới khối đầu trang phải chứa ít nhất tỉ lệ này số chữ của trang
-SUBCOLUMN_MIN_REGION = 0.15    # vùng 2 cột con trong một cột (Học vấn | Thành tích) chỉ cần tỉ lệ này, nhưng phải bắt đầu ở tiêu đề
+SUBCOLUMN_MIN_REGION = 0.08    # vùng 2 cột con trong một cột (Học vấn | Kỹ năng) chỉ cần tỉ lệ này, nhưng phải bắt đầu ở tiêu đề
 SUBCOLUMN_MIN_SIDE = 0.03      # ... và một bên được ngắn (Học vấn 3 dòng cạnh Thành tích dài): đã bắt buộc mỗi bên có tiêu đề
 HEADING_MAX_WORDS = 8          # dòng dài hơn thì không xét là tiêu đề mục khi kiểm tra 2 cột
 REGION_MAX_CROSSING = 1        # ... và gần như không dòng nào cắt ngang khe (lưới thẻ 2 cột giữa CV 1 cột thì có)
@@ -372,8 +372,11 @@ def _strip_bullet(ln: Line) -> None:
     m = _BULLET.match(ln.text) or _NUMBERED.match(ln.text)
     if not m or not ln.text[m.end():].strip():
         return
-    if m.group(0).strip() in ("+", "-", "–", "—") and re.match(r"\s*[+\-–—]\s*\d", ln.text):
-        return                                                     # "+84...", "+945...", "- 2019" không phải gạch đầu dòng
+    lead = m.group(0).strip()
+    if lead in ("-", "–", "—") and re.match(r"\s*[-–—]\s*\d", ln.text):
+        return                                                     # "- 2019" không phải gạch đầu dòng
+    if lead == "+" and re.match(r"\s*\+\d[\d\s.\-]{5,}", ln.text):
+        return                                                     # "+84 912...", "+945 033 001": SĐT; "+ 3 năm..." vẫn là gạch đầu dòng
     ln.bullet = True
     cut = m.end()
     ln.text = ln.text[cut:]
@@ -443,25 +446,51 @@ def _split_tabs(ln: Line) -> list[Line]:
             for i, p in enumerate(parts)]
 
 
-# Phát hiện vùng 2 cột con nằm trong cùng một cột (vd Học vấn | Thành tích nổi bật ở cuối cột phải)
+# Phát hiện vùng 2 cột con nằm trong cùng một cột (vd Học vấn | Kỹ năng ở cuối trang, hoặc Tóm tắt | Liên hệ ở giữa trang)
 def _split_subcolumns(raw: list[Line], width: float, info: dict) -> list[Line]:
     out: list[Line] = []
     for col_id in sorted({l.col for l in raw}):
-        col_lines = [l for l in raw if l.col == col_id]
+        col_lines = sorted([l for l in raw if l.col == col_id], key=lambda l: (l.y0, l.x0))
         expanded = [p for l in col_lines for p in _split_tabs(l)]
         sub_gutter, sub_top = _find_columns(expanded, width, SUBCOLUMN_MIN_REGION, heading_top=True,
                                             min_side=SUBCOLUMN_MIN_SIDE)
-        if sub_gutter is None:
+        band_ranges: list[tuple[float, float, float]] = []
+        idx = 0
+        while idx < len(col_lines):
+            ln = col_lines[idx]
+            if "\t" in ln.text and (sub_gutter is None or ln.y0 < sub_top):
+                parts = _split_tabs(ln)
+                if len(parts) == 2 and _is_heading(parts[0]) and _is_heading(parts[1]) and parts[0].x1 < parts[1].x0:
+                    bg = (parts[0].x1 + parts[1].x0) / 2
+                    end_y = ln.y1
+                    j = idx + 1
+                    while j < len(col_lines):
+                        nxt = col_lines[j]
+                        if "\t" not in nxt.text and nxt.x0 < bg - 2 and nxt.x1 > bg + 2:
+                            break
+                        end_y = nxt.y1
+                        j += 1
+                    if j - idx >= 2:
+                        band_ranges.append((ln.y0 - 1, end_y + 1, bg))
+                        idx = j
+                        continue
+            idx += 1
+        if sub_gutter is None and not band_ranges:
             out.extend(col_lines)
             continue
         info["two_columns"] = True
         for l in col_lines:
-            if l.y0 < sub_top:
-                out.append(l)
-            else:
+            matched_bg = next((bg for y0, y1, bg in band_ranges if y0 <= l.y0 <= y1), None)
+            if matched_bg is not None:
+                for p in _split_tabs(l):
+                    p._subcol = 0 if p.x1 <= matched_bg + 2 else (1 if p.x0 >= matched_bg - 2 else -1)
+                    out.append(p)
+            elif sub_gutter is not None and l.y0 >= sub_top:
                 for p in _split_tabs(l):
                     p._subcol = 0 if p.x1 <= sub_gutter + 2 else (1 if p.x0 >= sub_gutter - 2 else -1)
                     out.append(p)
+            else:
+                out.append(l)
     return out
 
 

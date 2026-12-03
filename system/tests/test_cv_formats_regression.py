@@ -817,3 +817,65 @@ def test_fb_service_cv_kinh_nghiem_cong_viec_and_gender_in_personal():
     assert len(exp_sec["jobs"]) == 4
     assert [j["role"] for j in exp_sec["jobs"]] == ["Head Bar ,barista", "Hostess", "Telesale", "Saler ,Promoter"]
     assert len(exp_sec["jobs"][1]["groups"][0]["bullets"]) == 3
+
+
+# Kiểm thử CV 1 cột có 2 vùng chia cột con ở giữa (Tóm tắt | Liên hệ) và cuối trang (Học vấn + Giải thưởng | Kỹ năng)
+# với kích thước vùng dưới < 15% trang và ghi chú GPA/xếp loại nằm trong education[].note
+def test_subcolumn_edu_skills_and_edu_note():
+    doc = fitz.open()
+    p = doc.new_page(width=595, height=842)
+    p.insert_text((190, 28), "NGUYEN THUY AN", fontname="hebo", fontsize=22)
+    p.insert_text((197, 52), "Muc tieu nghe nghiep", fontname="hebo", fontsize=12)
+    p.insert_text((197, 68), "Nhan vien kinh doanh voi 2 nam kinh nghiem ban hang.", fontname="helv", fontsize=11)
+
+    p.insert_text((44, 164), "TOM TAT CHUYEN MON", fontname="hebo", fontsize=13)
+    p.insert_text((317, 164), "LIEN HE", fontname="hebo", fontsize=13)
+    p.insert_text((45, 188), "Nhan vien Sales & CSKH tu van ban hang.", fontname="helv", fontsize=10)
+    p.insert_text((317, 188), "Dien thoai: 0909111222", fontname="helv", fontsize=10)
+    p.insert_text((45, 202), "Ho tro sau ban va xay dung quan he ben vung.", fontname="helv", fontsize=10)
+    p.insert_text((317, 202), "Ngay sinh: 28-12-2002", fontname="helv", fontsize=10)
+
+    p.insert_text((47, 240), "KINH NGHIEM LAM VIEC", fontname="hebo", fontsize=13)
+    y = 262
+    for idx in range(5):
+        p.insert_text((47, y), f"Nhan vien Kinh Doanh {idx + 1} | T6/202{idx}-Nay", fontname="hebo", fontsize=10)
+        p.insert_text((58, y + 14), f"Cong ty Co Phan Demo {idx + 1}", fontname="helv", fontsize=10)
+        p.insert_text((62, y + 28), "• Tim kiem va phat trien khach hang moi trong linh vuc san xuat.", fontname="helv", fontsize=10)
+        p.insert_text((62, y + 42), "• Tu van dich vu, cham soc khach hang va theo doi don hang.", fontname="helv", fontsize=10)
+        p.insert_text((62, y + 56), "• Dam phan va ky ket hop dong voi khach hang doanh nghiep.", fontname="helv", fontsize=10)
+        y += 80
+
+    p.insert_text((42, 680), "HOC VAN", fontname="hebo", fontsize=13)
+    p.insert_text((300, 680), "KY NANG", fontname="hebo", fontsize=13)
+    p.insert_text((42, 700), "• Dai hoc Nong Lam TP.HCM | 2020-2023", fontname="helv", fontsize=10)
+    p.insert_text((317, 700), "• Ky nang giao tiep", fontname="helv", fontsize=10)
+    p.insert_text((317, 714), "• Giai quyet van de", fontname="helv", fontsize=10)
+    p.insert_text((42, 725), "• Cu nhan Quan Tri Kinh Doanh", fontname="helv", fontsize=10)
+    p.insert_text((317, 725), "• Thanh thao ky nang tin hoc", fontname="helv", fontsize=10)
+    p.insert_text((59, 740), "• GPA 3.64/4", fontname="helv", fontsize=10)
+    p.insert_text((317, 740), "• Lap ke hoach", fontname="helv", fontsize=10)
+    p.insert_text((59, 754), "• Loai tot nghiep: Xuat sac", fontname="helv", fontsize=10)
+    p.insert_text((317, 754), "• Phan mem CRM", fontname="helv", fontsize=10)
+    p.insert_text((42, 772), "GIAI THUONG VA CHUNG NHAN", fontname="hebo", fontsize=13)
+    p.insert_text((45, 790), "Nhan vien Xuat sac (2024)", fontname="hebo", fontsize=10)
+
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    res = extractor.RulesExtractor().extract(ext_base.SourceDoc(pdf_bytes, "subcol.pdf", "", "", keep_contact=False), None)
+    cv = res.cv
+    assert cv["birth_year"] == 2002
+    assert "Số điện thoại" in cv["model_notes"]["removed"]
+
+    edu_sec = next(s for s in cv["sections"] if s["type"] == "education")
+    assert len(edu_sec["education"]) == 1
+    assert edu_sec["education"][0]["title"] == "Cu nhan Quan Tri Kinh Doanh"
+    assert edu_sec["education"][0]["detail"] == "Dai hoc Nong Lam TP.HCM"
+    assert edu_sec["education"][0]["period"] == "2020 – 2023"
+    assert "GPA 3.64/4" in (edu_sec["education"][0].get("note") or "")
+    assert "Loai tot nghiep: Xuat sac" in (edu_sec["education"][0].get("note") or "")
+
+    skill_sec = next(s for s in cv["sections"] if s["type"] == "tags")
+    assert len(skill_sec["tags"]) == 5
+    assert "Ky nang giao tiep" in skill_sec["tags"]
+    assert "Phan mem CRM" in skill_sec["tags"]

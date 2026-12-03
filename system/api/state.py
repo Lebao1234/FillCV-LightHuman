@@ -19,6 +19,7 @@ class RunData:
     run_id: str
     original_bytes: bytes | None = None
     original_name: str = ""
+    original_pdf_bytes: bytes | None = None
     photo: bytes | None = None
     pdf_bytes: bytes | None = None
     pdf_name: str = ""
@@ -40,7 +41,11 @@ class RunData:
 
     # Ước lượng dung lượng bộ nhớ nhị phân của phiên (bytes)
     def byte_size(self) -> int:
-        cached = len(self.redacted_original_bytes or b"") + sum(len(v[0]) for v in self.hf_cache.values())
+        cached = (
+            len(self.original_pdf_bytes or b"")
+            + len(self.redacted_original_bytes or b"")
+            + sum(len(v[0]) for v in self.hf_cache.values())
+        )
         return len(self.original_bytes or b"") + len(self.pdf_bytes or b"") + len(self.photo or b"") + cached
 
 

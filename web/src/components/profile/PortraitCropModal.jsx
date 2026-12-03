@@ -28,11 +28,15 @@ export default function PortraitCropModal({
   const fileInputRef = useRef(null)
   const dragRef = useRef(null)
   const ownedUrlsRef = useRef([])
+  // Blob URL đã giao cho PortraitEditor giữ làm ảnh gốc để cắt lại lần sau: hộp thoại không được thu hồi
+  const handedOffUrlRef = useRef(null)
 
-  // Giải phóng blob URL tạm được tạo bên trong hộp thoại khi đóng hẳn
+  // Giải phóng blob URL tạm được tạo bên trong hộp thoại khi đóng hẳn (trừ URL đã giao cho PortraitEditor)
   useEffect(() => {
     return () => {
-      ownedUrlsRef.current.forEach((u) => URL.revokeObjectURL(u))
+      ownedUrlsRef.current.forEach((u) => {
+        if (u !== handedOffUrlRef.current) URL.revokeObjectURL(u)
+      })
       ownedUrlsRef.current = []
     }
   }, [])
@@ -191,9 +195,12 @@ export default function PortraitCropModal({
         await onConfirm({ action: 'delete' })
       } else {
         const file = await exportCroppedFile()
+        // Đánh dấu trước khi gọi: lưu thành công thì hộp thoại bị đóng ngay, không còn dịp cập nhật
+        handedOffUrlRef.current = src
         await onConfirm({ action: 'save', file, sourceUrl: src })
       }
     } catch (err) {
+      handedOffUrlRef.current = null
       setLocalError(err?.message || 'Không lưu được ảnh đại diện, vui lòng thử lại.')
     } finally {
       setSaving(false)

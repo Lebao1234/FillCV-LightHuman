@@ -75,6 +75,10 @@ export default function PortraitEditor({ runId, photoUrl, onPhotoChange, maxUplo
     }
     if (result.sourceUrl) {
       rawSourceUrlRef.current = result.sourceUrl
+      // Ảnh chọn ngay trong hộp thoại: nhận luôn việc thu hồi blob URL để lần mở lại vẫn còn ảnh gốc
+      if (result.sourceUrl.startsWith('blob:') && !rawUrlsToRevokeRef.current.includes(result.sourceUrl)) {
+        rawUrlsToRevokeRef.current.push(result.sourceUrl)
+      }
     }
     onPhotoChange(res.photo_b64)
     setModalOpen(false)

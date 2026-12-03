@@ -25,6 +25,7 @@ from starlette.responses import JSONResponse, Response, StreamingResponse
 from core import pdf_status, pipeline
 from infra import logging_setup, settings
 from services.extraction import base as extraction
+from services.extraction import docx_convert
 from services.extraction.rules import ocr
 from services.pdf import labels, render
 from services.translation import nmt
@@ -79,6 +80,22 @@ async def _read_upload_limited(file_field, max_mb: int) -> bytes:
 # JSON báo lỗi phía máy chủ: câu tiếng Việt + mã loại lỗi + mã riêng của lần lỗi (tìm được trong app_errors.jsonl)
 def _server_error(message: str, code: str, error_id: str | None, status_code: int = 500) -> JSONResponse:
     return JSONResponse({"error": message, "error_code": code, "error_id": error_id}, status_code=status_code)
+
+
+# Đọc thân request JSON; trả None nếu không phải JSON hợp lệ hoặc không phải object (vd danh sách, số, chuỗi)
+async def _read_json_object(request: Request) -> dict | None:
+    try:
+        body = await request.json()
+    except Exception:
+        # Thông điệp lỗi parse có thể chứa đoạn nội dung CV nên không kèm vết gọi
+        logging_setup.log_error(log, "REQUEST_JSON_INVALID", "Thân request không phải JSON hợp lệ ở %s",
+                                request.url.path, exc_info=False, level=logging.WARNING)
+        return None
+    if not isinstance(body, dict):
+        logging_setup.log_error(log, "REQUEST_JSON_NOT_OBJECT", "Thân request JSON không phải object ở %s",
+                                request.url.path, exc_info=False, level=logging.WARNING)
+        return None
+    return body
 
 
 # Câu báo lỗi dựng PDF cho người dùng: chỉ dùng thông điệp viết sẵn của RenderError, lỗi khác dùng câu chung
@@ -338,9 +355,8 @@ async def extract_cv(request: Request) -> Response:
 # Xác thực cấu trúc hồ sơ và thông tin nhạy cảm
 async def validate_cv(request: Request) -> JSONResponse:
     """Kiểm tra hồ sơ theo schema CVData và quét vi phạm PII."""
-    try:
-        body = await request.json()
-    except Exception:
+    body = await _read_json_object(request)
+    if body is None:
         return JSONResponse({"error": "Dữ liệu JSON không hợp lệ."}, status_code=400)
 
     cv = body.get("cv") or {}
@@ -373,9 +389,8 @@ async def translate_cv(request: Request) -> JSONResponse:
     if not await _heavy_rate_limiter.is_allowed(_client_ip(request)):
         return JSONResponse({"error": "Bạn thao tác quá nhanh. Vui lòng chờ ít phút rồi thử lại."}, status_code=429)
 
-    try:
-        body = await request.json()
-    except Exception:
+    body = await _read_json_object(request)
+    if body is None:
         return JSONResponse({"error": "Dữ liệu JSON không hợp lệ."}, status_code=400)
 
     cv = body.get("cv")
@@ -502,8 +517,15 @@ async def _build_hf_for_run(
         return pipeline.PdfResult(pdf_bytes, filename, checklist, summary, lang), fingerprint
 
     use_redacted = (not keep_contact) and (run.redacted_original_bytes is not None)
-    src_bytes = run.redacted_original_bytes if use_redacted else run.original_bytes
-    src_name = f"{Path(run.original_name).stem}.pdf" if use_redacted else run.original_name
+    if use_redacted:
+        src_bytes = run.redacted_original_bytes
+        src_name = f"{Path(run.original_name).stem}.pdf"
+    elif run.original_pdf_bytes is not None:
+        src_bytes = run.original_pdf_bytes
+        src_name = f"{Path(run.original_name).stem}.pdf"
+    else:
+        src_bytes = run.original_bytes
+        src_name = run.original_name
 
     # Gọi dựng trong worker thread (gắn run_id vào log)
     def do_build_hf():
@@ -567,11 +589,18 @@ async def apply_header_footer(request: Request) -> Response:
         return JSONResponse({"error": str(e)}, status_code=400)
 
     ext = Path(filename).suffix.lower()
-    if ext not in (".pdf", *settings.IMAGE_EXTENSIONS):
+    if ext not in (".pdf", ".docx", *settings.IMAGE_EXTENSIONS):
         return JSONResponse(
-            {"error": "Chế độ chỉ chèn header & footer hiện hỗ trợ file PDF hoặc ảnh (PNG, JPG). Với file DOCX, vui lòng lưu thành PDF trước khi tải lên."},
+            {"error": "Chế độ chỉ chèn header & footer hiện hỗ trợ file PDF, DOCX hoặc ảnh (PNG, JPG)."},
             status_code=400,
         )
+
+    original_pdf_bytes: bytes | None = None
+    if ext == ".docx":
+        try:
+            original_pdf_bytes = await asyncio.to_thread(docx_convert.to_pdf, file_bytes, filename)
+        except extraction.ExtractionError as e:
+            return JSONResponse({"error": str(e)}, status_code=400)
 
     run_id = logging_setup.new_run_id()
     logging_setup.set_run_id(run_id)
@@ -582,6 +611,7 @@ async def apply_header_footer(request: Request) -> Response:
         run_id=run_id,
         original_bytes=file_bytes,
         original_name=filename,
+        original_pdf_bytes=original_pdf_bytes,
         project=project,
         position=position,
     )
@@ -619,9 +649,8 @@ async def build_pdf(request: Request) -> Response:
     if not await _heavy_rate_limiter.is_allowed(_client_ip(request)):
         return JSONResponse({"error": "Bạn thao tác quá nhanh. Vui lòng chờ ít phút rồi thử lại."}, status_code=429)
 
-    try:
-        body = await request.json()
-    except Exception:
+    body = await _read_json_object(request)
+    if body is None:
         return JSONResponse({"error": "Dữ liệu JSON không hợp lệ."}, status_code=400)
 
     run_id = str(body.get("run_id") or "")
@@ -696,9 +725,8 @@ async def build_pdf(request: Request) -> Response:
 # Tính toán trạng thái thanh status bar và nút tải
 async def get_pdf_status(request: Request) -> JSONResponse:
     """Tính toán trạng thái theo luật của core/pdf_status.py."""
-    try:
-        body = await request.json()
-    except Exception:
+    body = await _read_json_object(request)
+    if body is None:
         return JSONResponse({"error": "Dữ liệu JSON không hợp lệ."}, status_code=400)
 
     has_pdf = bool(body.get("has_pdf"))
@@ -729,6 +757,25 @@ async def get_pdf_status(request: Request) -> JSONResponse:
 
 
 # Trả về file PDF gốc (inline) để trình duyệt hiển thị trình xem PDF cho phép chọn/copy chữ
+# Lấy bytes PDF gốc của phiên (nếu là DOCX thì chuyển sang PDF một lần và lưu cache trên run)
+def _ensure_original_pdf(run: RunData) -> bytes | None:
+    if run.original_pdf_bytes is not None:
+        return run.original_pdf_bytes
+    if not run.original_bytes:
+        return None
+    ext = Path(run.original_name).suffix.lower()
+    if ext == ".pdf":
+        return run.original_bytes
+    if ext == ".docx" and docx_convert.available():
+        try:
+            run.original_pdf_bytes = docx_convert.to_pdf(run.original_bytes, run.original_name)
+            return run.original_pdf_bytes
+        except extraction.ExtractionError:
+            return None
+    return None
+
+
+# Trả nguyên bản file PDF gốc để xem trực tiếp trên trình duyệt
 async def preview_original_file(request: Request) -> Response:
     """Trả về nguyên bản file PDF gốc với Content-Disposition inline."""
     run_id = request.path_params.get("run_id", "")
@@ -736,12 +783,12 @@ async def preview_original_file(request: Request) -> Response:
     if not run or not run.original_bytes:
         return JSONResponse({"error": "Không tìm thấy phiên xử lý hoặc file gốc."}, status_code=404)
 
-    ext = Path(run.original_name).suffix.lower()
-    if ext != ".pdf":
-        return JSONResponse({"error": "Chỉ hỗ trợ xem trực tiếp file PDF gốc."}, status_code=400)
+    pdf_bytes = _ensure_original_pdf(run)
+    if not pdf_bytes:
+        return JSONResponse({"error": "Chỉ hỗ trợ xem trực tiếp file PDF gốc (hoặc DOCX đã chuyển đổi)."}, status_code=400)
 
     return Response(
-        run.original_bytes,
+        pdf_bytes,
         media_type="application/pdf",
         headers={"Content-Disposition": 'inline; filename="cv-goc.pdf"'},
     )
@@ -765,12 +812,13 @@ async def preview_original_page(request: Request) -> Response:
         mime = "image/jpeg" if ext in (".jpg", ".jpeg") else "image/png"
         return Response(run.original_bytes, media_type=mime)
 
-    if ext != ".pdf":
+    pdf_bytes = _ensure_original_pdf(run)
+    if not pdf_bytes:
         return JSONResponse({"error": "File DOCX: không xem trước được, hãy mở file gốc để đối chiếu."}, status_code=400)
 
     try:
         import pymupdf as fitz
-        with fitz.open(stream=run.original_bytes, filetype="pdf") as doc:
+        with fitz.open(stream=pdf_bytes, filetype="pdf") as doc:
             if page_num < 1 or page_num > doc.page_count:
                 return JSONResponse({"error": "Trang xem trước không tồn tại."}, status_code=404)
             pix = doc[page_num - 1].get_pixmap(dpi=110)
@@ -799,17 +847,18 @@ async def preview_original_info(request: Request) -> JSONResponse:
             "message": None,
         })
 
-    if ext == ".docx":
+    pdf_bytes = _ensure_original_pdf(run)
+    if not pdf_bytes:
         return JSONResponse({
             "page_count": 0,
-            "file_type": "docx",
+            "file_type": "docx" if ext == ".docx" else ext.lstrip("."),
             "can_preview": False,
             "message": "File DOCX: không xem trước được, hãy mở file gốc để đối chiếu.",
         })
 
     try:
         import pymupdf as fitz
-        with fitz.open(stream=run.original_bytes, filetype="pdf") as doc:
+        with fitz.open(stream=pdf_bytes, filetype="pdf") as doc:
             count = doc.page_count
         return JSONResponse({
             "page_count": count,

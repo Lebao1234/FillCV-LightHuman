@@ -698,6 +698,10 @@ _ORG_OR_SCHOOL_RE = re.compile(
 )
 
 
+# Mốc thời gian "03/2020", "15/08/2020": có dạng số/số giống số nhà nên phải loại ra trước khi dò địa chỉ
+_DATE_TOKEN_RE = re.compile(r"\b(?:\d{1,2}\s*/\s*)?(?:0?[1-9]|1[0-2])\s*/\s*(?:19|20)\d{2}\b")
+
+
 # Kiểm tra đoạn ngắn có phải địa chỉ liên hệ cá nhân không (tránh xoá nhầm tên trường/công ty hay câu mô tả dài)
 def _is_contact_address_segment(seg: str, page_idx: int, page_y_ratio: float, line_has_contact: bool) -> bool:
     from services.extraction.rules import text_patterns as tp
@@ -711,7 +715,8 @@ def _is_contact_address_segment(seg: str, page_idx: int, page_y_ratio: float, li
         return False
     if not (line_has_contact or (page_idx == 0 and page_y_ratio <= 0.35)):
         return False
-    return bool(tp.ADDRESS.search(cleaned))
+    # Bỏ mốc thời gian trước khi dò địa chỉ: "03/2020 – Nay" không phải số nhà "12/5"
+    return bool(tp.ADDRESS.search(_DATE_TOKEN_RE.sub(" ", cleaned)))
 
 
 _OCR_EMAIL_RE = re.compile(

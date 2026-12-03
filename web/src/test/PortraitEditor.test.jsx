@@ -89,6 +89,53 @@ describe('PortraitEditor & PortraitCropModal', () => {
     expect(onPhotoChange).not.toHaveBeenCalled()
   })
 
+  // Ảnh chọn bằng nút Đổi ảnh TRONG hộp thoại: sau khi lưu, mở lại hộp thoại vẫn phải còn ảnh gốc (blob URL chưa bị thu hồi)
+  it('giữ blob URL của ảnh chọn trong hộp thoại để mở lại cắt tiếp, chỉ thu hồi khi gỡ component', async () => {
+    client.cropPhoto.mockResolvedValue({ photo_b64: 'data:image/jpeg;base64,/9j/NEW', photo_id: 'p1', saved: true })
+    URL.createObjectURL.mockReturnValue('blob:in-modal')
+    const revoke = vi.spyOn(URL, 'revokeObjectURL')
+    const { unmount } = render(
+      <PortraitEditor runId="run_1" photoUrl="/api/photo/preview/run_1" onPhotoChange={vi.fn()} />
+    )
+
+    fireEvent.click(screen.getByTitle(/Nhấn để điều chỉnh kích thước/i))
+    const dialog = await screen.findByRole('dialog')
+    const file = new File(['img'], 'other-face.jpg', { type: 'image/jpeg' })
+    fireEvent.change(dialog.querySelector('input[type="file"]'), { target: { files: [file] } })
+    fireEvent.click(screen.getByRole('button', { name: 'Hoàn tất' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(client.cropPhoto).toHaveBeenCalledWith(file, 'run_1', { manualCrop: true })
+    expect(revoke).not.toHaveBeenCalledWith('blob:in-modal')
+
+    fireEvent.click(screen.getByTitle(/Nhấn để điều chỉnh kích thước/i))
+    await screen.findByRole('dialog')
+    expect(screen.getByAltText('Ảnh gốc để cắt')).toHaveAttribute('src', 'blob:in-modal')
+    expect(revoke).not.toHaveBeenCalledWith('blob:in-modal')
+
+    unmount()
+    expect(revoke).toHaveBeenCalledWith('blob:in-modal')
+  })
+
+  // Lưu thất bại thì hộp thoại vẫn giữ quyền thu hồi blob URL do nó tạo ra (không rò rỉ khi đóng)
+  it('thu hồi blob URL tạo trong hộp thoại nếu lưu thất bại rồi đóng lại', async () => {
+    client.cropPhoto.mockRejectedValue(new Error('Lỗi mạng giả lập'))
+    URL.createObjectURL.mockReturnValue('blob:in-modal-fail')
+    const revoke = vi.spyOn(URL, 'revokeObjectURL')
+    render(<PortraitEditor runId="run_1" photoUrl="/api/photo/preview/run_1" onPhotoChange={vi.fn()} />)
+
+    fireEvent.click(screen.getByTitle(/Nhấn để điều chỉnh kích thước/i))
+    const dialog = await screen.findByRole('dialog')
+    const file = new File(['img'], 'other-face.jpg', { type: 'image/jpeg' })
+    fireEvent.change(dialog.querySelector('input[type="file"]'), { target: { files: [file] } })
+    fireEvent.click(screen.getByRole('button', { name: 'Hoàn tất' }))
+
+    expect(await screen.findByText('Lỗi mạng giả lập')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng lại' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(revoke).toHaveBeenCalledWith('blob:in-modal-fail')
+  })
+
   // Bấm Bỏ ảnh ngoài form gọi deletePhoto(runId) và truyền null về onPhotoChange
   it('gọi deletePhoto và onPhotoChange(null) khi bấm Bỏ ảnh', async () => {
     client.deletePhoto.mockResolvedValue({ ok: true })

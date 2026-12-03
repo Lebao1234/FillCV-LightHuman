@@ -532,8 +532,8 @@ def _education_content_led(infos: list[tuple[Item, str, dates.Period | None]]) -
 
 
 _EDU_NOTE_RE = re.compile(
-    r"^(?:tốt\s+nghiệp|loại\s+tốt\s+nghiệp|xếp\s+loại|gpa|điểm|học\s+bổng|thành\s+tích|giải\s+thưởng|"
-    r"đạt\s+|hoàn\s+thành|honors?|awards?|scholarship|classification|grade|distinction|merit)\b",
+    r"^(?:tot\s+nghiep|loai\s+tot\s+nghiep|xep\s+loai|gpa|diem|hoc\s+bong|thanh\s+tich|giai\s+thuong|"
+    r"dat\s+|hoan\s+thanh|honors?|awards?|scholarship|classification|grade|distinction|merit)\b",
     re.IGNORECASE,
 )
 
@@ -577,6 +577,7 @@ def build_education(raw: RawSection, items: list[Item], today: date) -> Built:
                 and not is_cert_line
                 and (
                     label_of(it.plain)
+                    or _EDU_NOTE_RE.match(it.plain)
                     or (
                         rulebook.contains_any(it.plain, rulebook.rules()["education"]["degree_words"])
                         and not any(

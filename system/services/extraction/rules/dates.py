@@ -23,7 +23,7 @@ _POINT = (rf"(?:(?:ngày\s*)?\d{{1,2}}\s*[/.\-]\s*\d{{1,2}}\s*[/.\-]\s*{_YEAR}"
           rf"|{_DAY}\s+(?:of\s+)?(?:{_MON})\.?\s*,?\s*{_YEAR}"
           rf"|(?:{_MON})\.?\s*,?\s*{_YEAR}"
           rf"|{_YEAR})")
-_PRESENT = r"(?:đến\s+nay|tới\s+nay|hiện\s+tại|hiện\s+nay|nay|present|now|current|today|hiện\s+giờ)"
+_PRESENT = r"(?:đến\s+nay|tới\s+nay|hiện\s+tại|hiện\s+nay|nay|present|now|current|today|hiện\s+giờ|đến)"
 _SEP = r"\s*(?:-|–|—|~|->|→|đến|tới|to|until)\s*"
 _RANGE = re.compile(rf"(?:từ\s+|from\s+)?(?P<a>{_POINT}){_SEP}(?P<b>{_POINT}|{_PRESENT})(?![\w/])",
                     re.IGNORECASE)

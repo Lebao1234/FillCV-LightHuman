@@ -113,11 +113,13 @@ def test_build_header_footer_from_image(tmp_path: Path):
 
 
 @pytest.mark.slow
-def test_api_header_footer_and_rebuild():
+def test_api_header_footer_and_rebuild(monkeypatch):
     client = TestClient(app)
     sample_pdf = _make_sample_pdf()
 
-    # Từ chối DOCX với thông báo rõ ràng
+    # Khi chưa có LibreOffice, từ chối DOCX với thông báo rõ ràng
+    from services.extraction import docx_convert
+    monkeypatch.setattr(docx_convert, "_find_soffice", lambda: None)
     res_docx = client.post(
         "/api/cv/header-footer",
         files={"file": ("cv.docx", b"PK\x03\x04dummy", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
@@ -227,6 +229,46 @@ def test_contact_words_detection_for_header_address_and_short_plus84():
     # Chỉ có đúng 3 vùng liên hệ ở dải đầu trang; không đụng dòng kinh nghiệm y=420 hay tên trường y=700
     assert len(rects) == 3
     assert all(r.y1 < 200 for r in rects)
+
+
+# Số liệu có dấu "+" (mức tăng, số tiền) không phải SĐT; SĐT quốc tế và SĐT Việt Nam vẫn được nhận diện
+def test_plus_amounts_are_not_phone_numbers():
+    for amount in ("Doanh thu tăng +20.000.000 VNĐ mỗi tháng", "Đạt +12.500.000.000 VND", "Ngân sách +1 200 000 000 đồng",
+                   "KPI +3 000 000", "KPI +120000000", "Tăng +2.000.000 USD", "Lợi nhuận +84.000.000 VNĐ",
+                   "Tăng +12 345 678 VNĐ"):
+        assert checks.scan_text(amount, keep_contact=False) == [], amount
+
+    phones = {
+        "Liên hệ +84 912 345 678": "+84 912 345 678",
+        "+84.912.345.678": "+84.912.345.678",
+        "ĐT: +84 28 3999 1234": "+84 28 3999 1234",
+        "+61 412 345 678": "+61 412 345 678",
+        "+1 415 555 2671": "+1 415 555 2671",
+        "+945 033 001 Đồng Nai": "+945 033 001",
+        "(+84) 912 345 678": "(+84) 912 345 678",
+        "0900 000 000": "0900 000 000",
+    }
+    for text, value in phones.items():
+        assert checks.scan_text(text, keep_contact=False) == [("Số điện thoại", value)], text
+
+
+# Mốc thời gian ở đầu trang 1 ("03/2020 – Nay") không bị coi là địa chỉ; địa chỉ thật và số nhà "12/5" vẫn được che
+def test_date_ranges_at_page_top_are_not_contact_addresses():
+    for period in ("03/2020 – Nay", "06/2016 – 02/2020", "01/2019 - 12/2021", "Tháng 3/2020 – nay", "15/08/2020 – 20/12/2021"):
+        assert not render._is_contact_address_segment(period, 0, 0.27, False), period
+    assert render._is_contact_address_segment("12/5 Nguyễn Trãi, Quận 1", 0, 0.27, False)
+    assert render._is_contact_address_segment("Quận Bình Tân, Hồ Chí Minh", 0, 0.2, False)
+
+    page_rect = fitz.Rect(0, 0, 595, 842)
+    words = [
+        # Tên công ty bên trái và mốc thời gian bên phải, cùng hàng ở 1/3 trên của trang 1
+        (50, 220, 90, 232, "Công"), (94, 220, 110, 232, "ty"), (114, 220, 140, 232, "Mẫu"), (144, 220, 170, 232, "Việt"),
+        (430, 220, 470, 232, "03/2020"), (474, 220, 480, 232, "–"), (484, 220, 505, 232, "Nay"),
+        # Dòng mô tả có số liệu dấu "+" ngay bên dưới
+        (50, 260, 90, 272, "Doanh"), (94, 260, 115, 272, "thu"), (119, 260, 145, 272, "tăng"),
+        (149, 260, 215, 272, "+20.000.000"), (219, 260, 245, 272, "VNĐ"),
+    ]
+    assert render._find_contact_rects_from_words(words, page_rect, page_idx=0) == []
 
 
 # PDF scan/ảnh nền tối: che liên hệ bằng OCR và tô đúng màu nền tối quanh vùng chữ

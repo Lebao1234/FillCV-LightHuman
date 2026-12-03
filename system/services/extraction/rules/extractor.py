@@ -10,12 +10,13 @@ Giai đoạn (mỗi giai đoạn = một bước thật trên màn hình chờ):
 Không đọc được (không phải PDF, PDF scan, chữ lỗi, không thấy mục nào) -> trả khung nhập tay kèm lý do.
 """
 import logging
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
 from infra import settings
 from infra.logging_setup import log_error, mask_filename, tag_error
-from services.extraction import manual
+from services.extraction import docx_convert, manual
 from services.extraction.rules import translation
 from services.extraction.rules.pdf_text import Line, TextQualityError, TooManyPagesError, read_lines
 from services.extraction import base
@@ -72,10 +73,19 @@ class RulesExtractor:
         runs: list[base.StageRun] = []
         with base.stage_run(runs, self.stages[0], progress) as run:
             suffix = Path(doc.filename).suffix.lower()
+            if suffix == ".docx":
+                manual.probe_file(doc.data, doc.filename)          # file hỏng -> lỗi rõ ràng
+                if not docx_convert.available():
+                    run.status, run.detail = "skip", "chưa có LibreOffice để đọc DOCX"
+                    return self._fallback(runs, "Máy chủ chưa cài LibreOffice để đọc CV dạng DOCX. Hãy xuất CV thành PDF hoặc "
+                                                "chụp/lưu thành ảnh rồi gửi lại, hoặc nhập tay theo khung bên dưới.")
+                pdf_bytes = docx_convert.to_pdf(doc.data, doc.filename)
+                doc = replace(doc, data=pdf_bytes, filename=f"{Path(doc.filename).stem}.pdf")
+                suffix = ".pdf"
             if suffix != ".pdf" and suffix not in settings.IMAGE_EXTENSIONS:
                 manual.probe_file(doc.data, doc.filename)          # file hỏng -> lỗi rõ ràng
                 run.status, run.detail = "skip", "chưa đọc được định dạng này"
-                return self._fallback(runs, "Bộ đọc tự động chưa đọc được CV dạng DOCX. Hãy xuất CV thành PDF hoặc "
+                return self._fallback(runs, "Bộ đọc tự động chưa đọc được định dạng CV này. Hãy xuất CV thành PDF hoặc "
                                             "chụp/lưu thành ảnh rồi gửi lại, hoặc nhập tay theo khung bên dưới.")
             if suffix in settings.IMAGE_EXTENSIONS:
                 manual.probe_file(doc.data, doc.filename)          # ảnh hỏng -> lỗi rõ ràng

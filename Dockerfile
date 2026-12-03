@@ -46,6 +46,8 @@ COPY --from=python-builder /usr/local/bin /usr/local/bin
 RUN apt-get update \
     && python -m playwright install-deps chromium \
     && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 fonts-liberation \
+        fonts-dejavu fonts-crosextra-carlito fonts-crosextra-caladea \
+        libreoffice-writer-nogui \
         tesseract-ocr tesseract-ocr-vie tesseract-ocr-eng \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=python-builder --chown=appuser:appuser /root/.cache/ms-playwright /home/appuser/.cache/ms-playwright

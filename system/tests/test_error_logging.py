@@ -50,12 +50,17 @@ def test_unhandled_error_returns_json_with_id(tmp_path, monkeypatch):
     path, added = _json_log(tmp_path, monkeypatch)
     try:
         client = TestClient(server.app, raise_server_exceptions=False)
-        # gửi JSON là mảng thay vì object -> body.get(...) lỗi AttributeError trong endpoint
-        res = client.post("/api/pdf/status", json=[1, 2, 3])
+
+        # Giả lập lỗi bất ngờ bên trong endpoint (không dựa vào dữ liệu xấu, vì dữ liệu xấu đã trả 400)
+        def boom(**_kwargs):
+            raise AttributeError("lỗi giả lập")
+
+        monkeypatch.setattr(routes.pdf_status, "compute_status", boom)
+        res = client.post("/api/pdf/status", json={"has_pdf": False})
         assert res.status_code == 500
         data = res.json()
         assert data["error_code"] == "UNHANDLED" and len(data["error_id"]) == 8
-        assert "AttributeError" not in data["error"] and "list" not in data["error"]
+        assert "AttributeError" not in data["error"] and "giả lập" not in data["error"]
         for h in added:
             h.flush()
         rec = next(r for r in _records(path) if r["error_id"] == data["error_id"])
@@ -64,6 +69,18 @@ def test_unhandled_error_returns_json_with_id(tmp_path, monkeypatch):
         for h in added:
             logging.getLogger().removeHandler(h)
             h.close()
+
+
+# Thân request không phải object JSON (mảng, số, chuỗi) hoặc không phải JSON: trả 400 tiếng Việt, không phải 500
+def test_non_object_json_body_returns_400():
+    client = TestClient(server.app, raise_server_exceptions=False)
+    for path in ("/api/pdf/status", "/api/cv/validate", "/api/cv/translate", "/api/pdf/build"):
+        for payload in ([1, 2, 3], 42, "abc", None):
+            res = client.post(path, json=payload)
+            assert res.status_code == 400, (path, payload, res.status_code)
+            assert res.json()["error"] == "Dữ liệu JSON không hợp lệ."
+        res = client.post(path, content=b"{khong phai json", headers={"content-type": "application/json"})
+        assert res.status_code == 400, path
 
 
 # Câu báo lỗi dựng PDF: chỉ lỗi RenderError mới được hiện nguyên văn; lỗi khác dùng câu chung (không lộ chi tiết)

@@ -71,7 +71,8 @@ def filter_contact_violations(violations: list, keep_contact: bool = False) -> l
 PATTERNS = {
     # Đầu số: "(+84)", "(028)", "+84", "+<mã quốc gia>", "84", "0". Đầu số không nằm giữa một chuỗi khác
     # (chữ, số, '.', ',', '-', '/') -> không bắt nhầm số tiền "10.000.000.000" hay mã "CPA0123456789".
-    # Khi có "+" tường minh ở đầu (vd +84..., +945...), cho phép 7–12 chữ số theo sau.
+    # Khi có "+" tường minh ở đầu (vd +84..., +945...), cho phép 7–12 chữ số theo sau; số liệu kiểu "+20.000.000 VNĐ"
+    # khớp mẫu này được scan_text loại ra bằng _is_plus_amount().
     "Số điện thoại": re.compile(
         r"(?:\(\s*\+[1-9]\d{0,2}\s*\)|(?<![\w/.,\-+])\+[1-9]\d?)(?:[\s.\-]?\d){6,12}(?![\w/])"
         r"|(?:\(\s*(?:84|0\d{1,3})\s*\)|(?<![\w/.,\-+])(?:84|0))(?:[\s.\-]?\d){8,10}(?![\w/])"
@@ -88,6 +89,30 @@ PATTERNS = {
         re.IGNORECASE),
     "Ngày sinh đầy đủ": re.compile(r"\b\d{1,2}[/.\-]\d{1,2}[/.\-](?P<year>(?:19|20)\d{2})\b"),
 }
+
+# Đơn vị tiền/số lượng đứng ngay sau con số: "+12 345 678 VNĐ", "+2.000.000 USD", "+1 500 000 triệu".
+# Không đưa "đồng" vào đây: "+945 033 001 Đồng Nai" là SĐT kèm địa chỉ, không phải số tiền.
+_AMOUNT_UNIT = re.compile(r"\s*(?:vnđ|vnd|usd|eur|triệu|trieu|tỷ\b|tỉ\b|nghìn|ngàn|million|billion|[$€%₫])", re.IGNORECASE)
+
+
+# Chuỗi bắt đầu bằng "+" là SỐ LIỆU (mức tăng, số tiền) chứ không phải số điện thoại
+def _is_plus_amount(value: str, after: str) -> bool:
+    """`value`: chuỗi mẫu "Số điện thoại" bắt được; `after`: phần chữ đứng ngay sau nó.
+
+    Số tiền viết kiểu Việt Nam ("+20.000.000"), số tròn nghìn ("+1 200 000 000", "+120000000") hoặc có đơn vị theo sau
+    là số liệu. Số "+84" đủ 8–10 chữ số luôn là SĐT (kể cả "+84.912.345.678") trừ khi có đơn vị tiền theo sau.
+    Trường hợp còn lại vẫn coi là SĐT: thà che thừa còn hơn để lọt thông tin liên hệ.
+    """
+    if not value.startswith("+"):
+        return False
+    digits = re.sub(r"\D", "", value)
+    has_unit = bool(_AMOUNT_UNIT.match(after))
+    if digits.startswith("84") and 8 <= len(digits) - 2 <= 10:
+        return has_unit
+    if has_unit or re.fullmatch(r"\+\d{1,3}(?:\.\d{3})+", value):
+        return True
+    return digits.endswith("000") and bool(re.fullmatch(r"\+\d+|\+\d{1,3}(?: \d{3})+", value))
+
 
 # Một ngày đầy đủ chỉ bị coi là NGÀY SINH khi: có chữ "sinh"/"DOB"/"birth" ngay trước,
 # hoặc năm nằm trong khoảng năm sinh của người đi làm (ngày cấp chứng chỉ, mốc công việc gần đây -> bỏ qua).
@@ -170,6 +195,8 @@ def scan_text(text: str, keep_contact: bool = False) -> list[tuple[str, str]]:
             continue
         for m in pattern.finditer(text or ""):
             if kind == "Ngày sinh đầy đủ" and not _is_birth_date(text, m):
+                continue
+            if kind == "Số điện thoại" and _is_plus_amount(m.group(0), text[m.end():m.end() + 12]):
                 continue
             if not _is_allowed(kind, m.group(0)):
                 result.append((kind, m.group(0)))
