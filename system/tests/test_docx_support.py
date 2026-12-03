@@ -5,6 +5,7 @@ import zipfile
 from pathlib import Path
 
 import pymupdf as fitz
+import pytest
 from starlette.testclient import TestClient
 
 from api.server import app
@@ -147,7 +148,8 @@ def test_preview_original_docx_after_conversion(monkeypatch):
         run_store._runs.pop(run.run_id, None)
 
 
-# Kiểm tra chế độ header & footer nhận file DOCX khi chuyển đổi PDF thành công
+# Kiểm tra chế độ header & footer nhận file DOCX khi chuyển đổi PDF thành công (dựng khung bằng Chromium thật -> slow)
+@pytest.mark.slow
 def test_header_footer_accepts_docx_when_converted(monkeypatch):
     sample_pdf = _make_sample_cv_pdf()
     monkeypatch.setattr(docx_convert, "to_pdf", lambda _data, _name: sample_pdf)
