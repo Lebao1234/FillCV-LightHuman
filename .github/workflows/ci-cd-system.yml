@@ -302,20 +302,20 @@ jobs:
           cache-from: type=gha
 
   # ------------------------------------------------------------------
-  # 7. Deploy lên máy chủ (TẮT mặc định)
+  # 7. Deploy lên VPS Vinahost (FillCV Light Human)
   #    Bật khi đã có VPS: Settings > Secrets and variables > Actions
   #      Variables: DEPLOY_ENABLED = true
   #      Secrets:   DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS
   #    Settings > Environments > production: bật "Required reviewers" để có bước duyệt tay.
-  #    Trên VPS cần: docker login ghcr.io (bằng token chỉ có quyền read:packages)
-  #    và thư mục /opt/cv-app chứa docker-compose.yml trỏ tới ảnh GHCR.
+  #    Trên VPS: đã cài Docker, đã clone repo tại /opt/fillcv-lighthuman,
+  #    đã copy mô hình dịch vào data/models/, đã tạo docker-compose.override.yml
   # ------------------------------------------------------------------
   deploy:
-    name: Deploy lên máy chủ
+    name: Deploy lên VPS Vinahost
     needs: [docker]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     environment: production
     steps:
       - name: Triển khai qua SSH
@@ -329,5 +329,57 @@ jobs:
           printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          ssh -i ~/.ssh/id_deploy "$DEPLOY_USER@$DEPLOY_HOST" \
-            "cd /opt/cv-app && docker compose pull && docker compose up -d && docker image prune -f"
+
+          # Lưu commit hiện tại trên VPS để rollback nếu cần
+          PREV_COMMIT=$(ssh -i ~/.ssh/id_deploy "$DEPLOY_USER@$DEPLOY_HOST" \
+            "cd /opt/fillcv-lighthuman && git rev-parse --short HEAD")
+          echo "PREV_COMMIT=$PREV_COMMIT" >> "$GITHUB_ENV"
+
+          # Pull code mới và build/deploy
+          ssh -i ~/.ssh/id_deploy "$DEPLOY_USER@$DEPLOY_HOST" <<'ENDSSH'
+            set -euo pipefail
+            cd /opt/fillcv-lighthuman
+            echo "=== Pulling latest code ==="
+            git fetch origin
+            git reset --hard origin/main
+            git clean -fd
+
+            echo "=== Building and starting containers ==="
+            docker compose up -d --build
+
+            echo "=== Waiting for health check ==="
+            for i in $(seq 1 30); do
+              if curl -fsS http://127.0.0.1/health; then
+                echo "Health check PASSED"
+                exit 0
+              fi
+              sleep 3
+            done
+            echo "=== Health check FAILED ==="
+            docker compose logs --tail=50 app
+            exit 1
+ENDSSH
+
+      - name: Rollback nếu health check thất bại
+        if: failure()
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          if [ -n "${PREV_COMMIT:-}" ]; then
+            echo "=== Rolling back to $PREV_COMMIT ==="
+            install -m 700 -d ~/.ssh
+            printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_deploy
+            chmod 600 ~/.ssh/id_deploy
+            ssh -i ~/.ssh/id_deploy "$DEPLOY_USER@$DEPLOY_HOST" <<ENDSSH
+              set -euo pipefail
+              cd /opt/fillcv-lighthuman
+              git reset --hard $PREV_COMMIT
+              git clean -fd
+              docker compose up -d --build
+              echo "Rollback completed"
+ENDSSH
+          else
+            echo "No previous commit to rollback to"
+          fi
