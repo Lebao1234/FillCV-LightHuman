@@ -1,0 +1,269 @@
+/* ============================================================== Form chỉnh sửa hồ sơ
+   Form đọc như chính bản hồ sơ: các khối nối tiếp nhau, tách bằng một đường kẻ, không hộp lồng hộp. */
+.form-block {
+  padding: var(--sp-5) 0;
+  border-top: 1px solid var(--line);
+}
+
+/* Khối đầu tiên nằm ngay dưới đường kẻ của thẻ file nên không kẻ thêm */
+.form-block:first-of-type {
+  border-top: 0;
+  padding-top: var(--sp-2);
+}
+
+.form-block > h3 {
+  font-size: var(--fs-lg);
+  margin: 0 0 var(--sp-3);
+}
+
+.form-block > h3:has(+ .form-hint) {
+  margin-bottom: 2px;
+}
+
+.form-hint {
+  margin: 0 0 var(--sp-3);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+/* Ô văn bản tự giãn theo nội dung (trình duyệt mới dùng field-sizing; trình duyệt cũ dùng số dòng ước lượng) */
+.form-textarea.auto-grow {
+  resize: none;
+  field-sizing: content;
+  min-height: calc(2lh + 2 * var(--sp-2));
+  line-height: 1.55;
+}
+
+/* Nút chỉ có biểu tượng: vuông 32px, nút xoá đổi màu đỏ khi rê chuột */
+.icon-btn {
+  padding: 0;
+  width: 32px;
+  color: var(--faint);
+}
+
+.icon-btn.danger:hover:not(:disabled) {
+  color: var(--err);
+  background: var(--err-bg);
+}
+
+.icon-btn:disabled {
+  color: var(--line-strong);
+}
+
+.add-btn {
+  padding-left: 0;
+  padding-right: var(--sp-2);
+  color: var(--navy);
+  font-weight: 500;
+}
+
+.add-btn:hover:not(:disabled) {
+  background: transparent;
+  text-decoration: underline;
+}
+
+/* Bảng dòng: tiêu đề cột ghi một lần, các dòng thẳng cột với nhau */
+.row-list-head,
+.row-list-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 32px;
+  gap: var(--sp-2);
+  align-items: center;
+}
+
+/* Tỉ lệ cột của từng kiểu bảng dòng (cột cuối 32px là nút xoá) */
+.row-list-pair :is(.row-list-head, .row-list-row) {
+  grid-template-columns: 1fr 2fr 32px;
+}
+
+.row-list-stat :is(.row-list-head, .row-list-row) {
+  grid-template-columns: 1fr 2.5fr 32px;
+}
+
+.row-list-edu :is(.row-list-head, .row-list-row) {
+  grid-template-columns: 2fr 3fr 1.4fr 32px;
+}
+
+.row-list-triple :is(.row-list-head, .row-list-row) {
+  grid-template-columns: 1fr 1fr 1fr 32px;
+}
+
+.row-list-path :is(.row-list-head, .row-list-row) {
+  grid-template-columns: 1.4fr 2fr 2fr 84px 32px;
+}
+
+.row-list-head {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  margin-bottom: var(--sp-1);
+}
+
+.row-list-item {
+  margin-bottom: var(--sp-2);
+}
+
+@media (max-width: 640px) {
+  .row-list-head {
+    display: none;
+  }
+
+  /* Màn hẹp: các ô của một dòng xếp chồng, nút xoá nằm cạnh ô đầu tiên; chữ gợi ý trong ô thay cho tiêu đề cột */
+  .row-list :is(.row-list-head, .row-list-row) {
+    grid-template-columns: 1fr 32px;
+  }
+
+  .row-list-row > * {
+    grid-column: 1;
+  }
+
+  .row-list-row > .icon-btn {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .row-list-item {
+    padding-bottom: var(--sp-2);
+    border-bottom: 1px dashed var(--line);
+  }
+}
+
+/* Một mục nội dung trong dàn ý: đóng khung thẻ rõ ràng để dễ phân biệt từng mục */
+.section-item {
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--white);
+  padding: var(--sp-3) var(--sp-4);
+  margin-bottom: var(--sp-3);
+  box-shadow: var(--shadow-card);
+}
+
+.section-item:last-of-type {
+  margin-bottom: 0;
+}
+
+.section-head {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto auto;
+  gap: var(--sp-2);
+  align-items: center;
+}
+
+/* Tên mục sửa ngay tại chỗ: trông như tiêu đề, hiện viền khi rê chuột hoặc đang gõ */
+.section-title {
+  width: 100%;
+  min-width: 0;
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: transparent;
+  font-family: var(--font-sans);
+  font-size: var(--fs-base);
+  font-weight: 600;
+  color: var(--navy);
+}
+
+.section-title:hover {
+  border-color: var(--line);
+}
+
+.section-title:focus {
+  border-color: var(--navy);
+  background: var(--white);
+}
+
+.section-type,
+.section-type-fixed {
+  font-family: var(--font-sans);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.section-type {
+  min-height: 32px;
+  padding: 0 var(--sp-1);
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: transparent;
+  cursor: pointer;
+}
+
+.section-type:hover,
+.section-type:focus {
+  border-color: var(--line-input);
+}
+
+.section-body {
+  padding: var(--sp-3) 0 var(--sp-1);
+  margin-top: var(--sp-2);
+  border-top: 1px solid var(--line);
+}
+
+.section-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--line);
+}
+
+/* Khối con lặp lại trong một mục (từng công việc, từng thẻ năng lực): đóng khung nổi nhẹ */
+.sub-block {
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-hi);
+  padding: var(--sp-3) var(--sp-4);
+  margin-bottom: var(--sp-3);
+}
+
+/* Nhóm việc bên trong công việc: khung trắng gọn bên trong khung công việc */
+.group-block {
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--white);
+  padding: var(--sp-3);
+  margin-bottom: var(--sp-3);
+}
+
+.group-block:last-child {
+  margin-bottom: var(--sp-2);
+}
+
+/* Vị trí con: khung trắng có vạch navy bên trái để thấy thuộc công việc phía trên */
+.nested-block {
+  margin-top: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--navy-100);
+  border-left: 3px solid var(--navy);
+  border-radius: var(--r-md);
+  background: var(--white);
+}
+
+@media (max-width: 640px) {
+  .section-head {
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+  }
+
+  .section-type,
+  .section-type-fixed {
+    grid-column: 2 / -1;
+    grid-row: 2;
+  }
+
+  .section-body {
+    padding-left: 0;
+  }
+}
+
+/* Nền ca-rô thể hiện vùng ảnh gốc trong hộp thoại cắt ảnh đại diện */
+.crop-checkerboard {
+  background-color: var(--soft);
+  background-image:
+    linear-gradient(45deg, var(--line) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--line) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--line) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--line) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}

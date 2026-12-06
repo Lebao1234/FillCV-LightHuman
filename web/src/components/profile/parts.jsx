@@ -1,4 +1,9 @@
-// Các thành phần dùng chung của form chỉnh sửa hồ sơ: nút biểu tượng, ô văn bản tự giãn, bảng dòng
+// Các thành phần dùng chung của form chỉnh sửa hồ sơ: nút biểu tượng, ô văn bản tự giãn, bảng dòng (dựa trên shadcn UI)
+import { useRef } from 'react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
+import { focusAddedBlock } from './focusHelper.js'
 
 const ICON_PATHS = {
   up: <path d="M12 19V5M6 11l6-6 6 6" />,
@@ -28,11 +33,13 @@ export function Icon({ name }) {
 }
 
 // Nút chỉ có biểu tượng: luôn kèm tên đọc được (title + aria-label); `danger` cho nút xoá
-export function IconButton({ icon, label, onClick, disabled = false, danger = false, ...rest }) {
+export function IconButton({ icon, label, onClick, disabled = false, danger = false, className = '', ...rest }) {
   return (
-    <button
+    <Button
       type="button"
-      className={`btn btn-tertiary icon-btn${danger ? ' danger' : ''}`}
+      variant="ghost"
+      size="icon-sm"
+      className={`icon-btn${danger ? ' danger' : ''} ${className}`.trim()}
       onClick={onClick}
       disabled={disabled}
       title={label}
@@ -40,16 +47,22 @@ export function IconButton({ icon, label, onClick, disabled = false, danger = fa
       {...rest}
     >
       <Icon name={icon} />
-    </button>
+    </Button>
   )
 }
 
-// Nút "thêm" dạng chữ, đặt ngay dưới danh sách — chỗ dòng mới sẽ hiện ra
-export function AddButton({ children, onClick }) {
+// Nút "thêm" dạng viền nét đứt rõ ràng, đặt ngay dưới danh sách — chỗ dòng mới sẽ hiện ra
+export function AddButton({ children, onClick, className = '' }) {
   return (
-    <button type="button" className="btn btn-tertiary add-btn" onClick={onClick}>
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className={`mt-1 border-dashed border-line-strong text-navy hover:bg-navy-50 hover:border-navy ${className}`.trim()}
+      onClick={onClick}
+    >
       + {children}
-    </button>
+    </Button>
   )
 }
 
@@ -57,15 +70,15 @@ export function AddButton({ children, onClick }) {
 function rowsFor(value, minRows) {
   const wrapped = String(value || '')
     .split('\n')
-    .reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / 80)), 0)
+    .reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / 72)), 0)
   return Math.min(30, Math.max(minRows, wrapped))
 }
 
-// Ô văn bản nhiều dòng tự giãn theo nội dung: không còn thanh cuộn con bên trong form
+// Ô văn bản nhiều dòng tự giãn theo nội dung dùng shadcn Textarea
 export function AutoTextarea({ value, minRows = 2, className = '', ...rest }) {
   return (
-    <textarea
-      className={`form-textarea auto-grow ${className}`.trim()}
+    <Textarea
+      className={`bg-white leading-relaxed resize-none ${className}`.trim()}
       rows={rowsFor(value, minRows)}
       value={value}
       {...rest}
@@ -73,11 +86,18 @@ export function AutoTextarea({ value, minRows = 2, className = '', ...rest }) {
   )
 }
 
-// Bảng dòng: tiêu đề cột ghi MỘT lần, mỗi dòng là một hàng ô nhập, nút xoá cuối dòng, nút thêm ở dưới.
-// `layout` chọn tỉ lệ cột đã định sẵn trong styles.css (.row-list-<layout>): pair | stat | edu | triple | path
+// Bảng dòng: tiêu đề cột ghi MỘT lần, mỗi dòng là một hàng ô nhập shadcn Input, nút xoá cuối dòng, nút thêm ở dưới.
+// `layout` chọn tỉ lệ cột đã định sẵn trong profile.css (.row-list-<layout>): pair | stat | edu | triple | path
 export function RowList({ layout, columns, rows, onChangeCell, onRemove, onAdd, addLabel, removeLabel = 'Xoá dòng', rowExtra, rowNote }) {
+  const listRef = useRef(null)
+
+  const handleAdd = () => {
+    onAdd?.()
+    focusAddedBlock(listRef.current)
+  }
+
   return (
-    <div className={`row-list row-list-${layout}`}>
+    <div ref={listRef} className={`row-list row-list-${layout}`}>
       {rows.length > 0 && (
         <div className="row-list-head" aria-hidden="true">
           {columns.map((c) => (
@@ -91,10 +111,10 @@ export function RowList({ layout, columns, rows, onChangeCell, onRemove, onAdd, 
         <div key={idx} className="row-list-item">
           <div className="row-list-row">
             {columns.map((c) => (
-              <input
+              <Input
                 key={c.key}
                 type="text"
-                className="form-input"
+                className="bg-white"
                 placeholder={c.placeholder || c.label}
                 aria-label={c.label}
                 value={row[c.key] || ''}
@@ -107,7 +127,7 @@ export function RowList({ layout, columns, rows, onChangeCell, onRemove, onAdd, 
           {rowNote && rowNote(row, idx)}
         </div>
       ))}
-      {onAdd && <AddButton onClick={onAdd}>{addLabel}</AddButton>}
+      {onAdd && <AddButton onClick={handleAdd}>{addLabel}</AddButton>}
     </div>
   )
 }

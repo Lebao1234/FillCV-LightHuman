@@ -17,9 +17,10 @@ from typing import Callable
 
 from pydantic import ValidationError
 
+from services import portrait
 from services.privacy import checks
 from services.extraction import base as extraction
-from services.pdf import render
+from services.pdf import header_footer, render
 from infra.logging_setup import log_error, mask_filename, set_run_id, tag_error
 from infra.settings import extract_max_concurrent, extract_queue_timeout, render_max_concurrent, render_queue_timeout
 from infra.storage import unique_path
@@ -124,7 +125,7 @@ def read_cv(data: bytes, filename: str, project: str, position: str,
             if on_progress:
                 on_progress(len(keys))
             # Dò khuôn mặt (OpenCV) tốn CPU -> chạy TRONG lượt đọc để cũng bị giới hạn số lượt đồng thời
-            photo = render.extract_photo(data, filename)                 # PDF / DOCX / ảnh; lỗi -> None
+            photo = portrait.extract_photo(data, filename)               # PDF / DOCX / ảnh; lỗi -> None
         finally:
             _extract_slots.release()
     except extraction.ExtractionError as e:
@@ -223,7 +224,7 @@ def make_header_footer_pdf(file_bytes: bytes, filename: str, project: str, posit
     try:
         redacted_holder: list[bytes] = []
         with tempfile.TemporaryDirectory() as tmp:
-            p = render.build_header_footer_pdf(
+            p = header_footer.build_header_footer_pdf(
                 file_bytes, filename, project, position, Path(tmp),
                 lang=lang, keep_contact=keep_contact, skip_redact=skip_redact,
                 redacted_out=redacted_holder if (not keep_contact and not skip_redact) else None,
@@ -410,7 +411,7 @@ def _clean_section(sec):
         "cards": [c for c in cards if c["title"] != "" or c["items"]],
         "career_path": _clean_rows(sec.get("career_path", []), ("period", "title", "company")),
         "education": _clean_rows(sec.get("education", []), ("title",), ("detail", "period", "note")),
-        "references": _clean_rows(sec.get("references", []), ("name",), ("title", "company")),
+        "references": _clean_rows(sec.get("references", []), ("name",), ("title", "company", "phone")),
         "jobs": jobs,
     }
 

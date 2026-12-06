@@ -50,8 +50,12 @@ def match_heading(text: str) -> tuple[str, str, str] | None:
 
     def _lookup(raw: str) -> tuple[str, str, str] | None:
         key = norm(raw)
-        return (index.get(key) or index.get(key.replace("&", "va").replace("  ", " "))
-                or index.get(key.replace("&", "and").replace("  ", " ")))
+        return (
+            index.get(key)
+            or index.get(re.sub(r"\s*&\s*", " & ", key))
+            or index.get(re.sub(r"\s*&\s*", " va ", key))
+            or index.get(re.sub(r"\s*&\s*", " and ", key))
+        )
 
     hit = _lookup(cleaned)
     if hit:

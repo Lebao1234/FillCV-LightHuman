@@ -12,6 +12,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from statistics import median
 
+from infra.text_utils import collapse_letter_spacing
 from services.extraction.rules import rulebook
 from services.extraction.rules.pdf_text import Line
 from services.extraction.rules import dates
@@ -46,12 +47,14 @@ def body_size(lines: list[Line]) -> float:
 def heading_of(line: Line) -> tuple[str, str, str, str] | None:
     """'KINH NGHIỆM LÀM VIỆC / WORK EXPERIENCE' -> experience; 'Ngoại ngữ: Tiếng Anh B1' -> languages + phần sau ':'.
     Dòng có ký hiệu đầu dòng ('◆ HỌC VẤN') chỉ là tiêu đề khi in đậm/viết hoa và khớp nguyên dòng."""
-    if len(line.text.split()) > MAX_HEADING_WORDS + 6:
+    max_words = MAX_HEADING_WORDS + (12 if "/" in line.text else 6)
+    if len(line.text.split()) > max_words:
         return None
-    text = line.text.replace("\t", " ").strip()
-    text = re.sub(r"(?<=\b[A-ZÀ-Ỹ])\s+(?=[A-ZÀ-Ỹ]{2,}\b)", "", text)
+    text = collapse_letter_spacing(line.text.replace("\t", " ").strip())
     hit = rulebook.match_heading(text)
     if line.bullet and not (line.bold or line.upper):
+        return None
+    if line.bullet and text.endswith(":") and not line.upper:
         return None
     if hit and len(text.split()) <= MAX_HEADING_WORDS:
         return (*hit, "")
@@ -61,10 +64,19 @@ def heading_of(line: Line) -> tuple[str, str, str, str] | None:
             return (*hit, "")
     if (line.bold or line.upper) and not dates.find_period(text):  # tiêu đề ghép 'KỸ NĂNG & HOẠT ĐỘNG' -> theo vế đầu
         first = re.split(r"\s*/\s*", text)[0]
-        head = re.split(r"\s+(?:&|và|va|and)\s+|\s*&\s*", first, flags=re.IGNORECASE)[0]
-        hit = rulebook.match_heading(head)
-        if hit and head != first and len(head.split()) <= MAX_HEADING_WORDS and len(first.split()) <= MAX_HEADING_WORDS * 2:
+        # Tách bằng "VÀ" / "VA" / "&" / "AND" (không phân biệt hoa thường)
+        parts = re.split(r"\s+(?:&|và|va|and)\s+|\s*&\s*", first, flags=re.IGNORECASE)
+        # Thử vế đầu trước
+        head_first = parts[0] if parts else first
+        hit = rulebook.match_heading(head_first)
+        if hit and head_first != first and len(head_first.split()) <= MAX_HEADING_WORDS and len(first.split()) <= MAX_HEADING_WORDS * 2:
             return (*hit, "")
+        # Nếu vế 1 KHÔNG khớp & vế 2 KHỚP (mapping đến auto/experience) -> theo vế 2
+        if len(parts) >= 2:
+            head_second = parts[1]
+            hit2 = rulebook.match_heading(head_second)
+            if hit2 and hit2[1] in ("auto", "experience") and len(head_second.split()) <= MAX_HEADING_WORDS:
+                return (*hit2, "")
     if line.bullet:
         return None
     if ":" in text:                                                # "Kỹ năng: Excel, Word" (nội dung cùng dòng)
@@ -144,9 +156,23 @@ def split_sections(lines: list[Line]) -> tuple[list[Line], list[RawSection]]:
     body = body_size(lines)
     lines = _join_split_headings(lines, body)
     hits = [heading_of(l) for l in lines]
-    # CV có tiêu đề nổi bật -> dòng khớp từ khoá nhưng trông như thân bài là nhãn trong mục ("Thành tựu:")
-    if any(h and not h[3] and _standout(ln, body) for ln, h in zip(lines, hits)):
-        hits = [h if not h or h[3] or _standout(ln, body) else None for ln, h in zip(lines, hits)]
+    # CV có tiêu đề nổi bật -> CHỈ trong cùng section/cột: dòng khớp từ khoá nhưng KHÔNG nổi bật
+    # là nhãn bên trong mục ("Thành tựu:", "Tin học văn phòng:") chứ không mở mục mới.
+    # Xử lý theo từng cột (col 0, 1, -1) và trang để không lan sang section khác.
+    standout_by_col_page: dict[tuple[int, int], list[int]] = {}  # (col, page) -> list index của standout heading
+    for idx, (ln, h) in enumerate(zip(lines, hits)):
+        if h and not h[3] and _standout(ln, body):
+            standout_by_col_page.setdefault((ln.col, ln.page), []).append(idx)
+
+    # Với mỗi nhóm (cột, trang), chỉ demote các heading nằm GIỮA hai standout heading liên tiếp
+    for (col, page), standout_indices in standout_by_col_page.items():
+        standout_indices.sort()
+        for start_idx, end_idx in zip([-1] + standout_indices, standout_indices + [len(lines)]):
+            # start_idx = standout trước (hoặc -1 = đầu trang/cột), end_idx = standout sau
+            for idx in range(start_idx + 1, end_idx):
+                ln, h = lines[idx], hits[idx]
+                if h and not h[3] and not _standout(ln, body):
+                    hits[idx] = None  # demote thành nội dung trong section của standout heading trước
     # CV có tiêu đề viết HOA (gần như tất cả) -> dòng viết thường khớp từ khoá là một ý trong mục ("Tin học văn phòng"
     # trong mục KỸ NĂNG), không mở mục mới. Cần cho CV đọc bằng OCR: không có cờ đậm và cỡ chữ ước lượng dao động.
     heads = [l for l, h in zip(lines, hits) if h and not h[3]]
@@ -195,14 +221,16 @@ def split_sections(lines: list[Line]) -> tuple[list[Line], list[RawSection]]:
             key, typ, lang, inline = hit
             out.append(RawSection(line.text.split(":")[0].strip() if inline else _clean_title(line.text),
                                   key, typ, lang))
+            target_sec = out[-1]
             if inline:
-                out[-1].lines.append(Line(inline, [], line.x0, line.y0, line.x1, line.y1, line.page, line.size,
-                                          line.col))
+                target_sec.lines.append(Line(inline, [], line.x0, line.y0, line.x1, line.y1, line.page, line.size,
+                                             line.col))
             if line.col == -1:
                 in_col.clear()       # mục mới ngoài vùng 2 cột -> hết phần tiếp nối của các cột trang trước
         elif styles and not in_hero_header and not (out and out[-1].type in ("experience", "personal")) and _looks_like_heading(line, styles, nxt):
             out.append(RawSection(_clean_title(line.text), None, "auto", "?", confidence=0.6,
                                   reason="tiêu đề mục không có trong bảng từ khoá — loại mục được đoán theo nội dung"))
+            target_sec = out[-1]
             if line.col == -1:
                 in_col.clear()
         elif out:
@@ -221,11 +249,11 @@ def split_sections(lines: list[Line]) -> tuple[list[Line], list[RawSection]]:
             continue
         if line.col in (0, 1) and out:
             sec, left, _ = in_col.get(line.col, (None, line.x0, 0))
-            in_col[line.col] = (out[-1], min(left, line.x0) if sec is out[-1] else line.x0, line.page)
+            in_col[line.col] = (target_sec, min(left, line.x0) if sec is target_sec else line.x0, line.page)
     return pre, out
 
 
 # Tiêu đề hiển thị: bỏ dấu ':' cuối, số thứ tự đầu dòng, khoảng trắng thừa
 def _clean_title(text: str) -> str:
     t = re.sub(r"^\s*(?:[0-9]{1,2}|[IVXivx]{1,4})[.)]\s+", "", text.replace("\t", " "))
-    return re.sub(r"\s+", " ", t).strip(" :")
+    return collapse_letter_spacing(re.sub(r"\s+", " ", t).strip(" :"))

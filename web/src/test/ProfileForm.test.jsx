@@ -83,7 +83,8 @@ describe('ProfileForm — thanh lưu', () => {
       ],
     }
     setup({ cv: cvWithSkills, onChangeCv })
-    fireEvent.change(screen.getByLabelText('Định dạng mục'), { target: { value: 'tags' } })
+    fireEvent.click(screen.getByLabelText('Định dạng mục'))
+    fireEvent.click(screen.getByRole('option', { name: 'Từ khóa ngắn (tag)' }))
     expect(onChangeCv).toHaveBeenCalledWith({
       ...cvWithSkills,
       sections: [

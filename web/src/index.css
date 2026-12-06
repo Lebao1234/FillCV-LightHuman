@@ -50,6 +50,26 @@
   --color-transparent: transparent;
   --color-current: currentColor;
 
+  /* Ánh xạ biến ngữ nghĩa cho shadcn/ui từ tokens.css */
+  --color-background: var(--white);
+  --color-foreground: var(--ink);
+  --color-card: var(--white);
+  --color-card-foreground: var(--ink);
+  --color-popover: var(--white);
+  --color-popover-foreground: var(--ink);
+  --color-primary: var(--navy);
+  --color-primary-foreground: var(--white);
+  --color-secondary: var(--soft);
+  --color-secondary-foreground: var(--navy);
+  --color-muted-foreground: var(--muted);
+  --color-accent: var(--navy-50);
+  --color-accent-foreground: var(--navy);
+  --color-destructive: var(--err);
+  --color-destructive-foreground: var(--white);
+  --color-border: var(--line);
+  --color-input: var(--line-input);
+  --color-ring: var(--navy);
+
   --text-xs: var(--fs-xs);
   --text-sm: var(--fs-sm);
   --text-md: var(--fs-md);
@@ -72,5 +92,8 @@
   --font-sans: 'Be Vietnam Pro', system-ui, sans-serif;
 }
 
-/* CSS thành phần cũ nằm ở layer components: utility Tailwind luôn thắng khi cần ghi đè */
-@import './styles.css' layer(components);
+/* CSS thành phần nằm ở layer components (giữ đúng thứ tự ưu tiên): utility Tailwind luôn thắng khi cần ghi đè */
+@import './styles/base.css' layer(components);
+@import './styles/panel.css' layer(components);
+@import './styles/pipeline.css' layer(components);
+@import './styles/profile.css' layer(components);

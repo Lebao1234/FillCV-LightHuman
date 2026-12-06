@@ -27,7 +27,7 @@ describe('Design tokens trong CSS', () => {
     for (const f of [...cssFiles, ...jsxFiles]) {
       const text = readFileSync(f, 'utf8')
       for (const m of text.matchAll(/var\((--[a-z0-9-]+)/g)) {
-        if (!defined.has(m[1])) missing.push(`${f.replace(SRC, '')}: ${m[1]}`)
+        if (!defined.has(m[1]) && !m[1].startsWith('--radix-')) missing.push(`${f.replace(SRC, '')}: ${m[1]}`)
       }
     }
     expect(missing).toEqual([])

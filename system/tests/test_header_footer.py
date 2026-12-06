@@ -8,7 +8,7 @@ from PIL import Image
 from starlette.testclient import TestClient
 
 from api.server import app
-from services.pdf import render
+from services.pdf import header_footer, render
 from services.privacy import checks
 
 
@@ -41,7 +41,7 @@ def test_build_header_footer_pdf_strip_and_keep_contact(tmp_path: Path):
     sample_pdf = _make_sample_pdf()
 
     # 1. Cắt bỏ thông tin liên hệ (mặc định)
-    out_strip = render.build_header_footer_pdf(
+    out_strip = header_footer.build_header_footer_pdf(
         sample_pdf,
         "CV_Nguyen_Van_A.pdf",
         project="Du an Alpha",
@@ -72,7 +72,7 @@ def test_build_header_footer_pdf_strip_and_keep_contact(tmp_path: Path):
     assert pii_item["ok"] is True
 
     # 2. Giữ nguyên thông tin liên hệ
-    out_keep = render.build_header_footer_pdf(
+    out_keep = header_footer.build_header_footer_pdf(
         sample_pdf,
         "CV_Nguyen_Van_A.pdf",
         project="Du an Alpha",
@@ -97,7 +97,7 @@ def test_build_header_footer_pdf_strip_and_keep_contact(tmp_path: Path):
 @pytest.mark.slow
 def test_build_header_footer_from_image(tmp_path: Path):
     png_bytes = _make_sample_png()
-    out_pdf = render.build_header_footer_pdf(
+    out_pdf = header_footer.build_header_footer_pdf(
         png_bytes,
         "cv_anh.png",
         project="Test Image",
@@ -225,7 +225,7 @@ def test_contact_words_detection_for_header_address_and_short_plus84():
         (230, 700, 248, 712, "Chí"),
         (252, 700, 276, 712, "Minh"),
     ]
-    rects = render._find_contact_rects_from_words(words, page_rect, page_idx=0)
+    rects = header_footer._find_contact_rects_from_words(words, page_rect, page_idx=0)
     # Chỉ có đúng 3 vùng liên hệ ở dải đầu trang; không đụng dòng kinh nghiệm y=420 hay tên trường y=700
     assert len(rects) == 3
     assert all(r.y1 < 200 for r in rects)
@@ -255,9 +255,9 @@ def test_plus_amounts_are_not_phone_numbers():
 # Mốc thời gian ở đầu trang 1 ("03/2020 – Nay") không bị coi là địa chỉ; địa chỉ thật và số nhà "12/5" vẫn được che
 def test_date_ranges_at_page_top_are_not_contact_addresses():
     for period in ("03/2020 – Nay", "06/2016 – 02/2020", "01/2019 - 12/2021", "Tháng 3/2020 – nay", "15/08/2020 – 20/12/2021"):
-        assert not render._is_contact_address_segment(period, 0, 0.27, False), period
-    assert render._is_contact_address_segment("12/5 Nguyễn Trãi, Quận 1", 0, 0.27, False)
-    assert render._is_contact_address_segment("Quận Bình Tân, Hồ Chí Minh", 0, 0.2, False)
+        assert not header_footer._is_contact_address_segment(period, 0, 0.27, False), period
+    assert header_footer._is_contact_address_segment("12/5 Nguyễn Trãi, Quận 1", 0, 0.27, False)
+    assert header_footer._is_contact_address_segment("Quận Bình Tân, Hồ Chí Minh", 0, 0.2, False)
 
     page_rect = fitz.Rect(0, 0, 595, 842)
     words = [
@@ -268,7 +268,7 @@ def test_date_ranges_at_page_top_are_not_contact_addresses():
         (50, 260, 90, 272, "Doanh"), (94, 260, 115, 272, "thu"), (119, 260, 145, 272, "tăng"),
         (149, 260, 215, 272, "+20.000.000"), (219, 260, 245, 272, "VNĐ"),
     ]
-    assert render._find_contact_rects_from_words(words, page_rect, page_idx=0) == []
+    assert header_footer._find_contact_rects_from_words(words, page_rect, page_idx=0) == []
 
 
 # PDF scan/ảnh nền tối: che liên hệ bằng OCR và tô đúng màu nền tối quanh vùng chữ
@@ -310,7 +310,7 @@ def test_redact_pdf_contacts_uses_ocr_on_picture_pdf(monkeypatch):
     monkeypatch.setattr(ocr, "_installed_langs", lambda: frozenset({"vie", "eng"}))
     monkeypatch.setattr(ocr, "read_words_exact", _fake_read_words)
 
-    render._redact_pdf_contacts(doc, lang="en")
+    header_footer._redact_pdf_contacts(doc, lang="en")
     assert captured_calls == [("eng", False)]
     pix = doc[0].get_pixmap(dpi=72, alpha=False)
     # Vùng chữ trắng trên dải tối đã bị tô thành màu nền tối (gần 34, 38, 43)
@@ -392,10 +392,10 @@ def test_header_footer_base_pdf_lru_cache(monkeypatch, tmp_path: Path):
         pdfs[0].write_bytes(doc.tobytes())
         doc.close()
 
-    render._hf_base_cache.clear()
+    header_footer._hf_base_cache.clear()
     monkeypatch.setattr(render, "html_to_pdf_batch", _fake_batch)
-    p1 = render._get_header_footer_base_pdf("P1", "LH - CV - Test", 1, "vi")
-    p2 = render._get_header_footer_base_pdf("P1", "LH - CV - Test", 1, "vi")
+    p1 = header_footer._get_header_footer_base_pdf("P1", "LH - CV - Test", 1, "vi")
+    p2 = header_footer._get_header_footer_base_pdf("P1", "LH - CV - Test", 1, "vi")
     assert p1 == p2
     assert len(base_doc_calls) == 1
 

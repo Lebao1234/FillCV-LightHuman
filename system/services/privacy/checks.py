@@ -221,6 +221,9 @@ def scan_pii(data, path: str = "", keep_contact: bool = False) -> list[dict]:
             errors += scan_pii(v, f"{path}[{i}]", keep_contact=keep_contact)
     elif isinstance(data, str):
         for kind, found in scan_text(data, keep_contact=keep_contact):
+            # Nới lỏng SĐT nằm trong mục người tham chiếu/liên hệ (references[].phone)
+            if kind == "Số điện thoại" and ".references[" in path and path.endswith(".phone"):
+                continue
             errors.append({"field": path, "kind": kind, "value": found})
     return errors
 
@@ -269,6 +272,17 @@ def check_fonts(fonts: list[tuple]) -> dict:
             "ok": bool(serif) and not not_embedded, "detail": detail}
 
 
+# Tách phần văn bản thuộc mục người tham chiếu/liên hệ để nới lỏng kiểm tra SĐT trong khối đó
+def _strip_reference_phones(text: str, lang: str = "vi") -> str:
+    # Khối người tham chiếu bắt đầu từ dòng tiêu đề mục tới tiêu đề mục viết hoa kế tiếp, footer hoặc hết văn bản
+    pattern = re.compile(
+        r"(?:^|\n)[ \t]*(?i:NG[UƯ][OỜ]I\s+(?:THAM\s+CHI[EẾ]U|LI[EÊ]N\s+H[EỆ]|GI[OỚ]I\s+THI[EỆ]U)|REFERENCES?)[ \t]*\n.*?"
+        r"(?=\n[ \t]*(?:[A-ZÀ-Ỹ][A-ZÀ-Ỹ0-9\s&/–-]{3,}[ \t]*\n|Hồ sơ do Light Human)|\Z)",
+        re.DOTALL,
+    )
+    return pattern.sub(lambda m: PATTERNS["Số điện thoại"].sub("", m.group(0)), text)
+
+
 # Checklist chất lượng cho PDF thành phẩm
 def scan_pdf(pdf_path: Path, lang: str = "vi", keep_contact: bool = False) -> list[dict]:
     """Checklist cho PDF thành phẩm xuất bằng ngôn ngữ `lang`. Trả [{code, item, ok, detail}]."""
@@ -284,7 +298,7 @@ def scan_pdf(pdf_path: Path, lang: str = "vi", keep_contact: bool = False) -> li
         result.append(check_fonts([f for p in doc for f in p.get_fonts()]))
 
         # 2. Không còn thông tin liên hệ của ứng viên (hoặc giữ nếu keep_contact=True)
-        violations = scan_text(text, keep_contact=keep_contact)
+        violations = scan_text(_strip_reference_phones(text, lang), keep_contact=keep_contact)
         if keep_contact:
             item_desc = "Cho phép thông tin liên hệ (chế độ giữ contact)"
         else:

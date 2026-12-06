@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from statistics import median
 
 from infra.logging_setup import log_error
+from infra.text_utils import fix_glued_punct
 from services.extraction.rules import rulebook
 
 log = logging.getLogger("app")
@@ -101,17 +102,88 @@ def _span_text(span: dict) -> str:
     chars = span.get("chars")
     if not chars:
         return span.get("text") or ""
+    # Tách các ký tự thật (không phải khoảng trắng) và khoảng trắng thật (không phải synthetic)
+    # synthetic=True: khoảng trắng chèn bởi PyMuPDF do letter-spacing; synthetic=False: khoảng trắng người dùng gõ.
+    real_chars = [c for c in chars if not c["c"].isspace()]
+    real_spaces = [c for c in chars if c["c"].isspace() and not c.get("synthetic", False)]
+    synthetic_spaces = [c for c in chars if c["c"].isspace() and c.get("synthetic", False)]
+
+    # Nếu có nhiều khoảng trắng synthetic (letter-spacing), bỏ qua chúng để phân tích khoảng cách thật
+    # Chỉ giữ real_chars + real_spaces để xử lý tiếp — giữ nguyên thứ tự gốc
+    if synthetic_spaces and len(synthetic_spaces) >= len(real_chars) * 0.5:
+        # Letter-spacing mạnh: PyMuPDF chèn synthetic space giữa hầu hết các chữ cái
+        # Loại bỏ synthetic spaces, giữ real_chars và real_spaces theo thứ tự gốc
+        analysis_chars = [c for c in chars if not (c["c"].isspace() and c.get("synthetic", False))]
+        has_real_spaces = len(real_spaces) > 0
+    else:
+        # Bình thường hoặc có explicit spaces: giữ đúng thứ tự ký tự gốc, chỉ bỏ synthetic space
+        analysis_chars = [c for c in chars if not (c["c"].isspace() and c.get("synthetic", False))]
+        has_real_spaces = len(real_spaces) > 0
+
+    if not analysis_chars:
+        return ""
+
     size = float(span.get("size") or 11.0)
     intra_gaps = []
-    for i in range(1, len(chars)):
-        prev_c, cur_c = chars[i - 1], chars[i]
+    letter_spaced_gaps = []
+    for i in range(1, len(analysis_chars)):
+        prev_c, cur_c = analysis_chars[i - 1], analysis_chars[i]
         if prev_c["c"].isspace() or cur_c["c"].isspace():
             continue
         g = cur_c["bbox"][0] - prev_c["bbox"][2]
-        if 0 <= g <= size * 0.10:
+        # Chỉ coi là intra-gap (khoảng cách trong từ) khi RẤT nhỏ (<= 0.02*size ≈ 0.22pt cho 11pt).
+        # Khoảng cách từ chặt (0.3-0.5pt) không được tính vào intra_gaps để tránh làm sai base_gap.
+        if 0 <= g <= size * 0.02:
             intra_gaps.append(g)
-    base_gap = median(intra_gaps) if intra_gaps else 0.0
-    space_thresh = max(size * 0.115, base_gap + size * 0.095)
+        elif size * 0.10 < g <= size * 0.45:
+            letter_spaced_gaps.append(g)
+    has_lower = any(c["c"].islower() for c in analysis_chars if not c["c"].isspace())
+    if intra_gaps and len(intra_gaps) >= len(letter_spaced_gaps):
+        base_gap = median(intra_gaps)
+        # Giảm ngưỡng tối thiểu cho chữ thường (0.025*size ≈ 0.275pt) và offset (0.02*size ≈ 0.22pt)
+        # để bắt được khoảng cách từ rất chặt trong văn bản căn đều.
+        space_thresh = max(size * 0.025, base_gap + size * 0.02) if has_lower else max(size * 0.115, base_gap + size * 0.095)
+    elif len(letter_spaced_gaps) >= 2:
+        # Chữ giãn letter-spacing (vd: "C H U Y Ê N  V I Ê N"): phân tích phân bố khoảng cách
+        # để tách khoảng cách giữa chữ (nhỏ, đều) và khoảng cách giữa từ (lớn hơn đáng kể).
+        base_gap = median(letter_spaced_gaps)
+        # Thu thập tất cả khoảng cách giữa các ký tự không phải khoảng trắng
+        all_gaps = []
+        for i in range(1, len(analysis_chars)):
+            prev_c, cur_c = analysis_chars[i - 1], analysis_chars[i]
+            if prev_c["c"].isspace() or cur_c["c"].isspace():
+                continue
+            g = cur_c["bbox"][0] - prev_c["bbox"][2]
+            if g > 0:
+                all_gaps.append(g)
+        # Nếu có khoảng cách lớn hơn base_gap * 1.5 (ngưỡng phân tách từ), dùng ngưỡng thích nghi
+        large_gaps = [g for g in all_gaps if g > base_gap * 1.5]
+        if large_gaps:
+            # Ngưỡng = trung bình giữa base_gap (khoảng chữ) và min large_gaps (khoảng từ nhỏ nhất)
+            word_gap_min = min(large_gaps)
+            space_thresh = (base_gap + word_gap_min) / 2
+        else:
+            space_thresh = max(size * 0.115, base_gap + size * 0.12)
+    else:
+        space_thresh = size * (0.025 if has_lower else 0.115)
+
+    # Xây dựng text kết quả từ analysis_chars (đã bỏ synthetic spaces)
+    out = [analysis_chars[0]["c"]]
+    for i in range(1, len(analysis_chars)):
+        prev_c, cur_c = analysis_chars[i - 1], analysis_chars[i]
+        ch = cur_c["c"]
+        if (
+            not prev_c["c"].isspace()
+            and not ch.isspace()
+            and unicodedata.category(ch) != "Mn"
+            and ch not in ".,;:!?)]}%'\""
+            and prev_c["c"] not in "([{'\""
+        ):
+            gap = cur_c["bbox"][0] - prev_c["bbox"][2]
+            if gap > space_thresh:
+                out.append(" ")
+        out.append(ch)
+    return "".join(out)
 
     out = [chars[0]["c"]]
     for i in range(1, len(chars)):
@@ -152,6 +224,14 @@ def _vector_bullets(page) -> list[tuple[float, float, float, float]]:
     return dots
 
 
+# Tách dấu câu/ký hiệu bị dính sát chữ khi PDF căn đều hoặc tách span ("CV,dao", "Sở thích:Du lịch", "Tham mưu&Phối hợp", "cơ sở(Hà Nội")
+def _tidy_punct_spacing(text: str) -> str:
+    text = re.sub(r"(?<=[A-Za-zÀ-Ỹà-ỹ0-9]),(?=[A-Za-zÀ-Ỹà-ỹ])", ", ", text)
+    text = re.sub(r"(?<!https)(?<!http):(?=[A-Za-zÀ-Ỹà-ỹ])", ": ", text)
+    text = re.sub(r"(?<=[A-Za-zÀ-Ỹà-ỹ]{2})&(?=[A-Za-zÀ-Ỹà-ỹ]{2})", " & ", text)
+    return re.sub(r"(?<=[A-Za-zÀ-Ỹà-ỹ0-9])\((?=[A-Za-zÀ-Ỹà-ỹ])", " (", text)
+
+
 # Các dòng thô của một trang (mỗi dòng PyMuPDF = 1 dòng, kèm mảnh chữ)
 def _raw_lines(page, page_no: int) -> list[Line]:
     out = []
@@ -164,16 +244,28 @@ def _raw_lines(page, page_no: int) -> list[Line]:
             if not "".join(st for _, st in spans).strip():
                 continue
             parts, text, last_x1, last_size = [], "", None, None
+            # Nếu dòng gồm nhiều span 1 ký tự giãn đều (letter-spacing), nâng ngưỡng tách từ lên trên khoảng giãn chữ
+            span_thresh = None
+            if len(spans) >= 5 and sum(1 for _, st in spans if len(st.strip()) == 1) >= len(spans) * 0.6:
+                ls_gaps = [
+                    spans[k][0]["bbox"][0] - spans[k - 1][0]["bbox"][2]
+                    for k in range(1, len(spans))
+                    if 0 <= spans[k][0]["bbox"][0] - spans[k - 1][0]["bbox"][2] <= spans[k][0]["size"] * 0.45
+                ]
+                if len(ls_gaps) >= 4:
+                    span_thresh = median(ls_gaps) + spans[0][0]["size"] * 0.12
             for s, st in spans:
                 bold, italic = _style(s)
                 if last_x1 is not None:
                     gap = s["bbox"][0] - last_x1
                     ref_size = min(last_size, s["size"]) if last_size else s["size"]
+                    both_upper = not any(c.islower() for c in (text[-3:] + st[:3]))
+                    thresh = span_thresh if span_thresh is not None else ref_size * (0.12 if both_upper else 0.06)
                     if gap > max(s["size"] * 1.5, 12):
                         parts.append(Span("\t"))                  # khoảng cách lớn (cột ngày tháng canh phải)
                         text += "\t"
                     elif (
-                        gap > ref_size * 0.12
+                        gap > thresh
                         and not text.endswith((" ", "\t"))
                         and not st.startswith((" ", "\t", ".", ",", ";", ":", "!", "?", ")", "]", "}", "%"))
                     ):
@@ -185,7 +277,7 @@ def _raw_lines(page, page_no: int) -> list[Line]:
                 last_size = s["size"]
             x0, y0, x1, y1 = ln["bbox"]
             size = max(s["size"] for s, _ in spans)
-            out.append(Line(text, parts, x0, y0, x1, y1, page_no, round(size, 1)))
+            out.append(Line(_tidy_punct_spacing(text), parts, x0, y0, x1, y1, page_no, round(size, 1)))
     dots = _vector_bullets(page)
     if dots:
         for ln in out:
@@ -241,10 +333,16 @@ def _merge_same_row(lines: list[Line]) -> list[Line]:
         same_row = (prev is not None and _col_key(prev) == _col_key(ln)
                     and abs((prev.y0 + prev.y1) / 2 - (ln.y0 + ln.y1) / 2) < y_tol)
         if same_row and ln.x0 >= prev.x1 - min(prev.size, ln.size) * 0.2:
+            letter_spaced = (
+                len(ln.text.strip()) == 1
+                and ln.text.strip().isalpha()
+                and ln.x0 - prev.x1 <= ln.size * 0.35
+                and (len(prev.text.strip()) == 1 or (len(prev.text) >= 2 and prev.text[-1].isalpha()))
+            )
             sep = (
                 "\t"
                 if ln.x0 - prev.x1 > max(ln.size * 1.5, 12)
-                else ("" if prev.text.endswith(" ") or ln.text.startswith(" ") else " ")
+                else ("" if letter_spaced or prev.text.endswith(" ") or ln.text.startswith(" ") else " ")
             )
             if bullet_pair:
                 sep = " "                                          # "•" tách riêng một khối với nội dung
@@ -571,7 +669,12 @@ def finalize_lines(lines: list[Line], info: dict, source: str = "pdf") -> tuple[
     for l in lines:
         l.text = l.text.replace(" ", " ")
         _strip_bullet(l)
-        l.text = re.sub(r"[ ]{2,}", " ", l.text).strip(" ")
+        if _PUA.search(l.text):
+            l.text = _PUA.sub("", l.text)
+            for sp in l.spans:
+                if _PUA.search(sp.text):
+                    sp.text = _PUA.sub("", sp.text)
+        l.text = fix_glued_punct(re.sub(r"[ ]{2,}", " ", l.text).strip(" "))
     lines = _attach_lone_bullets(lines)
     info.pop("_gutter", None)
     return [l for l in lines if l.text.strip()], info
@@ -647,4 +750,4 @@ def marked_text(ln: Line) -> str:
             text += f"{lead}**{core}**{trail}"
         else:
             text += chunk
-    return re.sub(r"[ ]{2,}", " ", text.replace("\t", " ")).strip()
+    return _tidy_punct_spacing(re.sub(r"[ ]{2,}", " ", text.replace("\t", " ")).strip())

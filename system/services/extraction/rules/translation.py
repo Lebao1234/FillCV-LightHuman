@@ -18,8 +18,13 @@ from services.extraction.rules import dates
 _VI = re.compile(r"[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]", re.IGNORECASE)
 _WORD = re.compile(r"[A-Za-z]+")
 _SLASH = re.compile(r"\s*/\s*")
-MIN_PAIRS = 6                 # ít hơn số cặp Việt–Anh này -> không phải CV dịch theo dòng
-MIN_PAIR_RATIO = 0.1          # ... hoặc số cặp < 10% số dòng
+
+# Ngưỡng nhận diện CV dịch theo dòng (bilingual) — đọc từ config [translation]
+def _min_pairs() -> int:
+    return rulebook.rules()["translation"].get("min_pairs", 6)
+
+def _min_pair_ratio() -> float:
+    return rulebook.rules()["translation"].get("min_pair_ratio", 0.1)
 
 
 # Có chữ cái mang dấu tiếng Việt không
@@ -161,7 +166,7 @@ def _continues(l: Line, prev: Line | None) -> bool:
 def clean_lines(lines: list[Line]) -> tuple[list[Line], bool, int]:
     """Tiêu đề mục không bị bỏ (chỉ cắt phần "/ tiếng Anh"). Dòng tiếp nối của một đoạn tiếng Anh (không dấu, cùng
     cột, sát dòng trước, không thụt ra) cũng bị bỏ dù không có từ tiếng Anh nào."""
-    translated = _pair_count(lines) >= max(MIN_PAIRS, MIN_PAIR_RATIO * len(lines))
+    translated = _pair_count(lines) >= max(_min_pairs(), _min_pair_ratio() * len(lines))
     out: list[Line] = []
     dropped = 0
     prev_en: Line | None = None                    # dòng vừa bỏ / vừa cắt đuôi tiếng Anh

@@ -57,7 +57,8 @@ def build_stats(cv: dict, today: date, lang: str) -> tuple[list[dict], list[str]
     if mgr >= 12:
         stats.append({"value": f"{mgr // 12} {'years' if en else 'năm'}",
                       "label": "Management experience" if en else "Kinh nghiệm quản lý"})
-    companies = {rulebook.norm(c) for c, *_ in jobs if c}
+    school_words = rulebook.rules()["education"]["school_words"]
+    companies = {rulebook.norm(c) for c, *_ in jobs if c and not rulebook.contains_any(c, school_words)}
     if len(companies) >= 2:
         stats.append({"value": str(len(companies)), "label": "Companies" if en else "Doanh nghiệp đã làm việc"})
     degree = highest_degree(cv, lang)

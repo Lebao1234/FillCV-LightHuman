@@ -1,4 +1,7 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import PortraitEditor from './PortraitEditor.jsx'
 import GeneralInfoEditor from './GeneralInfoEditor.jsx'
 import StatsEditor from './StatsEditor.jsx'
@@ -15,6 +18,7 @@ import {
 
 import Field from '../Field.jsx'
 import { IconButton } from './parts.jsx'
+import { focusAddedBlock } from './focusHelper.js'
 const EDITORS_MAP = {
   text: TextSection,
   bullets: BulletsSection,
@@ -29,12 +33,12 @@ const EDITORS_MAP = {
 const SECTION_TYPE_LABELS = {
   experience: 'Kinh nghiệm làm việc',
   education: 'Học vấn & bằng cấp',
-  career_path: 'Lộ trình nghề nghiệp',
-  cards: 'Thẻ năng lực',
-  bullets: 'Gạch đầu dòng',
-  text: 'Đoạn văn tự do',
-  tags: 'Thẻ kỹ năng',
-  references: 'Người tham chiếu',
+  career_path: 'Quá trình công tác (tóm tắt)',
+  cards: 'Nhóm mục có tiêu đề',
+  bullets: 'Danh sách gạch đầu dòng',
+  text: 'Đoạn văn mô tả',
+  tags: 'Từ khóa ngắn (tag)',
+  references: 'Người tham chiếu / Liên hệ',
 }
 
 const CONVERTIBLE_TYPES = ['tags', 'bullets', 'cards', 'text']
@@ -94,6 +98,7 @@ export default function ProfileForm({
 }) {
   const [openSections, setOpenSections] = useState({})
   const [newType, setNewType] = useState('experience')
+  const sectionsContainerRef = useRef(null)
 
   const toggleSection = (idx) => {
     setOpenSections((prev) => ({ ...prev, [idx]: !prev[idx] }))
@@ -136,6 +141,7 @@ export default function ProfileForm({
     }
     onChangeCv({ ...cv, sections: [...sections, baseSec] })
     setOpenSections((prev) => ({ ...prev, [sections.length]: true }))
+    focusAddedBlock(sectionsContainerRef.current, '.section-item:last-of-type .section-title')
   }
 
   return (
@@ -209,7 +215,7 @@ export default function ProfileForm({
       <StatsEditor cv={cv} onChange={onChangeCv} />
 
       {/* Danh sách các mục nội dung: mỗi mục là một dòng trong dàn ý, tiêu đề sửa ngay tại chỗ */}
-      <section className="form-block">
+      <section ref={sectionsContainerRef} className="form-block">
         <h3>Các mục nội dung</h3>
         <p className="form-hint">Thứ tự ở đây là thứ tự các mục trong bản PDF.</p>
 
@@ -227,27 +233,27 @@ export default function ProfileForm({
                   aria-expanded={isOpen}
                   onClick={() => toggleSection(idx)}
                 />
-                <input
+                <Input
                   type="text"
-                  className="section-title"
+                  className="section-title border-transparent bg-transparent shadow-none"
                   placeholder="Tên mục"
                   aria-label="Tiêu đề mục"
                   value={sec.title || ''}
                   onChange={(e) => updateSection(idx, { ...sec, title: e.target.value })}
                 />
                 {convertible ? (
-                  <select
-                    className="section-type"
-                    aria-label="Định dạng mục"
-                    value={sec.type}
-                    onChange={(e) => updateSection(idx, convertSectionType(sec, e.target.value))}
-                  >
-                    {CONVERTIBLE_TYPES.map((t) => (
-                      <option key={t} value={t}>
-                        {SECTION_TYPE_LABELS[t]}
-                      </option>
-                    ))}
-                  </select>
+                  <Select value={sec.type} onValueChange={(val) => updateSection(idx, convertSectionType(sec, val))}>
+                    <SelectTrigger size="sm" className="section-type bg-white" aria-label="Định dạng mục">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {CONVERTIBLE_TYPES.map((t) => (
+                        <SelectItem key={t} value={t}>
+                          {SECTION_TYPE_LABELS[t]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 ) : (
                   <span className="section-type-fixed">{SECTION_TYPE_LABELS[sec.type] || sec.type}</span>
                 )}
@@ -275,23 +281,23 @@ export default function ProfileForm({
         {/* Thêm mục mới: đặt cuối danh sách, đúng chỗ mục mới sẽ hiện ra */}
         <div className="section-add">
           <label htmlFor="new-section-type" className="text-sm text-muted">
-            Thêm mục mới kiểu
+            Thêm mục mới dạng
           </label>
-          <select
-            id="new-section-type"
-            className="form-input w-auto"
-            value={newType}
-            onChange={(e) => setNewType(e.target.value)}
-          >
-            {Object.entries(SECTION_TYPE_LABELS).map(([k, label]) => (
-              <option key={k} value={k}>
-                {label}
-              </option>
-            ))}
-          </select>
-          <button type="button" className="btn btn-secondary" onClick={addSection}>
-            Thêm mục
-          </button>
+          <Select value={newType} onValueChange={setNewType}>
+            <SelectTrigger id="new-section-type" className="w-auto min-w-52 bg-white">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(SECTION_TYPE_LABELS).map(([k, label]) => (
+                <SelectItem key={k} value={k}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button type="button" variant="secondary" onClick={addSection}>
+            + Thêm mục
+          </Button>
         </div>
       </section>
 

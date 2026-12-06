@@ -521,6 +521,32 @@ def _key(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+# Chuẩn hoá một số viết tắt/thuật ngữ tiếng Việt hay bị Opus-MT dịch lệch nghĩa trước khi đưa vào bộ dịch vi -> en
+_VI_EN_PRE_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bBan\s+(?:tổng\s+)?GĐ\b|\bBGĐ\b"), "Board of Directors"),
+    (re.compile(r"\bcty\b", re.IGNORECASE), "company"),
+    (re.compile(r"\bBP\b"), "department"),
+    (re.compile(r"\bTNCN\b"), "personal income tax"),
+    (re.compile(r"\bTNDN\b"), "corporate income tax"),
+    (re.compile(r"\bThu\s*[–-]\s*Chi\b", re.IGNORECASE), "revenue and expenditure"),
+    (re.compile(r"\bbộ máy kế toán\b", re.IGNORECASE), "accounting system"),
+    (re.compile(r"\bkế toán tổng hợp\b", re.IGNORECASE), "general accounting"),
+    (re.compile(r"\bkế toán quản trị\b", re.IGNORECASE), "management accounting"),
+    (re.compile(r"\bkế toán kho\b", re.IGNORECASE), "warehouse accounting"),
+    (re.compile(r"\bcác công việc phát sinh(?:\s+khác)?\b", re.IGNORECASE), "other ad-hoc tasks"),
+    (re.compile(r"\bchuyên ngành\b", re.IGNORECASE), "major"),
+    (re.compile(r"\bcân đối\b", re.IGNORECASE), "balance"),
+)
+
+
+# Thay các viết tắt/thuật ngữ nội bộ tiếng Việt trước khi dịch máy sang tiếng Anh
+def _pre_normalize_vi(text: str) -> str:
+    out = text
+    for pat, repl in _VI_EN_PRE_RULES:
+        out = pat.sub(repl, out)
+    return out
+
+
 # Dịch danh sách đoạn (đã khử trùng, có nhớ tạm) bằng bộ dịch
 def _translate_texts(engine: Engine, texts: list[str], target: str = "en") -> dict[str, str]:
     out: dict[str, str] = {}
@@ -533,7 +559,7 @@ def _translate_texts(engine: Engine, texts: list[str], target: str = "en") -> di
             else:
                 pending.append(t)
     if pending:
-        pieces = [(t, _split_long(t)) for t in pending]
+        pieces = [(t, _split_long(_pre_normalize_vi(t) if target == "en" else t)) for t in pending]
         flat = [p for _, ps in pieces for p in ps]
         translated = engine.translate(flat, target=target)
         if len(translated) != len(flat):

@@ -60,9 +60,18 @@ def parse_point(text: str, is_end: bool = False) -> tuple[int, int] | None:
     return year, 12 if is_end else 1
 
 
+# Từ khóa ngữ cảnh cho mốc đơn (chỉ nhận năm đơn khi có từ khóa này gần đó)
+_SINGLE_CONTEXT = re.compile(
+    r"(?i)(?:năm|year|graduated|t[oô]t\s+nghi[ëe]p|c[âa]p|n[ăa]m\s+t[oô]t\s+nghi[ëe]p|n[ăa]m\s+c[âa]p|"
+    r"sinh\s+n[ăa]m|born|n[ăa]m\s+sinh|kh[oô]i|kh[oô]i\s+n[ăa]m|th[oô]ng\s+n[ăa]m|"
+    r"ch[ưu]ng\s+nh[âa]n|certificate|cert|gi[ảa]i|award|prize|cu[oọ]c\s+thi|contest|competition|"
+    r"ho[àa]n\s+th[àa]nh|completed|finish|kh[oô]a\s+h[oọ]c|course|training|hu[âa]n\s+luyi[êe]n|"
+    r"d[uự]\s+[aá]n|du\s+an|project)"
+)
+
 # Tìm khoảng thời gian (ưu tiên dạng "từ – đến") trong một dòng; không có -> None
 def find_period(text: str, today: date | None = None) -> Period | None:
-    """Khoảng có điểm đầu/cuối hợp lệ (đầu <= cuối). Không có khoảng thì nhận MỘT mốc đơn (vd năm tốt nghiệp)."""
+    """Khoảng có điểm đầu/cuối hợp lệ (đầu <= cuối). Không có khoảng thì nhận MỘT mốc đơn (vd năm tốt nghiệp) — CHỈ khi có ngữ cảnh hoặc căn tab cuối dòng."""
     today = today or date.today()
     for m in _RANGE.finditer(text or ""):
         a = parse_point(m.group("a"))
@@ -76,7 +85,12 @@ def find_period(text: str, today: date | None = None) -> Period | None:
     if m:
         a = parse_point(m.group("a"))
         if a:
-            return Period(m.group("a").strip(), a, a, m.span(), False, False)
+            # Kiểm tra ngữ cảnh: năm đơn phải có từ khóa gần đó hoặc đứng sau tab ở cuối dòng (căn phải trong Kinh nghiệm/Dự án)
+            span_start, span_end = m.span()
+            context_window = text[max(0, span_start - 30):span_end + 30]
+            tab_aligned = bool(re.search(r"\t\s*$", text[:span_start])) and not text[span_end:].strip() and a[0] <= today.year
+            if _SINGLE_CONTEXT.search(context_window) or tab_aligned:
+                return Period(m.group("a").strip(), a, a, m.span(), False, False)
     return None
 
 

@@ -90,6 +90,7 @@ class Reference(_Base):
     name: str
     title: Optional[str] = None
     company: Optional[str] = None
+    phone: Optional[str] = None
 
 
 SectionType = Literal[

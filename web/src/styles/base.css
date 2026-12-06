@@ -1,0 +1,264 @@
+/* Reset và cấu hình cơ bản */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* Phục hồi kiểu chữ mà preflight của Tailwind đã reset: tiêu đề nhỏ và khối pre/code dùng cùng một họ font */
+h3,
+h4 {
+  margin: 0;
+  font-size: var(--fs-base);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* Ô chọn (radio, checkbox): to vừa đủ để bấm, dùng màu thương hiệu */
+input[type='radio'],
+input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  accent-color: var(--navy);
+}
+
+pre,
+code,
+kbd,
+samp {
+  font-family: inherit;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-sans);
+  font-size: var(--fs-base);
+  color: var(--ink);
+  background-color: var(--white);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+.block-container {
+  padding: var(--sp-5) var(--sp-6) var(--sp-6);
+  max-width: 1480px;
+  margin: 0 auto;
+}
+
+/* Header */
+.lh-top {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: var(--sp-6);
+  padding: 0 0 var(--sp-4);
+  border-bottom: 1px solid var(--line);
+  margin-bottom: var(--sp-5);
+}
+
+.lh-top img {
+  height: 46px;
+  display: block;
+}
+
+.lh-top .id {
+  display: flex;
+  gap: var(--sp-6);
+  align-items: center;
+}
+
+.lh-top .sep {
+  height: 28px;
+  width: 1px;
+  background: var(--line);
+}
+
+.lh-top .name {
+  font-weight: 600;
+  color: var(--ink);
+  font-size: var(--fs-lg);
+  letter-spacing: -0.01em;
+}
+
+.lh-top .name small {
+  display: block;
+  color: var(--faint);
+  font-weight: 400;
+  font-size: var(--fs-sm);
+}
+
+/* Bố cục 2 cột chính */
+.app-grid {
+  display: grid;
+  grid-template-columns: 5fr 7fr;
+  gap: var(--sp-6);
+  align-items: start;
+}
+
+@media (max-width: 640px) {
+  .block-container {
+    padding: var(--sp-4) var(--sp-4) var(--sp-5);
+  }
+
+  .lh-top {
+    grid-template-columns: 1fr;
+    gap: var(--sp-3);
+  }
+
+  .lh-top .sep {
+    display: none;
+  }
+}
+
+@media (max-width: 1024px) {
+  .app-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Tiêu đề panel */
+.lh-ph {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 40px;
+  margin: 0 0 var(--sp-3);
+}
+
+.lh-ph .h {
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  color: var(--navy);
+  letter-spacing: -0.01em;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.form-label {
+  font-size: var(--fs-md);
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.form-input,
+.form-textarea {
+  width: 100%;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line-input);
+  border-radius: var(--r-md);
+  font-family: var(--font-sans);
+  font-size: var(--fs-base);
+  color: var(--ink);
+  background: var(--white);
+  transition: border-color var(--dur-fast) var(--ease);
+}
+
+.form-input:focus,
+.form-textarea:focus {
+  border-color: var(--navy);
+}
+
+.form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-3);
+}
+
+.dropzone {
+  border: 1px dashed var(--line-strong);
+  background: var(--soft);
+  border-radius: var(--r-md);
+  padding: var(--sp-4);
+  text-align: center;
+  cursor: pointer;
+  transition:
+    background var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
+}
+
+.dropzone:hover {
+  background: var(--navy-50);
+  border-color: var(--navy);
+}
+
+/* Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-4);
+  border-radius: var(--r-md);
+  font-family: var(--font-sans);
+  font-size: var(--fs-base);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  min-height: 36px;
+  border: 1px solid transparent;
+  transition:
+    transform var(--dur-fast) var(--ease),
+    background var(--dur-fast) var(--ease);
+}
+
+.btn:active {
+  transform: scale(0.98);
+}
+
+/* Nút bị khoá: đổi hẳn màu nền/chữ (không làm mờ) để chữ vẫn đọc được */
+.btn:disabled {
+  cursor: not-allowed;
+  transform: none;
+  color: var(--faint);
+}
+
+.btn-primary:disabled {
+  background: var(--navy-100);
+  color: var(--muted);
+}
+
+.btn-primary {
+  background: var(--navy);
+  color: var(--white);
+}
+
+.btn-primary:hover:not(:disabled) {
+  opacity: 0.92;
+}
+
+.btn-secondary {
+  background: var(--soft);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--line);
+}
+
+/* Nút phụ nhỏ (thêm dòng, lên/xuống, xoá): vùng bấm tối thiểu 32x32 để không bấm trượt */
+.btn-tertiary {
+  background: transparent;
+  color: var(--muted);
+  padding: var(--sp-1) var(--sp-2);
+  font-size: var(--fs-sm);
+  min-height: 32px;
+  min-width: 32px;
+}
+
+.btn-tertiary:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--soft);
+}
+
+.btn-block {
+  width: 100%;
+}
+

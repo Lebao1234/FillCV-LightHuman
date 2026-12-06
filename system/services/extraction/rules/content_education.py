@@ -1,0 +1,275 @@
+# Bộ dựng mục học vấn / chứng chỉ từ danh sách ý hoặc từ bảng 2 cột.
+from datetime import date
+import re
+
+from infra.text_utils import tidy_inline
+from services.extraction.rules import dates, rulebook
+from services.extraction.rules.content_base import Built, Item, cut_period, label_in, label_of, parts_of
+from services.extraction.rules.sections import RawSection
+
+_EDU_NOTE_RE = re.compile(
+    r"^(?:tot\s+nghiep\s+loai|loai\s+tot\s+nghiep|xep\s+loai|tot\s+nghiep|loai|xep\s+loai\s+tot\s+nghiep|"
+    r"gpa|diem|hoc\s+bong|thanh\s+tich|giai\s+thuong|"
+    r"hoan\s+thanh|honors?|awards?|scholarship|classification|grade|distinction|merit)\b",
+    re.IGNORECASE,
+)
+
+
+# Nhãn trong mục học vấn -> (loại degree | major | school, nhãn, nội dung)
+def _edu_label(text: str) -> tuple[str, str, str] | None:
+    lab = label_of(text)
+    if not lab:
+        return None
+    edu = rulebook.rules()["education"]
+    for kind in ("degree", "major", "school"):
+        if label_in(lab[0], edu[f"{kind}_labels"]):
+            return kind, lab[0], lab[1]
+    return None
+
+
+# Bỏ mọi khoảng thời gian + chữ "năm/year" đứng thừa; trả (phần chữ còn lại, khoảng thời gian đầu tiên)
+def _cut_dates(text: str, today: date) -> tuple[str, dates.Period | None]:
+    """'Năm 2008\tChuyên ngành: Kế toán năm 2008' -> ('Chuyên ngành: Kế toán', 2008)."""
+    first = None
+    for _ in range(3):
+        text, p = cut_period(text, today)
+        if not p:
+            break
+        first = first or p
+    text = re.sub(r"(?i)(?:^|(?<=\s))(?:vào năm|năm|nam|year)\s*(?=$|[\t.,;])", " ", text)
+    return re.sub(r"\s{2,}", " ", text.replace("\t", " ")).strip(" .,;–-"), first
+
+
+# Tách "<văn bằng> tại <trường>" -> (văn bằng, trường)
+def _split_at(text: str) -> tuple[str, str | None]:
+    words = rulebook.rules()["education"]["at_words"]
+    m = re.search(r"\s+(?:" + "|".join(re.escape(w) for w in words) + r")\s+", text)
+    if not m or m.start() == 0:
+        return text, None
+    return text[:m.start()].strip(), text[m.end():].strip() or None
+
+
+# Tách chuỗi học vấn theo tab/|/·; chỉ tách theo " - " khi không cắt ngang tên trường học
+def _edu_parts(text: str) -> list[str]:
+    edu = rulebook.rules()["education"]
+    out: list[str] = []
+    for chunk in re.split(r"\s*(?:\t+|\s\|\s|\||·|•)\s*", text or ""):
+        chunk = chunk.strip(" ,;:")
+        if not chunk:
+            continue
+        sub = re.split(r"\s+[–—-]\s+", chunk)
+        if (len(sub) >= 2 and rulebook.contains_any(sub[0], edu["school_words"])
+                and not any(rulebook.contains_any(s, edu["degree_words"]) or _edu_label(s)
+                            or _EDU_NOTE_RE.match(rulebook.norm(s)) for s in sub[1:])):
+            out.append(chunk)
+        else:
+            out.extend(s.strip(" ,;:") for s in sub if s.strip(" ,;:"))
+    return out
+
+
+# Dựng một mục văn bằng từ các phần đã gom: (chữ, nhãn) + khoảng thời gian
+def _edu_entry(pieces: list[tuple[str, tuple | None]], period: dates.Period | None) -> dict | None:
+    """Tên bằng = phần đầu tiên là nhãn 'Bằng cấp:' có nội dung, hoặc chữ thường không chỉ là tên trường."""
+    edu = rulebook.rules()["education"]
+    major = next((lab for _, lab in pieces if lab and lab[0] == "major" and lab[2]), None)
+    details = [lab[2] for _, lab in pieces if lab and lab[0] == "school" and lab[2]]
+    notes: list[str] = []
+    title = None
+    for text, lab in pieces:
+        if lab:
+            if lab[0] == "degree" and lab[2] and title is None:
+                title = lab[2]
+            continue
+        head, school = _split_at(re.sub(r"^\d{1,2}[.)]\s+", "", text))
+        if _EDU_NOTE_RE.match(rulebook.norm(head)):
+            notes.append(head)
+            continue
+        if title is None:
+            parts = _edu_parts(head) or [head]
+            deg = next((x for x in parts if rulebook.contains_any(x, edu["degree_words"])), None)
+            not_school = next(
+                (x for x in parts if not rulebook.contains_any(x, edu["school_words"]) and not _EDU_NOTE_RE.match(rulebook.norm(x))),
+                None,
+            )
+            title = deg or not_school
+            for x in parts:
+                if x == title:
+                    continue
+                if _EDU_NOTE_RE.match(rulebook.norm(x)):
+                    notes.append(x)
+                else:
+                    details.append(x)
+        else:
+            for x in (_edu_parts(head) or [head]):
+                if _EDU_NOTE_RE.match(rulebook.norm(x)):
+                    notes.append(x)
+                else:
+                    details.append(x)
+        if school:
+            details.append(school)
+    if major:
+        title = f"{title}, {major[1].lower()} {major[2]}" if title else major[2]
+    if not title and details:
+        title = details.pop(0)
+    if not title:
+        return None
+    return {
+        "title": tidy_inline(title),
+        "detail": tidy_inline(" – ".join(d for d in details if d)) or None,
+        "period": period.text if period else None,
+        "note": tidy_inline(" – ".join(n for n in notes if n)) or None,
+    }
+
+
+# Học vấn dạng bảng "nội dung trước, ngày ở ô bên cạnh": ngày đứng riêng gắn vào văn bằng ngay trên
+def _education_content_led(infos: list[tuple[Item, str, dates.Period | None]]) -> list[dict]:
+    entries: list[dict] = []
+    prev_x = None
+    for it, rest, p in infos:
+        if not rest.strip(" :"):
+            if not p:
+                continue
+            if entries and entries[-1]["period"] is None:
+                entries[-1]["period"] = p
+            elif not (entries and entries[-1]["period"].text == p.text):
+                entries.append({"pieces": [], "period": p})
+            continue
+        lab = _edu_label(rest)
+        edu_rules = rulebook.rules()["education"]
+        is_note = bool(_EDU_NOTE_RE.match(rulebook.norm(rest)))
+        is_deg_cont = bool(
+            entries
+            and p is None
+            and rulebook.contains_any(rest, edu_rules["degree_words"])
+            and not any(rulebook.contains_any(pt, edu_rules["degree_words"]) for pt, _ in entries[-1]["pieces"])
+        )
+        new = not entries or (
+            bool(entries[-1]["pieces"]) and not lab and not is_note and not is_deg_cont and (
+                it.bullet or it.first.bold or (prev_x is not None and it.first.x0 < prev_x - 20)
+                or (p is not None and entries[-1]["period"] is not None)
+            )
+        )
+        if new:
+            entries.append({"pieces": [], "period": None})
+        entries[-1]["pieces"].append((rest, lab))
+        if p and entries[-1]["period"] is None:
+            entries[-1]["period"] = p
+        prev_x = it.first.x0
+    return [e for e in (_edu_entry(x["pieces"], x["period"]) for x in entries) if e]
+
+
+# Dựng mục học vấn: mỗi văn bằng một dòng (tên bằng – nơi cấp, năm, ghi chú thành tích nếu có)
+def build_education(raw: RawSection, items: list[Item], today: date) -> Built:
+    """Ý mới bắt đầu ở dòng có năm, gạch đầu dòng hoặc dòng đậm; dòng tiếp theo không có năm -> nối chi tiết."""
+    infos = [(it, *_cut_dates(it.first.text if len(it.lines) == 1 else it.plain, today)) for it in items]
+    first = next((x for x in infos if x[1].strip(" :")), None)
+    if first is not None and first[2] is None and any(not r.strip(" :") and p for _, r, p in infos):
+        built = Built({"type": "education", "title": raw.title, "education": _education_content_led(infos)})
+        for n, e in enumerate(built.section["education"]):
+            if not e["period"]:
+                built.confidence[f"education[{n}]"] = 0.65
+        return built
+    entries: list[list[Item]] = []
+    for it in items:
+        it_period = dates.find_period(it.plain, today)
+        if not entries or (it.bullet and not _edu_label(it.plain)) or it.first.bold or it_period:
+            if (
+                entries and not it.bullet and not it_period and len(entries[-1]) == 1
+                and dates.find_period(entries[-1][0].plain, today)
+                and not entries[-1][0].plain.strip(" 0123456789/–-")
+            ):
+                entries[-1].append(it)
+                continue
+            prev_has_period = bool(entries and any(dates.find_period(prev.plain, today) for prev in entries[-1]))
+            rest_no_date = _cut_dates(it.first.text if len(it.lines) == 1 else it.plain, today)[0].strip(" :") if it_period else ""
+            if (
+                entries
+                and not it.bullet
+                and it_period
+                and not prev_has_period
+                and (not rest_no_date or label_of(rest_no_date) or _edu_label(rest_no_date))
+            ):
+                entries[-1].append(it)
+                continue
+            is_cert_line = it.plain.lower().startswith(("chứng nhận", "chung nhan", "chứng chỉ", "chung chi", "certificate"))
+            if (
+                entries
+                and not it_period
+                and not is_cert_line
+                and (
+                    label_of(it.plain)
+                    or _EDU_NOTE_RE.match(rulebook.norm(it.plain))
+                    or (
+                        rulebook.contains_any(it.plain, rulebook.rules()["education"]["degree_words"])
+                        and not any(
+                            rulebook.contains_any(
+                                p.plain,
+                                ["cu nhan", "ky su", "thac si", "tien si", "cao dang", "trung cap",
+                                 "bachelor", "master", "mba", "msc", "phd"],
+                            )
+                            for p in entries[-1]
+                        )
+                    )
+                )
+            ):
+                entries[-1].append(it)
+                continue
+            entries.append([it])
+        else:
+            entries[-1].append(it)
+    built = Built({"type": "education", "title": raw.title, "education": []})
+    for group in entries:
+        text = " | ".join(i.first.text if len(i.lines) == 1 else i.plain for i in group)
+        rest, p = cut_period(text, today)
+        parts = _edu_parts(rest)
+        if not parts:
+            continue
+        edu = rulebook.rules()["education"]
+        deg = next((x for x in parts if rulebook.contains_any(x, edu["degree_words"])), None)
+        not_school = next(
+            (x for x in parts if not rulebook.contains_any(x, edu["school_words"]) and not _edu_label(x) and not label_of(x)),
+            None,
+        )
+        title = deg or not_school or parts[0]
+        rest_parts = [x for x in parts if x != title]
+        detail_parts = [x for x in rest_parts if not _EDU_NOTE_RE.match(rulebook.norm(x))]
+        note_parts = [x for x in rest_parts if _EDU_NOTE_RE.match(rulebook.norm(x))]
+        detail = " – ".join(detail_parts) or None
+        note = " – ".join(note_parts) or None
+        built.section["education"].append({"title": title, "detail": detail, "period": p.text if p else None, "note": note})
+        if not p:
+            built.confidence[f"education[{len(built.section['education']) - 1}]"] = 0.65
+    return built
+
+
+# Dựng mục học vấn từ bảng 2 cột (cột trái: bằng cấp/chuyên ngành/trường; cột phải: mô tả)
+def build_education_table(raw: RawSection, rows: list[dict], today: date) -> Built:
+    edu_rules = rulebook.rules()["education"]
+    entries: list[dict] = []
+    confidence: dict[str, float] = {}
+    for row in rows:
+        left_parts = [t for t, _ in row["left"] if t]
+        right_text = " ".join(t for t, _ in row["right"] if t).strip()
+        combined = " | ".join(left_parts + ([right_text] if right_text else []))
+        _, p = cut_period(combined, today)
+        cleaned_left = [c for c in (_cut_dates(part, today)[0] for part in left_parts) if c]
+        cleaned_right = _cut_dates(right_text, today)[0] if right_text else ""
+        if not cleaned_left and not cleaned_right:
+            continue
+        deg = next((x for x in cleaned_left if rulebook.contains_any(x, edu_rules["degree_words"])), None)
+        not_school = next((x for x in cleaned_left if not rulebook.contains_any(x, edu_rules["school_words"])), None)
+        title = deg or not_school or (cleaned_left[0] if cleaned_left else cleaned_right)
+        detail_parts = [x for x in cleaned_left if x != title]
+        if cleaned_right and cleaned_right != title:
+            detail_parts.append(cleaned_right)
+        note_parts = [x for x in detail_parts if _EDU_NOTE_RE.match(rulebook.norm(x))]
+        detail_parts = [x for x in detail_parts if not _EDU_NOTE_RE.match(rulebook.norm(x))]
+        detail = tidy_inline(" – ".join(detail_parts)) or None
+        note = tidy_inline(" – ".join(note_parts)) or None
+        entries.append({"title": tidy_inline(title), "detail": detail, "period": p.text if p else None, "note": note})
+        if not p:
+            confidence[f"education[{len(entries) - 1}]"] = 0.65
+    built = Built({"type": "education", "title": raw.title, "education": entries}, confidence=confidence)
+    built.confidence.setdefault("", raw.confidence)
+    return built
+

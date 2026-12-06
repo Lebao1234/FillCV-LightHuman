@@ -10,7 +10,9 @@
 import re
 from dataclasses import dataclass, field, replace
 
+from infra.text_utils import collapse_letter_spacing
 from services.extraction.rules import rulebook
+from services.extraction.rules.rulebook import norm
 from services.extraction.rules.pdf_text import Line, Span
 from services.privacy import checks
 from services.extraction.rules import content, dates
@@ -75,7 +77,12 @@ def _namelike(text: str) -> bool:
     words = clean.split()
     if not (2 <= len(words) <= 7):
         return False
+    # Loại tên trong ngoặc đơn: "(Nguyễn Văn A)" hoặc "Nguyễn Văn A (English Name)" -> không phải họ tên chính
+    if "(" in text and ")" in text:
+        return False
     norm_text = rulebook.norm(text)
+    if norm_text in ("tu kinh doanh", "freelance", "freelancer", "kinh nghiem"):
+        return False
     if any(norm_text == bad or norm_text.startswith(bad + " ") or f" {bad} " in f" {norm_text} " for bad in NOT_NAME_PHRASES):
         return False
     if rulebook.contains_any(text, rulebook.rules()["experience"]["company_words"]):
@@ -99,6 +106,33 @@ def _left_tab_view(line: Line) -> tuple[str, float, bool, bool]:
     letters = [c for c in left_text if c.isalpha()]
     upper = len(letters) >= 3 and all(c.isupper() for c in letters)
     return left_text, line.size, bold, upper
+
+
+# Tách phần bên PHẢI của dòng có tab (dùng cho CV 2 cột: tên ở cột phải)
+def _right_tab_view(line: Line) -> tuple[str, float, bool, bool] | None:
+    """Trả (chữ vế phải, cỡ chữ, đậm, viết hoa toàn bộ) hoặc None nếu không có tab/phần phải rỗng."""
+    if "\t" not in line.text:
+        return None
+    parts_text = line.text.split("\t")
+    if len(parts_text) < 2:
+        return None
+    right_text = parts_text[1].strip()
+    if not right_text:
+        return None
+    # Tìm spans sau tab
+    right_spans = []
+    past_tab = False
+    for sp in line.spans:
+        if sp.text == "\t":
+            past_tab = True
+            continue
+        if past_tab:
+            right_spans.append(sp)
+    right_parts = [sp for sp in right_spans if sp.text.strip()]
+    bold = bool(right_parts) and all(sp.bold for sp in right_parts) if right_parts else line.bold
+    letters = [c for c in right_text if c.isalpha()]
+    upper = len(letters) >= 3 and all(c.isupper() for c in letters)
+    return right_text, line.size, bold, upper
 
 
 # Đánh dấu đã dùng phần vế trái của dòng (giữ lại phần bên phải dấu tab để strip_personal lọc tiếp SĐT/email)
@@ -137,21 +171,28 @@ def find_name_and_title(lines: list[Line], body: float, ident: Identity) -> None
                     _consume_left_segment(l, ident)
                 return
 
-    # Tìm các ứng viên họ tên: dòng đơn (hoặc vế trái trước tab) hoặc cụm dòng ngắt liền nhau cùng cỡ chữ to
-    cands: list[tuple[int, list[Line], float, bool, bool]] = []
+    # Tìm các ứng viên họ tên: dòng đơn (vế trái OR vế phải trước tab) hoặc cụm dòng ngắt liền nhau cùng cỡ chữ to
+    # Candidate: (index, [lines], font_size, is_bold, is_upper, side)  -- side: "left" | "right"
+    cands: list[tuple[int, list[Line], float, bool, bool, str]] = []
     for i, l in enumerate(lines):
         if l.page != 0 or l.bullet:
             continue
-        t, sz, is_bold, is_upper = _left_tab_view(l)
-        if not t or rulebook.match_heading(t) or content.label_of(t):
-            continue
-        if _namelike(t):
-            cands.append((i, [l], sz, is_bold, is_upper))
+        # Kiểm tra vế trái
+        t_left, sz, is_bold, is_upper = _left_tab_view(l)
+        if t_left and not rulebook.match_heading(t_left) and not content.label_of(t_left) and _namelike(t_left):
+            cands.append((i, [l], sz, is_bold, is_upper, "left"))
+        # Kiểm tra vế phải (CV 2 cột: tên ở cột phải)
+        right_view = _right_tab_view(l)
+        if right_view:
+            t_right, _, right_bold, right_upper = right_view
+            if not rulebook.match_heading(t_right) and not content.label_of(t_right) and _namelike(t_right):
+                cands.append((i, [l], sz, right_bold, right_upper, "right"))
+        # Thử ghép với dòng tiếp theo nếu tên bị ngắt 2 dòng (vd: 'CAO QUANG' ... 'TOÀN')
+        # Chỉ ghép khi KHÔNG có tab (tab tách cột, không tách dòng tên)
         if "\t" in l.text:
             continue
-        # Thử ghép với dòng tiếp theo nếu tên bị ngắt 2 dòng (vd: 'CAO QUANG' ... 'TOÀN')
         group = [l]
-        t_curr = t
+        t_curr = t_left
         for j in range(i + 1, min(i + 3, len(lines))):
             nxt = lines[j]
             nxt_t, nxt_sz, nxt_bold, nxt_upper = _left_tab_view(nxt)
@@ -162,7 +203,7 @@ def find_name_and_title(lines: list[Line], body: float, ident: Identity) -> None
                 t_curr = f"{t_curr} {nxt_t}"
                 group.append(nxt)
                 if _namelike(t_curr):
-                    cands.append((i, list(group), sz, is_bold, is_upper and nxt_upper))
+                    cands.append((i, list(group), sz, is_bold, is_upper and nxt_upper, "left"))
                 if "\t" in nxt.text:
                     break
             else:
@@ -172,8 +213,15 @@ def find_name_and_title(lines: list[Line], body: float, ident: Identity) -> None
         return
 
     # Ưu tiên ứng viên có cỡ chữ to nhất, in đậm, nhiều dòng hơn (nếu cùng cỡ chữ), và ở trên cao hơn
-    i, group, win_sz, _, win_upper = max(cands, key=lambda c: (c[2], c[3], len(c[1]), -c[1][0].y0))
-    text = re.sub(r"\s+", " ", " ".join(_left_tab_view(l)[0] for l in group)).strip()
+    i, group, win_sz, _, win_upper, win_side = max(cands, key=lambda c: (c[2], c[3], len(c[1]), -c[1][0].y0))
+    # Trích text từ vế thắng (left/right) cho từng dòng trong group
+    def _extract_side_text(line: Line, side: str) -> str:
+        if side == "right":
+            rv = _right_tab_view(line)
+            return rv[0] if rv else ""
+        return _left_tab_view(line)[0]
+
+    text = re.sub(r"\s+", " ", " ".join(_extract_side_text(l, win_side) for l in group)).strip()
     ident.full_name = text.title() if win_upper else text
     ident.name_conf = 0.9 if win_sz >= body * 1.3 else 0.6
     for l in group:
@@ -210,7 +258,11 @@ def find_name_and_title(lines: list[Line], body: float, ident: Identity) -> None
                 title_parts.append(t2)
                 nxt_upper = nxt_upper and upper2
                 _consume_left_segment(nxt2, ident)
-        full_t = " ".join(title_parts)
+
+        # Không để find_name_and_title ăn mất dòng đầu đoạn văn giới thiệu (Mục tiêu nghề nghiệp)
+        if _looks_like_prose_start(lines, idx, nxt, t, body):
+            break
+        full_t = collapse_letter_spacing(" ".join(title_parts))
         ident.target_title = full_t.title() if nxt_upper and len(full_t) > 3 else full_t
         ident.title_conf = 0.75
         break
@@ -224,7 +276,7 @@ def find_original_stats(pre: list[Line], ident: Identity) -> None:
         lb = [c.strip() for c in b.text.split("\t") if c.strip()]
         if (2 <= len(va) <= 6 and len(va) == len(lb) and all(len(v.split()) <= 3 for v in va)
                 and sum(any(ch.isdigit() for ch in v) for v in va) * 2 >= len(va)
-                and all(len(x.split()) <= 7 for x in lb) and b.size <= a.size and not checks.scan_text(a.text)):
+                and all(len(x.split()) <= 9 for x in lb) and b.size <= a.size and not checks.scan_text(a.text)):
             ident.stats = [{"value": v, "label": l, "source": "original"} for v, l in zip(va, lb)][:4]
             ident.used.update({id(a), id(b)})
             return
@@ -333,6 +385,36 @@ def _apply_label(label: str, value: str, kind: str, ident: Identity, wish: list[
     return False
 
 
+# Dòng có vẻ là mở đầu một đoạn văn bản thân bài (cỡ chữ thường, dài hoặc kết thúc bằng từ nối, dòng sau nối tiếp cùng lề)
+def _looks_like_prose_start(lines: list[Line], idx: int, line: Line, text: str, body: float) -> bool:
+    stripped = text.strip()
+    words = stripped.split()
+    ends_connector = bool(words and words[-1].lower().strip(",;:") in (
+        "về", "và", "của", "trong", "cho", "để", "với", "tại", "từ", "đến", "trên", "như", "hoặc",
+        "and", "or", "of", "in", "for", "to", "with", "at", "from", "by", "on", "the",
+    ))
+    # Dòng bắt đầu bằng chữ thường, kết thúc bằng dấu chấm như một câu dài, hoặc kết thúc bằng giới từ nối -> luôn là văn xuôi
+    if stripped and stripped[0].islower():
+        return True
+    if ends_connector:
+        return True
+    if stripped.endswith(".") and len(words) >= 5:
+        return True
+    if "," in stripped and len(words) >= 7:
+        return True
+    if line.size > body * 1.1 or line.bold:
+        return False
+    if len(words) < 7:
+        return False
+    if idx + 1 < len(lines):
+        nxt2 = lines[idx + 1]
+        if (nxt2.page == line.page and nxt2.col == line.col and not nxt2.bullet and not nxt2.bold
+                and abs(nxt2.size - line.size) <= 0.5 and abs(nxt2.x0 - line.x0) <= 15
+                and 0 <= nxt2.y0 - line.y1 <= line.size * 1.2):
+            return True
+    return ends_connector
+
+
 # Kiểm tra một dòng ở khối đầu CV có thuộc đoạn văn giới thiệu (kể cả các dòng ngắt hàng < 12 từ bên dưới) không
 def _is_intro_line(expanded: list[tuple[Line, bool, bool]], idx: int, line: Line, text: str, ident: Identity) -> bool:
     if line.bullet:
@@ -401,10 +483,17 @@ def strip_personal(lines: list[Line], personal_ids: set[int], ident: Identity,
             kind, label, prev_l = pending
             pending = None
             rem_k = rulebook.rules()["_removed_index"].get(rulebook.norm(label), "") if kind == "remove" else ""
+            # Cho phép cross-page: nhãn ở cuối trang, giá trị ở đầu trang sau (cùng cột, label gần đáy, value gần đầu)
+            cross_page_ok = (
+                l.page == prev_l.page + 1
+                and l.col == prev_l.col
+                and prev_l.y1 > prev_l.page * 792 - 80  # prev_l gần đáy trang (A4 ~792pt)
+                and l.y0 < l.page * 792 + 80            # l gần đầu trang sau
+            )
             bad_col_or_gap = (
-                l.page != prev_l.page
+                (l.page != prev_l.page and not cross_page_ok)
                 or l.col != prev_l.col
-                or l.y0 - prev_l.y1 > max(prev_l.size * 3.0, 45.0)
+                or (not cross_page_ok and l.y0 - prev_l.y1 > max(prev_l.size * 3.0, 45.0))
             )
             prose_for_contact = (
                 kind == "birth" or rem_k in ("link", "phone", "email", "birth")
@@ -455,10 +544,12 @@ def strip_personal(lines: list[Line], personal_ids: set[int], ident: Identity,
                 if cleaned and (ADDRESS.search(cleaned) or "," in cleaned) and tp.letter_count(cleaned) >= 3:
                     ident.removed.add("address")
                     _capture(ident.contacts, "address", cleaned)
+                    _maybe_add_city_fact(cleaned, ident)
                 continue                                          # dòng có SĐT/email/link/ngày sinh (và địa chỉ nếu dính chung)
             if ADDRESS.search(text) and (re.search(r"\d", text) or "," in text):
                 ident.removed.add("address")
                 _capture(ident.contacts, "address", text)
+                _maybe_add_city_fact(text, ident)
                 continue
             if _is_intro_line(expanded, i, l, text, ident):
                 ident.intro.append(l)
@@ -482,37 +573,73 @@ def _found(text: str) -> list[tuple[str, str]]:
     return [(k, v) for k, v in found if not (k == "Đường link" and any(v in e for e in emails))]
 
 
+# Các nhãn liên hệ thường gặp (khi cắt PII xong chỉ còn nhãn -> xoá luôn dòng)
+_EMPTY_LINK_LABELS = {
+    "link github", "github link", "github", "gitlab link", "bitbucket link", "portfolio link",
+    "website", "web", "url", "link", "link web", "link website",
+    "backend", "back end", "front end", "frontend", "front-end", "back-end",
+    "database", "db", "api", "api link", "swagger",
+}
+
+def _is_empty_link_label(text: str) -> bool:
+    """Kiểm tra chuỗi sau khi cắt PII chỉ còn nhãn liên hệ rỗng (vd: 'Link Github:', 'BackEnd:', 'Website:')."""
+    t = norm(text).strip()
+    # Loại bỏ dấu ':' và khoảng trắng ở cuối
+    t = t.rstrip(":").strip()
+    return t in _EMPTY_LINK_LABELS
+
+
 # Cắt SĐT/email/link/mạng xã hội/ngày sinh đầy đủ khỏi một chuỗi; ghi loại đã cắt vào `removed`
-def _scrub(text: str, removed: set[str], allow_birth: bool = True, captured: dict[str, list[str]] | None = None) -> str:
+def _scrub(text: str, removed: set[str], allow_birth: bool = True, captured: dict[str, list[str]] | None = None,
+           strip_links: bool = True) -> str:
     out = text
+    had_contact = False
     for kind, value in _found(text):
+        mapped = _KIND_OF_CHECK.get(kind, "phone")
         if kind == "Ngày sinh đầy đủ" and not allow_birth:
             continue
-        removed.add(_KIND_OF_CHECK.get(kind, "phone"))
+        if not strip_links and mapped in ("link", "social"):
+            continue
+        had_contact = True
+        removed.add(mapped)
         if captured is not None:
-            _capture(captured, _KIND_OF_CHECK.get(kind, "phone"), value)
+            _capture(captured, mapped, value)
         out = out.replace(value, "")
-    return tp.tidy_after_cut(out)
+    out = tp.tidy_after_cut(out)
+    # Nếu trước có liên hệ, sau cắt chỉ còn nhãn rỗng -> trả chuỗi rỗng để caller xoá dòng
+    if had_contact and _is_empty_link_label(out):
+        return ""
+    return out
 
 
 # Cắt thông tin liên hệ khỏi MỌI chuỗi nội dung của hồ sơ (trừ lương và ghi chú); cảnh báo địa chỉ tự do
-def scrub_cv(cv: dict, removed: set[str], captured: dict[str, list[str]] | None = None) -> list[tuple[str, str]]:
+def scrub_cv(cv: dict, removed: set[str], captured: dict[str, list[str]] | None = None,
+             keep_project_links: bool = False) -> list[tuple[str, str]]:
     """Trả cảnh báo [(đường dẫn, câu)] cho chuỗi có dạng địa chỉ (không tự xoá vì dễ xoá nhầm)."""
     notes: list[tuple[str, str]] = []
 
-    def walk(node, path: str, key: str = ""):
+    def _is_project_section(sec: dict) -> bool:
+        hit = rulebook.match_heading(sec.get("title") or "")
+        return bool(hit and hit[0] == "projects")
+
+    def walk(node, path: str, key: str = "", in_projects: bool = False):
         if isinstance(node, dict):
+            sec_projects = in_projects or (path.startswith("sections[") and _is_project_section(node))
             for k, v in list(node.items()):
                 if path == "" and k in checks.SKIP_FIELDS:
                     continue
-                node[k] = walk(v, f"{path}.{k}" if path else k, k)
+                node[k] = walk(v, f"{path}.{k}" if path else k, k, sec_projects)
             return node
         if isinstance(node, list):
-            vals = [walk(v, f"{path}[{i}]", key) for i, v in enumerate(node)]
+            vals = [walk(v, f"{path}[{i}]", key, in_projects) for i, v in enumerate(node)]
             return [v for v in vals if v not in ("", None)] if all(isinstance(v, (str, type(None))) for v in vals) \
                 else vals
         if isinstance(node, str):
-            s = _scrub(node, removed, allow_birth=key not in ("period",), captured=captured)
+            # Giữ SĐT của người tham chiếu/liên hệ (không coi là SĐT cá nhân của ứng viên)
+            if key == "phone" and ".references[" in path:
+                return node
+            s = _scrub(node, removed, allow_birth=key not in ("period",), captured=captured,
+                       strip_links=not (keep_project_links and in_projects))
             if ADDRESS.search(s) and re.search(r"\d", s) and key not in ("period", "company", "title", "detail"):
                 notes.append((path, "có thể chứa địa chỉ — kiểm tra và xoá nếu là địa chỉ nhà"))
             return s
@@ -527,9 +654,28 @@ CONTACT_FACTS = (("phone", "Điện thoại", "Phone"), ("email", "Email", "Emai
                  ("link", "Website", "Website"), ("social", "Mạng xã hội", "Social"))
 
 
+_CONTACT_ICON_RE = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF\u2300-\u23FF\uFE0F]+")
+_CITY_FROM_ADDRESS_RE = re.compile(
+    r"\b(TP\.?\s*Hồ\s*Chí\s*Minh|TP\.?\s*HCM|Hồ\s*Chí\s*Minh|Hà\s*Nội|Đà\s*Nẵng|Hải\s*Phòng|Cần\s*Thơ|"
+    r"Ho\s*Chi\s*Minh\s*City|Hanoi|Da\s*Nang)\b",
+    re.IGNORECASE,
+)
+
+
+# Giữ lại tên thành phố từ dòng địa chỉ đã ẩn (theo SKILL.md 3.2: xoá số nhà/quận/phường, giữ thành phố làm việc)
+def _maybe_add_city_fact(text: str, ident: Identity) -> None:
+    m = _CITY_FROM_ADDRESS_RE.search(_CONTACT_ICON_RE.sub("", text or ""))
+    if not m:
+        return
+    city = re.sub(r"\s+", " ", m.group(1)).strip()
+    if not any(f.get("label") in ("Địa điểm", "Location") for f in ident.facts):
+        ident.facts.append({"label": "Địa điểm", "value": city})
+
+
 # Ghi một giá trị liên hệ đã cắt (bỏ trùng); chỉ nhận các loại trong CONTACT_FACTS
 def _capture(store: dict[str, list[str]], kind: str, value: str) -> None:
-    value = re.sub(r"\s+", " ", value or "").strip(tp.EDGE_CHARS)
+    cleaned = _CONTACT_ICON_RE.sub("", value or "")
+    value = re.sub(r"\s+", " ", cleaned).strip(tp.EDGE_CHARS)
     if kind == "address":
         value = tp.join_separators(value)
     if value and kind in {k for k, _, _ in CONTACT_FACTS} and value not in store.setdefault(kind, []):

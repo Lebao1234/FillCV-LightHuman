@@ -29,45 +29,58 @@ TOO_LARGE_MESSAGE = ("Ảnh/trang CV quá lớn để nhận dạng chữ — h�
 
 log = logging.getLogger("app")
 
-OCR_DPI = 300                  # DPI báo cho Tesseract; ảnh được co/giãn về cỡ tương ứng khổ A4
-PAGE_WIDTH_PT = 600          # bề rộng trang quy chiếu (A4, điểm) để toạ độ/cỡ chữ OCR cùng thang với PDF
-LONG_SIDE_MIN = 2200           # cạnh dài của ảnh nhỏ hơn mức này (px) thì phóng to
-LONG_SIDE_MAX = 3600           # lớn hơn thì thu nhỏ (giữ thời gian đọc ổn định)
-MAX_UPSCALE = 3.0              # không phóng to quá số lần này (ảnh quá nhỏ phóng nữa cũng không rõ thêm)
-MAX_PIXELS = 50_000_000        # ảnh nhiều điểm ảnh hơn mức này bị từ chối (chống ảnh "bom" làm đầy bộ nhớ)
-BORDER = 30                # lề trắng thêm quanh ảnh trước khi đọc (Tesseract đọc kém chữ sát mép)
-SIDEBAR_MIN_HEIGHT = 0.5   # mảng tối cao từ 50% trang và hẹp không quá 50% trang là thanh bên (một cột riêng)
-SIDEBAR_MAX_WIDTH = 0.5
-PANEL_SCAN_WIDTH = 400     # độ rộng ảnh thu nhỏ khi dò mảng nền tối
-PANEL_DARK_LEVEL = 90      # độ sáng (0-255) dưới mức này coi là nền tối
-PANEL_MIN_AREA = 0.04      # mảng nền tối chiếm từ 4% đến 85% diện tích trang mới đảo màu riêng
-PANEL_MAX_AREA = 0.85
-PANEL_FILL = 0.8           # tỉ lệ điểm tối trong khung bao tối thiểu để coi là mảng đặc
-ICON_MIN_SIZE = 0.025      # biểu tượng lớn cần xoá: khối gần vuông cao 2.5%-9% bề rộng trang...
-ICON_MAX_SIZE = 0.09
-ICON_NEIGHBOR = 1.5        # ... có chữ bên phải trong khoảng 1.5 lần chiều cao khối...
-ICON_TEXT_RATIO = 0.75     # ... và chữ đó thấp hơn 75% chiều cao khối
-ICON_CLOSE = 0.005         # cỡ phép đóng (tỉ lệ bề rộng trang) để gom nét rời của biểu tượng
-ICON_INK_LEVEL = 200       # nét nhạt hơn mực chữ (vòng tròn quanh biểu tượng) vẫn tính
-RECOVER_WORD_GAP = 0.012   # đọc bù: nét cách nhau dưới tỉ lệ bề rộng trang này coi là cùng dòng
-RECOVER_MIN_H = 0.008      # dòng cần đọc bù cao từ 0.8% đến 6% bề rộng trang (6%: dòng có biểu tượng lớn đầu dòng)
-RECOVER_MAX_H = 0.06
-RECOVER_MIN_INK = 0.08     # tỉ lệ điểm mực tối thiểu trong khung (khung gần trống là bóng/nhiễu)
-RECOVER_MIN_CONF = 60      # kết quả đọc bù có độ tin cậy dưới mức này thì bỏ (hình vẽ đọc ra rác)
-RECOVER_MAX_LINES = 40     # tối đa số dòng đọc bù mỗi lượt (giữ thời gian đọc ổn định)
-RECOVER_MIN_SECONDS = 2.0  # còn ít hơn ngần này giây trong hạn chót của trang thì thôi đọc bù (giữ thời gian cho lượt chính)
-MIN_RENDER_DPI = 100       # trang PDF quá khổ phải dựng dưới mức DPI này mới vừa MAX_PIXELS -> từ chối (chữ quá nhỏ để đọc)
-PICTURE_COVER = 0.8       # ảnh phủ từ 80% diện tích trang trở lên coi là trang ảnh
-MIN_WORDS = 15                 # ít từ hơn mức này -> ảnh không phải CV hoặc không đọc được
-TAB_GAP = 1.6                  # khoảng cách giữa 2 từ lớn hơn (số lần chiều cao chữ) thì coi là cột khác (vd ngày tháng)
-SKEW_RANGE = 8.0               # nắn nghiêng trong khoảng ±8 độ
-SKEW_MIN = 0.4                 # lệch dưới mức này (độ) thì khỏi xoay
-ENGLISH_LANG = "eng"           # gói ngôn ngữ cho lượt đọc lại khi CV viết bằng tiếng Anh
-ENGLISH_MIN_WORDS = 40         # chỉ đoán ngôn ngữ khi trang có ít nhất ngần này từ
-ENGLISH_MAX_VI_RATIO = 0.04    # tỉ lệ từ có dấu tiếng Việt thấp hơn mức này -> thử đọc lại bằng tiếng Anh
-BULLET_MAX_HEIGHT = 0.55       # ký hiệu cao dưới tỉ lệ này so với chữ cùng dòng (và ngắn <= 3 ký tự) là dấu đầu dòng
-JUNK_MAX_CONF = 40             # từ <= 2 ký tự có độ tin cậy dưới mức này coi là rác (viền ảnh, hoạ tiết)
 KEEP_SYMBOLS = set("-–—&+/|:@%.,")
+
+
+def _ocr_config() -> dict:
+    """Lấy cấu hình OCR từ rulebook (file extraction_rules.toml -> [ocr])."""
+    return rulebook.rules().get("ocr", {})
+
+
+def _get_ocr(key: str, default):
+    """Lấy giá trị OCR config với fallback về mặc định."""
+    return _ocr_config().get(key, default)
+
+
+# Các hằng số OCR lấy từ config (có giá trị mặc định khớp với extraction_rules.toml)
+OCR_DPI = _get_ocr("dpi", 300)
+PAGE_WIDTH_PT = _get_ocr("page_width_pt", 600)
+LONG_SIDE_MIN = _get_ocr("long_side_min", 2200)
+LONG_SIDE_MAX = _get_ocr("long_side_max", 3600)
+MAX_UPSCALE = _get_ocr("max_upscale", 3.0)
+MAX_PIXELS = _get_ocr("max_pixels", 50_000_000)
+BORDER = _get_ocr("border", 30)
+SIDEBAR_MIN_HEIGHT = _get_ocr("sidebar_min_height", 0.5)
+SIDEBAR_MAX_WIDTH = _get_ocr("sidebar_max_width", 0.5)
+PANEL_SCAN_WIDTH = _get_ocr("panel_scan_width", 400)
+PANEL_DARK_LEVEL = _get_ocr("panel_dark_level", 90)
+PANEL_MIN_AREA = _get_ocr("panel_min_area", 0.04)
+PANEL_MAX_AREA = _get_ocr("panel_max_area", 0.85)
+PANEL_FILL = _get_ocr("panel_fill", 0.8)
+ICON_MIN_SIZE = _get_ocr("icon_min_size", 0.025)
+ICON_MAX_SIZE = _get_ocr("icon_max_size", 0.09)
+ICON_NEIGHBOR = _get_ocr("icon_neighbor", 1.5)
+ICON_TEXT_RATIO = _get_ocr("icon_text_ratio", 0.75)
+ICON_CLOSE = _get_ocr("icon_close", 0.005)
+ICON_INK_LEVEL = _get_ocr("icon_ink_level", 200)
+RECOVER_WORD_GAP = _get_ocr("recover_word_gap", 0.012)
+RECOVER_MIN_H = _get_ocr("recover_min_h", 0.008)
+RECOVER_MAX_H = _get_ocr("recover_max_h", 0.06)
+RECOVER_MIN_INK = _get_ocr("recover_min_ink", 0.08)
+RECOVER_MIN_CONF = _get_ocr("recover_min_conf", 60)
+RECOVER_MAX_LINES = _get_ocr("recover_max_lines", 40)
+RECOVER_MIN_SECONDS = _get_ocr("recover_min_seconds", 2.0)
+MIN_RENDER_DPI = _get_ocr("min_render_dpi", 100)
+PICTURE_COVER = _get_ocr("picture_cover", 0.8)
+MIN_WORDS = _get_ocr("min_words", 15)
+TAB_GAP = _get_ocr("tab_gap", 1.6)
+SKEW_RANGE = _get_ocr("skew_range", 8.0)
+SKEW_MIN = _get_ocr("skew_min", 0.4)
+ENGLISH_LANG = _get_ocr("english_lang", "eng")
+ENGLISH_MIN_WORDS = _get_ocr("english_min_words", 40)
+ENGLISH_MAX_VI_RATIO = _get_ocr("english_max_vi_ratio", 0.04)
+BULLET_MAX_HEIGHT = _get_ocr("bullet_max_height", 0.55)
+JUNK_MAX_CONF = _get_ocr("junk_max_conf", 40)
 
 
 # Đường dẫn chương trình Tesseract (None nếu máy chủ chưa cài)
@@ -128,18 +141,37 @@ def _dark_panels(gray) -> list[tuple[int, int, int, int]]:
     h, w = gray.shape
     scale = PANEL_SCAN_WIDTH / w if w > PANEL_SCAN_WIDTH else 1.0
     small = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else gray
-    # làm mờ để nét chữ mảnh tan vào nền: chỉ mảng đặc màu tối mới còn lại
-    dark = (cv2.GaussianBlur(small, (0, 0), sigmaX=3) < PANEL_DARK_LEVEL).astype(np.uint8)
-    contours, _ = cv2.findContours(dark, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    blurred = cv2.GaussianBlur(small, (0, 0), sigmaX=3)
     page_area = small.shape[0] * small.shape[1]
     boxes = []
+    # Lượt 1: mảng nền tối (thanh bên tối, dải đầu trang tối)
+    dark = (blurred < PANEL_DARK_LEVEL).astype(np.uint8)
+    dark_mask = np.zeros_like(dark)
+    contours, _ = cv2.findContours(dark, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     for c in contours:
         x, y, bw, bh = cv2.boundingRect(c)
         if bw * bh < PANEL_MIN_AREA * page_area or bw * bh > PANEL_MAX_AREA * page_area:
-            continue                                           # quá nhỏ (ảnh, ô màu) hoặc cả trang tối (xử lý ở nơi khác)
+            continue
         if dark[y:y + bh, x:x + bw].mean() < PANEL_FILL:
-            continue                                           # không đặc: hình dạng bất kỳ, không phải mảng nền
+            continue
+        dark_mask[y:y + bh, x:x + bw] = 1
         boxes.append(tuple(int(v / scale) for v in (x, y, x + bw, y + bh)))
+
+    # Lượt 2: mảng nền màu trung bình (xanh rêu, xanh dương, cam đất...) có chữ sáng bên trong
+    mid = ((blurred < 185) & (dark_mask == 0)).astype(np.uint8)
+    contours2, _ = cv2.findContours(mid, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    for c in contours2:
+        x, y, bw, bh = cv2.boundingRect(c)
+        if bw * bh < PANEL_MIN_AREA * page_area or bw * bh > PANEL_MAX_AREA * page_area:
+            continue
+        if mid[y:y + bh, x:x + bw].mean() < PANEL_FILL:
+            continue
+        patch = small[y:y + bh, x:x + bw]
+        med = float(np.median(patch))
+        p95 = float(np.percentile(patch, 95))
+        light_share = float((patch > med + 30).mean())
+        if med < 180 and (p95 - med) >= 40 and 0.01 <= light_share <= 0.40:
+            boxes.append(tuple(int(v / scale) for v in (x, y, x + bw, y + bh)))
     return boxes
 
 

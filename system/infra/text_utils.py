@@ -83,6 +83,40 @@ def tidy_after_cut(text: str) -> str:
     return trim_edges(out)
 
 
+# Chữ bị giãn cách từng ký tự ("C H U Y Ê N  V I Ê N", "L ÀM", "N G Ữ") -> gộp lại thành từ chuẩn
+def collapse_letter_spacing(text: str) -> str:
+    """Gộp chữ giãn cách: 'L I Ê N  H Ệ' -> 'LIÊN HỆ', 'KINH NGHIỆM L ÀM VIỆC' -> 'KINH NGHIỆM LÀM VIỆC'."""
+    if not text:
+        return text
+    # Tách theo khoảng trống >= 2 dấu cách để giữ ranh giới từ khi có sẵn ("C H U Y Ê N  V I Ê N")
+    groups = re.split(r" {2,}", text.strip())
+    out_groups: list[str] = []
+    for g in groups:
+        tokens = g.split(" ")
+        # Nếu một cụm gồm >= 3 chữ cái đơn liên tiếp -> gộp toàn bộ thành một từ
+        if len(tokens) >= 3 and sum(1 for t in tokens if len(t) == 1 and t.isalpha()) >= max(3, len(tokens) - 1):
+            out_groups.append("".join(tokens))
+        else:
+            # Gộp chữ đơn viết hoa bị tách khỏi phần còn lại trong chuỗi viết hoa ("L ÀM" -> "LÀM", "Đ Ộ NG" -> "ĐỘNG")
+            s = g
+            letters = [c for c in s if c.isalpha()]
+            if len(letters) >= 4 and all(c.isupper() for c in letters):
+                # Gộp chuỗi >= 2 chữ cái đơn liên tiếp ("H Ệ" -> "HỆ") trước, rồi mới gộp chữ đơn đứng trước từ ("L ÀM" -> "LÀM")
+                s = re.sub(r"\b([A-ZÀ-Ỹ])(?:\s+([A-ZÀ-Ỹ]))+\b", lambda m: m.group(0).replace(" ", ""), s)
+                s = re.sub(r"\b([B-HJ-ZÀ-Ỹ])\s+([A-ZÀ-Ỹ]{2,})\b", r"\1\2", s)
+            out_groups.append(s)
+    return " ".join(out_groups)
+
+
+# Thêm khoảng trắng sau dấu phẩy/hai chấm bị dính vào chữ cái ("bị,vật" -> "bị, vật"), giữ nguyên số, URL và " ,"
+def fix_glued_punct(text: str) -> str:
+    """'bị,vật tư' -> 'bị, vật tư'; ':Du' -> ': Du'; không đụng số thập phân, URL hay ' ,barista'."""
+    if not text:
+        return text
+    out = re.sub(r"(\S),([A-Za-zÀ-ỹ])", r"\1, \2", text)
+    return re.sub(r"(?<!http)(?<!https):([A-Za-zÀ-ỹ])", r": \1", out)
+
+
 # Dọn khoảng trắng thừa trong ngoặc và dấu chấm/phẩy ở hai đầu: '( Đại học )' -> '(Đại học)'
 def tidy_inline(text: str | None) -> str | None:
     if not text:

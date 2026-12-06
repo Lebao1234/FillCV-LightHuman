@@ -110,7 +110,7 @@
 {%- macro section_references(sec, note) -%}
   <div class="ref avoid">
   {%- for r in sec.references %}
-    <div class="person"><span class="k">{{ r.name }}</span>{% if r.title %} – {{ r.title }}{% endif %}{% if r.company %}, {{ r.company }}{% endif %}</div>
+    <div class="person"><span class="k">{{ r.name }}</span>{% if r.title %} – {{ r.title }}{% endif %}{% if r.company %}, {{ r.company }}{% endif %}{% if r.phone %} · {{ r.phone }}{% endif %}</div>
   {%- endfor %}
     <p class="note">{{ note }}</p>
   </div>

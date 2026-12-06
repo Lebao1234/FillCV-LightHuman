@@ -15,6 +15,13 @@ Tài liệu nghiệp vụ & kỹ thuật:
 
 Người dùng giao tiếp bằng tiếng Việt. Định danh viết tiếng Anh (PEP 8: hàm, biến, lớp, khoá dict, khoá trong `config/*.toml`, tên file); chuỗi hiển thị, chữ trong PDF, comment/docstring viết tiếng Việt. Mỗi hàm/lớp Python và mỗi hàm/component JavaScript có một dòng comment `#` hoặc `//` tiếng Việt ngay phía trên — giữ quy ước này cho code mới.
 
+## Nguyên tắc làm việc & tối ưu code
+
+1. **Nghĩ trước khi sửa (Think Before Coding)**: Nêu rõ giả định trước khi viết code; nếu yêu cầu còn điểm mơ hồ hoặc có nhiều hướng hiểu, trình bày rõ phương án đánh đổi và hỏi lại thay vì tự chọn âm thầm. Nếu có cách đơn giản hơn, đề xuất thẳng.
+2. **Đơn giản trước hết (Simplicity First)**: Viết lượng code tối thiểu giải quyết đúng vấn đề; không thêm tính năng, cấu hình hay lớp trừu tượng cho phần chỉ dùng một lần; tránh dồn nhiều trách nhiệm khác nhau vào một file quá dài.
+3. **Sửa đúng điểm chạm (Surgical Changes)**: Chỉ sửa phần liên quan trực tiếp đến yêu cầu, giữ nguyên phong cách và code lân cận không hỏng; tự dọn sạch import/biến/hàm thừa do chính thay đổi của mình tạo ra.
+4. **Thực thi theo mục tiêu kiểm chứng (Goal-Driven Execution)**: Quy đổi tác vụ thành tiêu chí kiểm chứng cụ thể (ví dụ `ruff check`, `pytest`, `npm run test`, `docker compose up -d --build`) rồi chạy kiểm tra trước và sau khi sửa đến khi đạt.
+
 ## Bố cục repo
 
 - Thư mục gốc: `README.md`, `CLAUDE.md`, `docs/`, `.github/` (CI + dependabot), `data/` (không bao giờ commit), và phần triển khai:
@@ -52,6 +59,8 @@ npm run test                                      # chạy kiểm thử unit/com
 npm run build                                     # build giao diện tĩnh ra web/dist
 ```
 
+Chạy một file test: `npx vitest run src/test/routes.test.jsx` (từ PowerShell, không dùng Git Bash).
+
 ### Docker
 
 ```powershell
@@ -74,25 +83,28 @@ Monolith phân tầng, một tiến trình Python, giữ nguyên semaphore đi�
 
 - `system/api/` — lớp API mỏng tự viết tay:
   - `server.py`: Starlette app, mount static files `web/dist`, CORS middleware, startup/lifespan dọn dẹp file hết hạn. Tắt hoàn toàn auto-docs (`/docs`, `/openapi.json`).
-  - `routes.py`: hiện thực các endpoint theo đúng hợp đồng `docs/api.md`: `/health`, `/api/config`, `/api/cv/extract` (SSE), `/api/cv/validate`, `/api/cv/translate`, `/api/pdf/build`, `/api/pdf/status`, `/api/preview/*`, `/api/pdf/download/*`, `/api/photo/*`. Gọi `core/pipeline.py`, KHÔNG chứa logic nghiệp vụ. Chuỗi lỗi trả về tiếng Việt viết sẵn.
+  - `routes/`: tách endpoint theo nhóm chức năng (`system.py`, `cv.py`, `pdf.py`, `preview.py`, `photo.py`, `common.py`), tổng hợp qua `__init__.py` đúng hợp đồng `docs/api.md`. Gọi `core/pipeline.py`, KHÔNG chứa logic nghiệp vụ. Chuỗi lỗi trả về tiếng Việt viết sẵn.
   - `state.py`: `RunStore` lưu trữ trong bộ nhớ tạm thời (`RunData`) cho các phiên xử lý (ảnh gốc, PDF bytes, photo bytes).
-- `web/` — frontend React + Vite + Tailwind CSS:
-  - `src/api/client.js`: nguồn gọi API duy nhất của client.
+  - Endpoint map (xem `docs/api.md` mục 1–6): health, config, extract (SSE), header-footer, validate, translate, pdf/build, pdf/status, preview/original, preview/pdf, pdf/download, photo/crop, photo/preview, photo/delete.
+- `web/` — frontend React + Vite + Tailwind CSS v4:
+  - `src/api/client.js`: nguồn gọi API duy nhất của client (không rải `fetch()` trong component).
   - `src/App.jsx`: giữ toàn bộ state phiên (CV, PDF, dirty/đã lưu, dịch) và chia sẻ cho trang qua `Outlet context`; `BrowserRouter` ở `main.jsx`, chỉ có route `/` (mọi đường dẫn khác chuyển về `/`). Backend phục vụ SPA qua `SpaStaticFiles` (`api/server.py`).
   - `src/pages/HomePage.jsx`: cột trái nạp CV (`ExtractionPanel`), đọc xong thì hiện luôn form chỉnh sửa (`ProfileForm`, truyền vào làm `children`) cùng mục cần kiểm tra; cột phải 2 tab (`TABS` ở `constants.js`): Bản PDF, CV gốc. Lưu thành công → dựng lại PDF và tự về tab Bản PDF.
-  - `src/components/`: các component giao diện (`Header`, `OriginalCvPreview`, `PdfPanel`, `StatusBar`, `StageScreen`).
-  - `src/components/profile/`: form chỉnh sửa hồ sơ (`ProfileForm`, `TranslatePanel`, `GeneralInfoEditor`, `PortraitEditor`, `StatsEditor`, `SectionEditors`).
+  - `src/components/`: các component giao diện (`Header`, `OriginalCvPreview`, `PdfPanel`, `StatusBar`, `StageScreen`, `Field`).
+  - `src/components/profile/`: form chỉnh sửa hồ sơ (`ProfileForm`, `TranslatePanel`, `GeneralInfoEditor`, `PortraitEditor`, `StatsEditor`, `SectionEditors`, `PortraitCropModal`, `parts.jsx`).
+  - `src/styles/`: CSS thành phần tách theo nhóm (`base.css`, `panel.css`, `pipeline.css`, `profile.css`), nạp đúng thứ tự trong `src/index.css` dưới `@layer components`. Tailwind v4 theme mapping ở `src/index.css` (`@theme` ánh xạ token từ `tokens.css`).
 - `core/pipeline.py` — luồng nghiệp vụ giữ nguyên: `read_cv()` (kiểm tra file → trích xuất → kiểm schema → ảnh chân dung), `clean_cv()` + `validate_structure()` (dọn và chuẩn hoá hồ sơ người dùng vừa sửa; `/api/pdf/build` luôn dựng từ bản này), `make_pdf()` (dựng + checklist), `save_copy()` (ghi PDF + `.json` khi tải), `content_fingerprint()`, `stage_labels()`.
 - `core/pdf_status.py` — `compute_status()`: luật khoá/mở nút "Tải PDF" và nhãn trạng thái nằm ở backend. Frontend chỉ hiển thị kết quả, không viết lại luật.
-- `services/extraction/` — bộ trích xuất theo luật (`rules/`) hoặc khung trống nhập tay (`manual.py`). CV ảnh (PNG/JPG) và PDF scan/lỗi font đọc bằng OCR offline `rules/ocr.py` (gọi chương trình `tesseract` cài trong Docker, đọc TSV, tiền xử lý OpenCV/Pillow, ghép thành `Line` rồi dùng chung `pdf_text.layout_page`/`finalize_lines`); không dùng lớp OCR của PyMuPDF (làm mất khoảng trắng sau chữ có dấu). DOCX chưa đọc tự động.
-- `services/pdf/` — `render.py`, `render_worker.py` (Chromium Playwright độc lập), `template/` (`template.html`, `header_footer.html`, `template.css`), `labels.py`.
+- `services/extraction/` — bộ trích xuất theo luật (`rules/`: `extractor.py` điều phối, `content_base.py`/`content_tables.py`/`content_experience.py`/`content_education.py` dựng nội dung, cùng `ocr.py`, `pdf_text.py`, `personal.py`, `sections.py`, `rulebook.py`, `text_patterns.py`, `dates.py`, `analysis.py`, `translation.py`, `measure.py`) hoặc khung trống nhập tay (`manual.py`). CV ảnh (PNG/JPG) và PDF scan/lỗi font đọc bằng OCR offline `rules/ocr.py` (gọi chương trình `tesseract` cài trong Docker, đọc TSV, tiền xử lý OpenCV/Pillow, ghép thành `Line` rồi dùng chung `pdf_text.layout_page`/`finalize_lines`); không dùng lớp OCR của PyMuPDF (làm mất khoảng trắng sau chữ có dấu). File `.docx` được chuyển sang PDF qua `docx_convert.py` (LibreOffice headless `soffice`) để đi chung luồng đọc, xem trước CV gốc và header/footer.
+- `services/portrait.py` — nhận diện khuôn mặt Haar cascade (OpenCV), cắt khung `29:38` (`crop_portrait`, `normalize_portrait`) và trích ảnh chân dung từ PDF/DOCX/ảnh gốc (`extract_photo`).
+- `services/pdf/` — chia tách theo trách nhiệm: `render.py` (logo, tên file, dựng HTML → Chromium PDF theo mẫu chuẩn), `header_footer.py` (chế độ chỉ chèn header & footer lên CV gốc: che thông tin liên hệ bằng redaction, chèn Header & Footer Light Human), `render_worker.py` (Chromium Playwright độc lập), `pdf_utils.py` (đo bố cục trang cuối), `labels.py`, `template/` (`template.html`, `header_footer.html`, `template.css`).
 - `services/translation/nmt.py` — dịch nội dung hồ sơ vi ↔ en **offline**: `Ct2Engine` (Opus-MT, mỗi mô hình một chiều) ghép bằng `PairEngine` (`TRANSLATE_MODEL_DIR` = vi→en, `TRANSLATE_MODEL_DIR_EN_VI` = en→vi); `Ct2MbartEngine` (VinAI, AGPL) và `Ct2NllbEngine` (NLLB, CC-BY-NC) chỉ để thử nghiệm; `translate_cv(cv, target)`, `supported_targets()` (xem `docs/dich-may-offline.md`); script chuyển mô hình/đo: `system/scripts/`.
 - `services/privacy/checks.py` — phát hiện PII + checklist chất lượng PDF.
 - `infra/` — `settings.py`, `tokens.py`, `logging_setup.py`, `storage.py`.
 
 ## Tên phải đồng bộ giữa các file
 
-- **Hợp đồng API**: `docs/api.md` ↔ `system/api/routes.py` ↔ `web/src/api/client.js`.
+- **Hợp đồng API**: `docs/api.md` ↔ `system/api/routes/` ↔ `web/src/api/client.js`.
 - **Design tokens**: `system/infra/tokens.py` ↔ `web/src/tokens.css` ↔ `docs/design-system.md`.
 - Biến trong `template.html` ↔ kwargs của `render.render_html()`.
 - Placeholder `{name}` trong `footer_intro` ↔ `render_worker.footer_html()`.
