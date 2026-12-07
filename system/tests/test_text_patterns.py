@@ -306,3 +306,29 @@ def test_two_col_table_single_line_rows_and_two_col_cards():
         "Phân tích P&L",
         "Dòng tiền & Vốn lưu động",
     ]
+
+
+# Nhãn họ tên song ngữ có '&' hoặc '/' và giá trị song ngữ 'Tên Việt / English Name'; không nhận nhầm nhãn 'Tình trạng hôn nhân'
+def test_bilingual_name_label_and_marital_guard():
+    from services.extraction.rules import content
+    from services.extraction.rules.pdf_text import Line, Span
+
+    lab = content.label_of("Họ & tên / Full Name: Nguyễn Văn A / A Nguyen Van")
+    assert lab == ("Họ & tên / Full Name", "Nguyễn Văn A / A Nguyen Van")
+
+    ident = personal.Identity()
+    lines = [
+        Line("Họ & tên / Full Name: Nguyễn Văn A / A Nguyen Van", [Span("Họ & tên / Full Name: Nguyễn Văn A / A Nguyen Van", False, False)], 0, 10, 300, 22, 0, 11.0, 0),
+        Line("Tình trạng hôn nhân", [Span("Tình trạng hôn nhân", False, False)], 0, 30, 120, 42, 0, 11.0, 0),
+    ]
+    personal.find_name_and_title(lines, 11.0, ident)
+    assert ident.full_name == "Nguyễn Văn A"
+
+    assert not personal._namelike("Tình trạng hôn nhân")
+    ident2 = personal.Identity()
+    personal.find_name_and_title(
+        [Line("Tình trạng hôn nhân", [Span("Tình trạng hôn nhân", False, False)], 0, 30, 120, 42, 0, 11.0, 0)],
+        11.0,
+        ident2,
+    )
+    assert ident2.full_name is None

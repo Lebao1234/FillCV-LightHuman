@@ -60,7 +60,10 @@ def label_in(label: str, words: list[str]) -> bool:
 def label_of(text: str) -> tuple[str, str] | None:
     """'Lĩnh vực: Bán lẻ' -> ('Lĩnh vực', 'Bán lẻ'). Bỏ qua link 'https://...' và giờ '10:30'."""
     m = _LABEL.match(text or "")
-    if not m or re.search(r"https?$|\d$", m.group(1)) or len(m.group(1).split()) > 5:
+    if not m or re.search(r"https?$|\d$", m.group(1)):
+        return None
+    words = [w for w in m.group(1).split() if w not in ("/", "&", "|")]
+    if len(words) > 6:
         return None
     return m.group(1).strip(), m.group(2).strip()
 

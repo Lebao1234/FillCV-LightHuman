@@ -85,6 +85,8 @@ def _namelike(text: str) -> bool:
         return False
     if any(norm_text == bad or norm_text.startswith(bad + " ") or f" {bad} " in f" {norm_text} " for bad in NOT_NAME_PHRASES):
         return False
+    if label_kind(text) is not None:
+        return False
     if rulebook.contains_any(text, rulebook.rules()["experience"]["company_words"]):
         return False
     return all(tp.NAME_WORD.fullmatch(w) for w in words)
@@ -162,14 +164,18 @@ def find_name_and_title(lines: list[Line], body: float, ident: Identity) -> None
         for seg in _segments(l):
             lab = content.label_of(seg.text)
             value = re.sub(r"\s+", " ", lab[1]).strip() if lab else ""
-            if lab and label_kind(lab[0]) == "name" and _namelike(value):
-                ident.full_name = tp.name_case(value)
-                ident.name_conf = 0.9
-                if "\t" not in l.text:
-                    ident.used.add(id(l))
-                else:
-                    _consume_left_segment(l, ident)
-                return
+            if lab and label_kind(lab[0]) == "name":
+                name_val = value if _namelike(value) else next(
+                    (p.strip() for p in tp.SLASH_SPLIT.split(value) if _namelike(p.strip())), ""
+                )
+                if name_val:
+                    ident.full_name = tp.name_case(name_val)
+                    ident.name_conf = 0.9
+                    if "\t" not in l.text:
+                        ident.used.add(id(l))
+                    else:
+                        _consume_left_segment(l, ident)
+                    return
 
     # Tìm các ứng viên họ tên: dòng đơn (vế trái OR vế phải trước tab) hoặc cụm dòng ngắt liền nhau cùng cỡ chữ to
     # Candidate: (index, [lines], font_size, is_bold, is_upper, side)  -- side: "left" | "right"
