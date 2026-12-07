@@ -305,7 +305,8 @@ jobs:
   # 7. Deploy lên VPS Vinahost (FillCV Light Human)
   #    Bật khi đã có VPS: Settings > Secrets and variables > Actions
   #      Variables: DEPLOY_ENABLED = true
-  #      Secrets:   DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS
+  #      Secrets:   DEPLOY_HOST, DEPLOY_USER, DEPLOY_PASSWORD
+  #                 (tùy chọn: DEPLOY_KNOWN_HOSTS)
   #    Settings > Environments > production: bật "Required reviewers" để có bước duyệt tay.
   #    Trên VPS: đã cài Docker, đã clone repo tại /opt/fillcv-lighthuman,
   #    đã copy mô hình dịch vào data/models/, đã tạo docker-compose.override.yml
@@ -318,25 +319,33 @@ jobs:
     timeout-minutes: 15
     environment: production
     steps:
-      - name: Triển khai qua SSH
+      - name: Cài đặt sshpass
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends sshpass
+
+      - name: Triển khai qua SSH (mật khẩu)
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          SSHPASS: ${{ secrets.DEPLOY_PASSWORD }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: |
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_deploy
-          chmod 600 ~/.ssh/id_deploy
-          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          if [ -n "${DEPLOY_KNOWN_HOSTS:-}" ]; then
+            install -m 700 -d ~/.ssh
+            printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+            SSH_OPTS="-o PubkeyAuthentication=no -o PreferredAuthentications=password"
+          else
+            SSH_OPTS="-o StrictHostKeyChecking=accept-new -o PubkeyAuthentication=no -o PreferredAuthentications=password"
+          fi
 
           # Lưu commit hiện tại trên VPS để rollback nếu cần
-          PREV_COMMIT=$(ssh -i ~/.ssh/id_deploy "$DEPLOY_USER@$DEPLOY_HOST" \
+          PREV_COMMIT=$(sshpass -e ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
             "cd /opt/fillcv-lighthuman && git rev-parse --short HEAD")
           echo "PREV_COMMIT=$PREV_COMMIT" >> "$GITHUB_ENV"
 
           # Pull code mới và build/deploy
-          ssh -i ~/.ssh/id_deploy "$DEPLOY_USER@$DEPLOY_HOST" <<'ENDSSH'
+          sshpass -e ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" <<'ENDSSH'
             set -euo pipefail
             cd /opt/fillcv-lighthuman
             echo "=== Pulling latest code ==="
@@ -358,28 +367,33 @@ jobs:
             echo "=== Health check FAILED ==="
             docker compose logs --tail=50 app
             exit 1
-ENDSSH
+          ENDSSH
 
       - name: Rollback nếu health check thất bại
         if: failure()
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          SSHPASS: ${{ secrets.DEPLOY_PASSWORD }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: |
           if [ -n "${PREV_COMMIT:-}" ]; then
             echo "=== Rolling back to $PREV_COMMIT ==="
-            install -m 700 -d ~/.ssh
-            printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_deploy
-            chmod 600 ~/.ssh/id_deploy
-            ssh -i ~/.ssh/id_deploy "$DEPLOY_USER@$DEPLOY_HOST" <<ENDSSH
+            if [ -n "${DEPLOY_KNOWN_HOSTS:-}" ]; then
+              install -m 700 -d ~/.ssh
+              printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+              SSH_OPTS="-o PubkeyAuthentication=no -o PreferredAuthentications=password"
+            else
+              SSH_OPTS="-o StrictHostKeyChecking=accept-new -o PubkeyAuthentication=no -o PreferredAuthentications=password"
+            fi
+            sshpass -e ssh $SSH_OPTS "$DEPLOY_USER@$DEPLOY_HOST" <<ENDSSH
               set -euo pipefail
               cd /opt/fillcv-lighthuman
               git reset --hard $PREV_COMMIT
               git clean -fd
               docker compose up -d --build
               echo "Rollback completed"
-ENDSSH
+          ENDSSH
           else
             echo "No previous commit to rollback to"
           fi
