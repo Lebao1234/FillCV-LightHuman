@@ -21,7 +21,7 @@ from pathlib import Path
 SYSTEM_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SYSTEM_DIR))
 
-from services.translation import nmt  # noqa: E402
+from services.translation import nmt
 
 
 # RAM của tiến trình hiện tại (MB); không có psutil thì trả None

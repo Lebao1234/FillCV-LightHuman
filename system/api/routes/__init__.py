@@ -1,7 +1,6 @@
 # Gói api/routes/: gom các nhóm route API theo chức năng (system, cv, pdf, preview, photo) nhưng giữ nguyên giao diện gọi từ api.server.
-from core import pdf_status  # giữ tương thích monkeypatch routes.pdf_status trong test
-
-from api.routes.common import RateLimiter, render_message as _render_message
+from api.routes.common import RateLimiter
+from api.routes.common import render_message as _render_message
 from api.routes.cv import extract_cv, translate_cv, validate_cv
 from api.routes.pdf import apply_header_footer, build_pdf, download_pdf, get_pdf_status
 from api.routes.photo import crop_photo, delete_photo, preview_photo
@@ -13,6 +12,7 @@ from api.routes.preview import (
     preview_pdf_page,
 )
 from api.routes.system import get_config, health
+from core import pdf_status  # giữ tương thích monkeypatch routes.pdf_status trong test
 
 __all__ = [
     "RateLimiter",

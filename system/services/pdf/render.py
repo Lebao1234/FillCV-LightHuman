@@ -6,15 +6,15 @@ Hàm chính: build_pdf(cv, project, position, photo_bytes, out_dir, lang='vi') -
 - Chế độ chỉ chèn Header & Footer + che liên hệ: tách ở `services/pdf/header_footer.py`.
 """
 import base64
-from datetime import date, datetime
 import json
 import logging
-from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
 import time
+from datetime import date, datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
@@ -169,6 +169,7 @@ def html_to_pdf_batch(htmls: list[str], pdfs: list[Path], lang: str = "vi") -> N
         try:
             result = subprocess.run(
                 [sys.executable, "-B", "-m", "services.pdf.render_worker", str(job_list), get_run_id(), lang],
+                check=False,
                 cwd=PROJECT_ROOT,
                 capture_output=True,
                 text=True,

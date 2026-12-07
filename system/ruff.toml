@@ -1,0 +1,7 @@
+# Cấu hình Ruff cho backend Python 3.13 (system/)
+target-version = "py313"
+line-length = 120
+
+[lint]
+# Dự án bắt Exception ở tầng route/worker để ghi log an toàn qua logging_setup.log_error()
+ignore = ["BLE001"]

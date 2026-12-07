@@ -274,6 +274,7 @@ def test_date_ranges_at_page_top_are_not_contact_addresses():
 # PDF scan/ảnh nền tối: che liên hệ bằng OCR và tô đúng màu nền tối quanh vùng chữ
 def test_redact_pdf_contacts_uses_ocr_on_picture_pdf(monkeypatch):
     from PIL import ImageDraw
+
     from services.extraction.rules import ocr
 
     img = Image.new("RGB", (600, 800), (250, 250, 250))

@@ -9,6 +9,7 @@ Tesseract thì đúng ("Kế toán", "Phụ trách").
 """
 import functools
 import io
+import itertools
 import logging
 import os
 import re
@@ -96,7 +97,7 @@ def _installed_langs() -> frozenset[str]:
     if not exe:
         return frozenset()
     try:
-        out = subprocess.run([exe, "--list-langs"], capture_output=True, timeout=15, text=True, encoding="utf-8")
+        out = subprocess.run([exe, "--list-langs"], check=False, capture_output=True, timeout=15, text=True, encoding="utf-8")
     except (OSError, subprocess.SubprocessError) as e:
         # OCR sẽ tự tắt: phải để lại dấu vết, nếu không ảnh/PDF scan chuyển nhập tay mà không ai biết vì sao
         log_error(log, "OCR_UNAVAILABLE", "Không hỏi được danh sách ngôn ngữ của Tesseract (%s) — OCR bị tắt",
@@ -138,7 +139,7 @@ def _dark_panels(gray) -> list[tuple[int, int, int, int]]:
     import cv2
     import numpy as np
 
-    h, w = gray.shape
+    _h, w = gray.shape
     scale = PANEL_SCAN_WIDTH / w if w > PANEL_SCAN_WIDTH else 1.0
     small = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else gray
     blurred = cv2.GaussianBlur(small, (0, 0), sigmaX=3)
@@ -352,7 +353,7 @@ def run_tesseract(img, langs: str | None = None, psm: int = 3, deadline: float |
     cmd = [exe, "stdin", "stdout", "-l", langs or settings.ocr_langs(), "--oem", "1", "--psm", str(psm), "--dpi", str(OCR_DPI), "tsv"]
     env = {**os.environ, "OMP_THREAD_LIMIT": "1"}              # 1 luồng/lượt: nhiều lượt đọc cùng lúc không tranh CPU
     try:
-        done = subprocess.run(cmd, input=buf.getvalue(), capture_output=True, timeout=timeout, env=env)
+        done = subprocess.run(cmd, check=False, input=buf.getvalue(), capture_output=True, timeout=timeout, env=env)
     except subprocess.TimeoutExpired:
         raise TextQualityError(TIMEOUT_MESSAGE) from None
     if done.returncode != 0:
@@ -520,7 +521,7 @@ def words_to_lines(words: list[dict], scale: float, page_no: int = 0) -> list[Li
         seg_x0, seg_x1 = ws[0]["x"], ws[0]["x"] + ws[0]["w"]
         tab_xs: list[tuple[float, float]] = []
         after_bullet = False
-        for prev, cur in zip(ws, ws[1:]):
+        for prev, cur in itertools.pairwise(ws):
             gap = cur["x"] - (prev["x"] + prev["w"])
             if cur["text"] == "•" and gap > height * TAB_GAP:
                 tab_xs.append((seg_x0 * scale, seg_x1 * scale))

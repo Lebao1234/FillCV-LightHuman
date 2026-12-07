@@ -47,9 +47,7 @@ def is_contact_allowed(kind: str, keep_contact: bool = False) -> bool:
     """
     if keep_contact:
         # Lựa chọn giữ contact vào template
-        if kind in CONTACT_KINDS:
-            return True
-        return False
+        return kind in CONTACT_KINDS
     else:
         # Lựa chọn cắt contact như cũ
         return False
@@ -260,7 +258,7 @@ def check_fonts(fonts: list[tuple]) -> dict:
     ngay trong PDF -> coi là ĐÃ nhúng, dù PyMuPDF báo đuôi 'n/a' và không có tên.
     """
     font_names = sorted({f[3] for f in fonts if f[3]})
-    serif = [n for n in font_names if re.search(r"Times|Liberation.?Serif|Serif", n, re.I)]
+    serif = [n for n in font_names if re.search(r"Times|Liberation.?Serif|Serif", n, re.IGNORECASE)]
     not_embedded = sorted({f[3] or "(không tên)" for f in fonts if f[1] in ("n/a", "") and f[2] != "Type3"})
     has_type3 = any(f[2] == "Type3" for f in fonts)
     detail = f"Font: {', '.join(font_names)}"
@@ -287,6 +285,7 @@ def _strip_reference_phones(text: str, lang: str = "vi") -> str:
 def scan_pdf(pdf_path: Path, lang: str = "vi", keep_contact: bool = False) -> list[dict]:
     """Checklist cho PDF thành phẩm xuất bằng ngôn ngữ `lang`. Trả [{code, item, ok, detail}]."""
     import pymupdf as fitz
+
     from services.pdf import labels
     from services.pdf.pdf_utils import pdf_layout
 

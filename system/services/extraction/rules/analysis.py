@@ -3,11 +3,11 @@
 Ô số liệu: số năm tính từ mốc thật, làm tròn XUỐNG (7 năm 11 tháng -> "7 năm"); không đủ dữ liệu thì không lập ô
 đó (không bịa cho đủ 4 ô). Lưu ý tuyển dụng: chỉ nêu, không sửa CV, mỗi lưu ý một câu có mốc thời gian.
 """
+import itertools
 import re
 from datetime import date
 
-from services.extraction.rules import rulebook
-from services.extraction.rules import dates
+from services.extraction.rules import dates, rulebook
 
 _VI_CHARS = re.compile(r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]", re.IGNORECASE)
 
@@ -106,7 +106,7 @@ def recruiting_flags(cv: dict, today: date, has_education: bool, lang: str) -> l
     jobs = sorted(job_ranges(cv), key=lambda j: j[2])
     now = (today.year, today.month)
     idx = lambda p: p[0] * 12 + p[1]
-    for a, b in zip(jobs, jobs[1:]):
+    for a, b in itertools.pairwise(jobs):
         a_end = a[3] or now
         if idx(b[2]) < idx(a_end):
             flags.append(f"Thời gian làm việc chồng chéo: {a[0] or a[1]} ({_ym(a[2])} – {_ym(a[3])}) và "

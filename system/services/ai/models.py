@@ -4,10 +4,9 @@
 Cấu trúc ở đây PHẢI khớp với prompts/schema.json.
 Nếu sửa schema thì sửa luôn file này (và ngược lại).
 """
-from typing import Literal, Optional
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-
 
 # A6 (đã xác nhận là chủ ý): năm sinh hợp lệ khi nhập/trích xuất — nới rộng tới 2015 chỉ để chặn năm
 # sai rõ ràng. KHÁC khoảng 1940–2010 của checks.py (dùng để đoán một ngày đầy đủ có phải ngày sinh không).
@@ -35,20 +34,20 @@ class Stat(_Base):
 
 # Dòng phụ của công việc
 class MetaLine(_Base):
-    label: Optional[str] = None
+    label: str | None = None
     text: str
 
 
 # Nhóm gạch đầu dòng
 class Group(_Base):
-    title: Optional[str] = None
+    title: str | None = None
     bullets: list[str] = []
 
 
 # Vị trí con trong một công việc
 class SubRole(_Base):
     name: str
-    period: Optional[str] = None
+    period: str | None = None
     meta: list[MetaLine] = []
     groups: list[Group] = []
 
@@ -56,8 +55,8 @@ class SubRole(_Base):
 # Một công việc
 class Job(_Base):
     company: str
-    period: Optional[str] = None
-    role: Optional[str] = None
+    period: str | None = None
+    role: str | None = None
     meta: list[MetaLine] = []
     groups: list[Group] = []
     sub_roles: list[SubRole] = []
@@ -80,17 +79,17 @@ class CareerStep(_Base):
 # Một mục học vấn
 class EducationItem(_Base):
     title: str
-    detail: Optional[str] = None
-    period: Optional[str] = None
-    note: Optional[str] = None
+    detail: str | None = None
+    period: str | None = None
+    note: str | None = None
 
 
 # Người tham chiếu
 class Reference(_Base):
     name: str
-    title: Optional[str] = None
-    company: Optional[str] = None
-    phone: Optional[str] = None
+    title: str | None = None
+    company: str | None = None
+    phone: str | None = None
 
 
 SectionType = Literal[
@@ -124,11 +123,11 @@ class ModelNotes(_Base):
 class CVData(_Base):
     language: Literal["vi", "en", "bilingual_vi_en"]
     full_name: str
-    target_title: Optional[str] = None
-    birth_year: Optional[int] = None
-    gender: Optional[str] = None
+    target_title: str | None = None
+    birth_year: int | None = None
+    gender: str | None = None
     facts: list[Fact] = []
-    expected_salary: Optional[str] = None
+    expected_salary: str | None = None
     stats: list[Stat] = Field(default_factory=list, max_length=4)
     sections: list[Section] = []
     model_notes: ModelNotes = ModelNotes()
@@ -144,7 +143,7 @@ class CVData(_Base):
     # Năm sinh phải hợp lý
     @field_validator("birth_year")
     @classmethod
-    def _birth_year_valid(cls, v: Optional[int]) -> Optional[int]:
+    def _birth_year_valid(cls, v: int | None) -> int | None:
         if v is not None and not (VALID_BIRTH_YEAR_MIN <= v <= VALID_BIRTH_YEAR_MAX):
             raise ValueError(f"Năm sinh {v} không hợp lý")
         return v

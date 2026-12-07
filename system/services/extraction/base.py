@@ -14,11 +14,12 @@ không được ghi nội dung CV vào log.
 """
 import importlib
 import time
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
-from typing import Callable, Iterator, Protocol
+from typing import Protocol
 
 from infra import settings
 from services.ai.models import CVData
@@ -169,7 +170,7 @@ def extractor_version() -> str:
 
 # Đường dẫn trường `path` có nằm trong một trong các mục `prefixes` không ("sections[1]" chứa "sections[1].jobs[0]")
 def _under(path: str, prefixes: tuple[str, ...]) -> bool:
-    return any(path == p or path.startswith(p + ".") or path.startswith(p + "[") for p in prefixes)
+    return any(path == p or path.startswith((p + ".", p + "[")) for p in prefixes)
 
 
 # Các câu "cần xem" cho một nhóm trường: cảnh báo gắn với trường + trường có độ tin cậy dưới ngưỡng

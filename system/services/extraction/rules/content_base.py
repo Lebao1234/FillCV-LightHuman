@@ -1,7 +1,8 @@
 # Tiện ích dùng chung cho các bộ dựng nội dung mục (content_*.py): gộp dòng, tách phần theo dấu ngăn, nhận diện nhãn & mốc thời gian.
+import itertools
+import re
 from dataclasses import dataclass, field
 from datetime import date
-import re
 from statistics import median
 
 from infra.text_utils import tidy_inline
@@ -79,7 +80,7 @@ def logical_items(lines: list[Line], join_upper: bool = True) -> list[Item]:
     """Nối dòng bị xuống hàng (cùng trang/cột, sát nhau, chạm lề phải, không mở câu mới/nhãn/ngày)."""
     items: list[Item] = []
     prev: Line | None = None
-    gaps = [b.y0 - a.y1 for a, b in zip(lines, lines[1:]) if b.page == a.page and b.col == a.col and b.y0 - a.y1 > 0]
+    gaps = [b.y0 - a.y1 for a, b in itertools.pairwise(lines) if b.page == a.page and b.col == a.col and b.y0 - a.y1 > 0]
     typical_gap = median(gaps) if gaps else 0.0
     for ln in lines:
         cont = False

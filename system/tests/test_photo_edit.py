@@ -1,5 +1,6 @@
 """Kiểm tra luồng thay thế / xoá ảnh chân dung khi chỉnh sửa CV (crop -> lưu phiên -> validate -> build PDF)."""
 import io
+
 from PIL import Image
 from starlette.testclient import TestClient
 

@@ -1,4 +1,5 @@
 # Xử lý bố cục bảng 2 cột và lưới nhiều ô khi đọc nội dung mục từ CV.
+import itertools
 from dataclasses import replace
 from statistics import median
 
@@ -106,7 +107,7 @@ def parse_two_col_table(lines: list[Line]) -> list[dict] | None:
         if aligned < non_tab_ratio * len(non_tab):
             return None
 
-    gaps = [b.y0 - a.y1 for a, b in zip(lines, lines[1:]) if b.page == a.page and b.y0 - a.y1 > 0]
+    gaps = [b.y0 - a.y1 for a, b in itertools.pairwise(lines) if b.page == a.page and b.y0 - a.y1 > 0]
     line_gap = median(gaps) if gaps else 4.0
 
     rows: list[dict] = []

@@ -15,6 +15,6 @@ def pytest_configure(config):
     root_cache = (config.rootpath.parent / ".pytest_cache").resolve()
     if (
         root_cache.is_dir()
-        and not any(a.startswith("--cache-dir") or a.startswith("cache_dir=") for a in config.invocation_params.args)
+        and not any(a.startswith(("--cache-dir", "cache_dir=")) for a in config.invocation_params.args)
     ):
         config._inicache["cache_dir"] = str(root_cache)

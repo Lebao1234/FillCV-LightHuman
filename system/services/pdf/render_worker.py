@@ -14,16 +14,15 @@ import logging
 import os
 import sys
 import time
+from html import escape
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-from html import escape
-
+from infra.logging_setup import log_error, set_run_id, setup_logging
 from infra.settings import company
+from infra.tokens import COLORS, FONT, PDF_MARGIN_MM
 from services.pdf import labels
-from infra.logging_setup import log_error, setup_logging, set_run_id
-from infra.tokens import FONT, COLORS, PDF_MARGIN_MM
 
 log = logging.getLogger("render_worker")
 

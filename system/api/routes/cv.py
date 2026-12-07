@@ -134,7 +134,7 @@ async def extract_cv(request: Request) -> Response:
                     break
                 try:
                     item_type, item_data = await asyncio.wait_for(event_queue.get(), timeout=1.0)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     continue
                 if item_type in ("wait", "progress"):
                     yield sse_event(item_type, item_data)

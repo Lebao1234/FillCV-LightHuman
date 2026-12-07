@@ -105,7 +105,6 @@ def _span_text(span: dict) -> str:
     # Tách các ký tự thật (không phải khoảng trắng) và khoảng trắng thật (không phải synthetic)
     # synthetic=True: khoảng trắng chèn bởi PyMuPDF do letter-spacing; synthetic=False: khoảng trắng người dùng gõ.
     real_chars = [c for c in chars if not c["c"].isspace()]
-    real_spaces = [c for c in chars if c["c"].isspace() and not c.get("synthetic", False)]
     synthetic_spaces = [c for c in chars if c["c"].isspace() and c.get("synthetic", False)]
 
     # Nếu có nhiều khoảng trắng synthetic (letter-spacing), bỏ qua chúng để phân tích khoảng cách thật
@@ -114,11 +113,9 @@ def _span_text(span: dict) -> str:
         # Letter-spacing mạnh: PyMuPDF chèn synthetic space giữa hầu hết các chữ cái
         # Loại bỏ synthetic spaces, giữ real_chars và real_spaces theo thứ tự gốc
         analysis_chars = [c for c in chars if not (c["c"].isspace() and c.get("synthetic", False))]
-        has_real_spaces = len(real_spaces) > 0
     else:
         # Bình thường hoặc có explicit spaces: giữ đúng thứ tự ký tự gốc, chỉ bỏ synthetic space
         analysis_chars = [c for c in chars if not (c["c"].isspace() and c.get("synthetic", False))]
-        has_real_spaces = len(real_spaces) > 0
 
     if not analysis_chars:
         return ""

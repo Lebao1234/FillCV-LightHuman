@@ -3,15 +3,15 @@
 
 Hàm chính: build_header_footer_pdf(file_bytes, filename, project, position, out_dir, ...) -> Path
 """
-from collections import OrderedDict
-from datetime import date
 import io
 import logging
-from pathlib import Path
 import re
 import statistics
 import tempfile
 import threading
+from collections import OrderedDict
+from datetime import date
+from pathlib import Path
 
 from PIL import Image, ImageOps
 

@@ -10,21 +10,21 @@ import logging
 import re
 import tempfile
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Callable
 
 from pydantic import ValidationError
 
-from services import portrait
-from services.privacy import checks
-from services.extraction import base as extraction
-from services.pdf import header_footer, render
 from infra.logging_setup import log_error, mask_filename, set_run_id, tag_error
 from infra.settings import extract_max_concurrent, extract_queue_timeout, render_max_concurrent, render_queue_timeout
 from infra.storage import unique_path
+from services import portrait
 from services.ai.models import CVData
+from services.extraction import base as extraction
+from services.pdf import header_footer, render
+from services.privacy import checks
 
 # Giữ tên logger "app" như trước khi tách file -> dòng log vẫn dạng "[run_id] app: ..."
 log = logging.getLogger("app")
@@ -434,7 +434,7 @@ def _unpack_contact_fact(fact: dict) -> list[dict]:
     found_filtered = [(k, v) for k, v in found if not (k == "Đường link" and any(v in e for e in emails))]
     from services.extraction.rules import personal
     cleaned = personal._scrub(val, set())
-    cleaned = re.sub(r"^(?:phone|email|address|điện thoại|địa chỉ|dia chi|sdt)\s*:\s*", "", cleaned, flags=re.I)
+    cleaned = re.sub(r"^(?:phone|email|address|điện thoại|địa chỉ|dia chi|sdt)\s*:\s*", "", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"\s*[•·●▪|]\s*", ", ", cleaned)
     cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" ,;|:–-")
     if len(re.sub(r"[\W\d_]", "", cleaned)) < 3 and len(found_filtered) <= 1:

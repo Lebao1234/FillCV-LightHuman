@@ -5,11 +5,11 @@ Cấu hình các tuyến đường (routes), CORS middleware, quản lý vòng �
 và phục vụ file tĩnh web/dist khi chạy production.
 """
 import asyncio
-from contextlib import asynccontextmanager
 import logging
 import os
-from pathlib import Path
 import sys
+from contextlib import asynccontextmanager
+from pathlib import Path
 
 # Không sinh thư mục __pycache__ khi khởi chạy ứng dụng hoặc tiến trình con
 os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")

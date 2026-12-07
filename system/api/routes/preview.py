@@ -1,8 +1,8 @@
 # Các endpoint xem trước CV gốc (PDF/DOCX/ảnh) và bản PDF đã dựng.
 import asyncio
-from collections import OrderedDict
 import hashlib
 import logging
+from collections import OrderedDict
 from pathlib import Path
 
 from starlette.requests import Request

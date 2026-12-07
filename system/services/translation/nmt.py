@@ -20,9 +20,10 @@ import logging
 import re
 import threading
 import tomllib
-from functools import lru_cache
+from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import Iterator, Protocol
+from functools import lru_cache
+from typing import Protocol
 
 from infra import logging_setup, settings
 from infra.text_utils import term_key

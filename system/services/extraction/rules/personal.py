@@ -7,17 +7,17 @@
 - Mọi chuỗi còn lại: cắt SĐT/email/link/mạng xã hội/ngày sinh đầy đủ (dùng chung mẫu với services/privacy/checks.py).
 - Địa chỉ viết tự do trong đoạn văn: không xoá được chắc chắn -> chỉ CẢNH BÁO để người duyệt xem.
 """
+import itertools
 import re
 from dataclasses import dataclass, field, replace
 
 from infra.text_utils import collapse_letter_spacing
-from services.extraction.rules import rulebook
-from services.extraction.rules.rulebook import norm
-from services.extraction.rules.pdf_text import Line, Span
-from services.privacy import checks
-from services.extraction.rules import content, dates
+from services.extraction.rules import content, dates, rulebook
 from services.extraction.rules import text_patterns as tp
-from services.extraction.rules.text_patterns import ADDRESS   # noqa: F401 — giữ tên personal.ADDRESS cho nơi khác dùng
+from services.extraction.rules.pdf_text import Line, Span
+from services.extraction.rules.rulebook import norm
+from services.extraction.rules.text_patterns import ADDRESS
+from services.privacy import checks
 
 GENDER_WORDS = {"nam": "Nam", "nu": "Nữ", "male": "Male", "female": "Female"}
 _KIND_OF_CHECK = {"Số điện thoại": "phone", "Email": "email", "Đường link": "link", "Mạng xã hội": "social",
@@ -277,7 +277,7 @@ def find_name_and_title(lines: list[Line], body: float, ident: Identity) -> None
 # Hàng ô số liệu có sẵn ở đầu CV: dòng >= 2 ô ngắn (đa số có số) + dòng ngay sau cùng số ô làm chú thích
 def find_original_stats(pre: list[Line], ident: Identity) -> None:
     """'14 năm | 6+ năm | Thạc sĩ' + 'Kinh nghiệm | Quản lý | Học vấn' -> 3 ô source="original" (tối đa 4)."""
-    for a, b in zip(pre, pre[1:]):
+    for a, b in itertools.pairwise(pre):
         va = [c.strip() for c in a.text.split("\t") if c.strip()]
         lb = [c.strip() for c in b.text.split("\t") if c.strip()]
         if (2 <= len(va) <= 6 and len(va) == len(lb) and all(len(v.split()) <= 3 for v in va)

@@ -140,7 +140,7 @@ def _find_face(im: Image.Image) -> tuple[int, int, int, int] | None:
     if not all_faces:
         return None
     x, y, w, h = max(all_faces, key=lambda m: m[2] * m[3])
-    return tuple(int(round(v / scale)) for v in (x, y, w, h))
+    return tuple(round(v / scale) for v in (x, y, w, h))
 
 
 # Tính khung 29:38 quanh khuôn mặt

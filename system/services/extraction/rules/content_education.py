@@ -1,10 +1,10 @@
 # Bộ dựng mục học vấn / chứng chỉ từ danh sách ý hoặc từ bảng 2 cột.
-from datetime import date
 import re
+from datetime import date
 
 from infra.text_utils import tidy_inline
 from services.extraction.rules import dates, rulebook
-from services.extraction.rules.content_base import Built, Item, cut_period, label_in, label_of, parts_of
+from services.extraction.rules.content_base import Built, Item, cut_period, label_in, label_of
 from services.extraction.rules.sections import RawSection
 
 _EDU_NOTE_RE = re.compile(

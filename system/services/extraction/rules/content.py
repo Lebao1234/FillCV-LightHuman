@@ -6,8 +6,8 @@ Các nhóm phức tạp đã tách riêng:
   - `content_experience.py`: dựng kinh nghiệm làm việc (`build_experience`) và lộ trình (`build_career_path`).
   - `content_education.py`: dựng học vấn / chứng chỉ (`build_education`, `build_education_table`).
 """
-from datetime import date
 import re
+from datetime import date
 
 from services.extraction.rules import rulebook
 from services.extraction.rules.content_base import (  # noqa: F401
@@ -24,10 +24,10 @@ from services.extraction.rules.content_base import (  # noqa: F401
 )
 from services.extraction.rules.content_education import build_education, build_education_table
 from services.extraction.rules.content_experience import build_career_path, build_experience
-from services.extraction.rules.content_tables import long_right, parse_two_col_table as _parse_two_col_table, split_grid
+from services.extraction.rules.content_tables import long_right, split_grid
+from services.extraction.rules.content_tables import parse_two_col_table as _parse_two_col_table
 from services.extraction.rules.pdf_text import Line, Span
 from services.extraction.rules.sections import RawSection
-
 
 _PHONE_ONLY_RE = re.compile(r"^(?:\+?84|0)[\d .\-]{7,}$")
 _SKILL_RATING_RE = re.compile(r"^([1-5])(?:\s*[\ue000-\uf8ff★☆⭐·•])?$")

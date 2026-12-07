@@ -11,9 +11,8 @@ import re
 import unicodedata
 from dataclasses import replace
 
-from services.extraction.rules import rulebook
+from services.extraction.rules import dates, rulebook
 from services.extraction.rules.pdf_text import Line, Span, _strip_bullet
-from services.extraction.rules import dates
 
 _VI = re.compile(r"[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]", re.IGNORECASE)
 _WORD = re.compile(r"[A-Za-z]+")
@@ -128,9 +127,7 @@ def _pair_count(lines: list[Line]) -> int:
     for i, l in enumerate(lines):
         cells = [strip_range_label(c) for c in l.text.split("\t")]
         if i and has_vi(lines[i - 1].text) and all(_english_cell(c) is not None or not c.strip() for c in cells) \
-                and any(c.strip() for c in cells):
-            pairs += 1
-        elif has_vi(l.text) and any(_SLASH.search(c) and _clean_cell(c, True) != c for c in cells):
+                and any(c.strip() for c in cells) or has_vi(l.text) and any(_SLASH.search(c) and _clean_cell(c, True) != c for c in cells):
             pairs += 1
     return pairs
 

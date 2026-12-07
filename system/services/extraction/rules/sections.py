@@ -13,9 +13,8 @@ from dataclasses import dataclass, field, replace
 from statistics import median
 
 from infra.text_utils import collapse_letter_spacing
-from services.extraction.rules import rulebook
+from services.extraction.rules import dates, rulebook
 from services.extraction.rules.pdf_text import Line
-from services.extraction.rules import dates
 
 MAX_HEADING_WORDS = 8
 STANDOUT_SIZE = 1.15          # tiêu đề nổi bật: cỡ chữ >= 115% thân bài (hoặc in đậm / in hoa)
@@ -165,7 +164,7 @@ def split_sections(lines: list[Line]) -> tuple[list[Line], list[RawSection]]:
             standout_by_col_page.setdefault((ln.col, ln.page), []).append(idx)
 
     # Với mỗi nhóm (cột, trang), chỉ demote các heading nằm GIỮA hai standout heading liên tiếp
-    for (col, page), standout_indices in standout_by_col_page.items():
+    for standout_indices in standout_by_col_page.values():
         standout_indices.sort()
         for start_idx, end_idx in zip([-1] + standout_indices, standout_indices + [len(lines)]):
             # start_idx = standout trước (hoặc -1 = đầu trang/cột), end_idx = standout sau

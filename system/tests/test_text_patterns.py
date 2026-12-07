@@ -126,6 +126,7 @@ def test_scrub_cv_project_links_and_contact_icons():
 # Gom các dòng con dưới Học vấn (trường, bằng cấp, loại tốt nghiệp) thành 1 mục chuẩn với title/detail/period/note
 def test_education_groups_degree_and_note_under_school():
     from datetime import date
+
     from services.extraction.rules import content_base, content_education, sections
     from services.extraction.rules.pdf_text import Line, Span
     raw = sections.RawSection("HỌC VẤN", "education", "education", "vi")
@@ -161,6 +162,7 @@ def test_education_groups_degree_and_note_under_school():
 # Dòng mô tả sau ngày tháng trong Kinh nghiệm không bị kéo vào meta; Kỹ năng viết hoa đầu dòng không bị gộp thành 1 thẻ
 def test_experience_first_action_line_not_meta_and_skills_split():
     from datetime import date
+
     from services.extraction.rules import content, content_base, content_experience, sections
     from services.extraction.rules.pdf_text import Line, Span
 
@@ -257,6 +259,7 @@ def test_contact_icons_and_city_fact_from_address():
 # Lộ trình sự nghiệp có tab ngăn cột không bị tách ngang dấu '–' trong chức danh và bỏ ký hiệu ●/○ đầu chức danh
 def test_career_path_preserves_dash_in_role_and_strips_circle_marker():
     from datetime import date
+
     from services.extraction.rules import content_base, content_experience, sections
     from services.extraction.rules.pdf_text import Line, Span
 
@@ -279,6 +282,7 @@ def test_career_path_preserves_dash_in_role_and_strips_circle_marker():
 # Bảng 2 cột có nhiều hàng 1 dòng liên tiếp phải tách đúng từng hàng; lưới thẻ 2 cột (Năng lực cốt lõi) phải dựng thành cards
 def test_two_col_table_single_line_rows_and_two_col_cards():
     from datetime import date
+
     from services.extraction.rules import content, content_tables, sections
     from services.extraction.rules.pdf_text import Line, Span
 

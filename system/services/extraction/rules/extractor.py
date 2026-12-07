@@ -16,11 +16,9 @@ from pathlib import Path
 
 from infra import settings
 from infra.logging_setup import log_error, mask_filename, tag_error
-from services.extraction import docx_convert, manual
-from services.extraction.rules import translation
+from services.extraction import base, docx_convert, manual
+from services.extraction.rules import analysis, content, ocr, personal, rulebook, sections, translation
 from services.extraction.rules.pdf_text import Line, TextQualityError, TooManyPagesError, read_lines
-from services.extraction import base
-from services.extraction.rules import analysis, content, ocr, personal, rulebook, sections
 
 log = logging.getLogger("app")
 
