@@ -161,7 +161,7 @@ export async function translateCv(cv, runId = '', target = 'en') {
 }
 
 // Dựng PDF từ hồ sơ đang sửa hoặc dựng lại chế độ chỉ chèn header & footer
-export async function buildPdf({ runId, cv = null, project = '', position = '', lang = 'vi', keepContact = false, formatMode = 'template' }) {
+export async function buildPdf({ runId, cv = null, project = '', position = '', lang = 'vi', keepContact = false, formatMode = 'template', photoB64 = null }) {
   const payload = {
     run_id: runId,
     ...(cv ? { cv } : {}),
@@ -174,6 +174,9 @@ export async function buildPdf({ runId, cv = null, project = '', position = '', 
   }
   if (formatMode && formatMode !== 'template') {
     payload.format_mode = formatMode
+  }
+  if (photoB64) {
+    payload.photo_b64 = photoB64
   }
   const res = await fetch(`${BASE_URL}/api/pdf/build`, {
     method: 'POST',

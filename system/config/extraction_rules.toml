@@ -273,7 +273,8 @@ progression_labels = ["lo trinh thang tien", "lich su thang tien", "lo trinh", "
                       "career progression", "career path", "role progression", "promotion", "promotions"]
 # Có trong một cụm chữ -> cụm đó là tên công ty
 company_words = ["cong ty", "cty", "cty tnhh", "cty cp", "ctcp", "tnhh", "tnhh mtv", "mtv", "co phan", "tmcp",
-                 "tap doan", "ngan hang", "chi nhanh", "van phong", "truong dai hoc", "truong cao dang",
+                 "tap doan", "ngan hang", "chi nhanh", "van phong", "toa an", "toa an nhan dan", "vien kiem sat",
+                 "truong dai hoc", "truong cao dang",
                  "benh vien", "nhan hang", "thuong hieu", "trung tam", "cua hang", "he thong", "nha thuoc",
                  "phong kham", "nha may", "xi nghiep", "co so", "sieu thi", "nha hang", "khach san",
                  "tap chi", "xuat nhap khau", "thuong mai", "dich vu", "vien thong", "bao hiem",

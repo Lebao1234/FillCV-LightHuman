@@ -141,8 +141,8 @@ class RulesExtractor:
         with base.stage_run(runs, self.stages[4], progress) as run:
             removed: set[str] = set(ident.removed)
             captured: dict[str, list[str]] = {k: list(v) for k, v in ident.contacts.items()}
-            # Không gom link từ thân bài/dự án vào khối liên hệ đầu trang; nếu giữ liên hệ thì giữ nguyên link trong mục Dự án
-            notes += personal.scrub_cv(cv, removed, captured=None, keep_project_links=doc.keep_contact)
+            # Không gom link từ thân bài/dự án vào khối liên hệ đầu trang; luôn giữ link dự án/công việc bất kể keep_contact
+            notes += personal.scrub_cv(cv, removed, captured=None, keep_project_links=True)
             kept_kinds: set[str] = set()
             if doc.keep_contact:                                 # người dùng chọn giữ liên hệ: đưa vào dòng thông tin đầu hồ sơ
                 contact_rows, kept_kinds = personal.contact_facts(captured, cv["language"])

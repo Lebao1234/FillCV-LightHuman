@@ -528,7 +528,8 @@ def strip_personal(lines: list[Line], personal_ids: set[int], ident: Identity,
                 lab = ("Email", m_email.group(1))
         if lab:
             kind = label_kind(lab[0])
-            if kind and (kind not in ("wish", "title", "name", "ignore") or personal):
+            rem_k = rulebook.rules()["_removed_index"].get(rulebook.norm(lab[0]), "") if kind == "remove" else ""
+            if kind and (kind not in ("wish", "title", "name", "ignore") or personal) and not (not personal and rem_k == "link"):
                 if not lab[1] and has_next:                       # nhãn một dòng, nội dung ở dòng sau
                     pending = (kind, lab[0], l)
                 else:
@@ -625,6 +626,8 @@ def scrub_cv(cv: dict, removed: set[str], captured: dict[str, list[str]] | None 
     notes: list[tuple[str, str]] = []
 
     def _is_project_section(sec: dict) -> bool:
+        if sec.get("type") in ("experience", "education", "career_path", "cards"):
+            return True
         hit = rulebook.match_heading(sec.get("title") or "")
         return bool(hit and hit[0] == "projects")
 

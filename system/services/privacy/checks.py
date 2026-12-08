@@ -171,28 +171,68 @@ def _is_allowed(kind: str, value: str) -> bool:
     return False
 
 
+# Nhóm mục chuyên môn được nới lỏng kiểm tra đường link, SĐT công việc và ngày tháng không kèm ngữ cảnh ngày sinh
+_RELAXED_SECTION_TYPES = {"experience", "education", "career_path", "cards", "references"}
+_RELAXED_PATH_MARKERS = (".jobs[", ".education[", ".career_path[", ".cards[", ".references[")
+_RELAXED_TITLE_RE = re.compile(
+    r"(?:kinh\s+nghiem|du\s+an|hoc\s+van|chung\s+chi|lo\s+trinh|qua\s+trinh\s+cong\s+tac|"
+    r"nguoi\s+tham\s+chieu|nguoi\s+lien\s+he|nguoi\s+gioi\s+thieu|hoat\s+dong|giai\s+thuong|"
+    r"experience|projects?|education|certificat|career\s+path|references?|activit|awards?)",
+    re.IGNORECASE,
+)
+_RELAXED_PDF_HEADING_RE = re.compile(
+    r"^[ \t◆◇▪■●•▸▹]*(?:"
+    r"KINH\s+NGHI[EỆ]M(?:\s+L[AÀ]M\s+VI[EỆ]C)?|D[UỰ]\s+[AÁ]N|H[OỌ]C\s+V[AẤ]N|CH[UỨ]NG\s+CH[IỈ]|"
+    r"L[OỘ]\s+TR[IÌ]NH(?:\s+S[UỰ]\s+NGHI[EỆ]P)?|QU[AÁ]\s+TR[IÌ]NH\s+C[OÔ]NG\s+T[AÁ]C|"
+    r"NG[UƯ][OỜ]I\s+(?:THAM\s+CHI[EẾ]U|LI[EÊ]N\s+H[EỆ]|GI[OỚ]I\s+THI[EỆ]U)|HO[AẠ]T\s+[ĐD][OỘ]NG|GI[AẢ]I\s+TH[UƯ][OỞ]NG|"
+    r"(?:WORK\s+)?EXPERIENCE|PROJECTS?|EDUCATION|CERTIFICATES?|CERTIFICATIONS?|CAREER\s+PATH|REFERENCES?|ACTIVITIES|AWARDS?"
+    r")[ \t]*$",
+    re.MULTILINE | re.IGNORECASE,
+)
+_STRICT_PDF_HEADING_RE = re.compile(
+    r"^[ \t◆◇▪■●•▸▹]*(?:M[UỤ]C\s+TI[EÊ]U(?:\s+NGH[EỀ]\s+NGHI[EỆ]P)?|GI[OỚ]I\s+THI[EỆ]U|T[OÓ]M\s+T[AẮ]T|"
+    r"CAREER\s+OBJECTIVE|SUMMARY|PROFILE|ABOUT\s+ME)[ \t]*$",
+    re.MULTILINE | re.IGNORECASE,
+)
+_PDF_FOOTER_RE = re.compile(r"^[ \t]*Hồ sơ do Light Human.*$", re.MULTILINE)
+
+
+# Kiểm tra tiêu đề mục có thuộc nhóm nội dung chuyên môn được nới lỏng PII không
+def _is_relaxed_title(title: str | None) -> bool:
+    from infra.text_utils import strip_accents
+
+    return bool(title and _RELAXED_TITLE_RE.search(strip_accents(title)))
+
+
 # Ngày đầy đủ có phải ngày sinh không
-def _is_birth_date(text: str, m: re.Match) -> bool:
+def _is_birth_date(text: str, m: re.Match, require_context: bool = False) -> bool:
     if BIRTH_CONTEXT.search(text[max(0, m.start() - 30):m.start()]):
         return True
+    if require_context:
+        return False
     return BIRTH_YEAR_MIN <= int(m.group("year")) <= BIRTH_YEAR_MAX
 
 
 # Tìm thông tin nhạy cảm trong một chuỗi
-def scan_text(text: str, keep_contact: bool = False) -> list[tuple[str, str]]:
+def scan_text(text: str, keep_contact: bool = False, *, relax_work_content: bool = False) -> list[tuple[str, str]]:
     """Tìm thông tin nhạy cảm trong 1 chuỗi. Trả [(loại, giá trị)].
 
     Tham số `keep_contact`:
       - False (mặc định): Cắt contact như cũ, báo vi phạm nếu thấy SĐT/Email/Link/MXH.
       - True: Giữ contact vào template, không báo vi phạm với các thông tin liên hệ.
+    Tham số `relax_work_content`:
+      - True khi quét trong mục chuyên môn (Kinh nghiệm, Dự án, Học vấn, Chứng chỉ, Thẻ, Người tham chiếu):
+        nới lỏng Đường link, SĐT và ngày tháng không kèm ngữ cảnh ngày sinh.
     """
     result = []
     for kind, pattern in PATTERNS.items():
         # Lựa chọn giữa giữ contact vào template và cắt contact như cũ
         if is_contact_allowed(kind, keep_contact):
             continue
+        if relax_work_content and kind in ("Đường link", "Số điện thoại"):
+            continue
         for m in pattern.finditer(text or ""):
-            if kind == "Ngày sinh đầy đủ" and not _is_birth_date(text, m):
+            if kind == "Ngày sinh đầy đủ" and not _is_birth_date(text, m, require_context=relax_work_content):
                 continue
             if kind == "Số điện thoại" and _is_plus_amount(m.group(0), text[m.end():m.end() + 12]):
                 continue
@@ -202,10 +242,14 @@ def scan_text(text: str, keep_contact: bool = False) -> list[tuple[str, str]]:
 
 
 # Quét mọi chuỗi trong JSON hồ sơ
-def scan_pii(data, path: str = "", keep_contact: bool = False) -> list[dict]:
+def scan_pii(data, path: str = "", keep_contact: bool = False, *, _relaxed: bool = False) -> list[dict]:
     """Duyệt TOÀN BỘ chuỗi trong JSON. Trả [{field, loai, value}]."""
     errors = []
     if isinstance(data, dict):
+        sec_relaxed = _relaxed or (
+            path.startswith("sections[")
+            and (data.get("type") in _RELAXED_SECTION_TYPES or _is_relaxed_title(data.get("title")))
+        )
         for k, v in data.items():
             if not path and k in SKIP_FIELDS:
                 continue
@@ -213,12 +257,13 @@ def scan_pii(data, path: str = "", keep_contact: bool = False) -> list[dict]:
             if not keep_contact and k == "label" and isinstance(v, str) and SOCIAL_LABEL.fullmatch(v.strip()):
                 errors.append({"field": f"{path}.{k}" if path else k,
                             "kind": "Mạng xã hội", "value": v.strip()})
-            errors += scan_pii(v, f"{path}.{k}" if path else k, keep_contact=keep_contact)
+            errors += scan_pii(v, f"{path}.{k}" if path else k, keep_contact=keep_contact, _relaxed=sec_relaxed)
     elif isinstance(data, list):
         for i, v in enumerate(data):
-            errors += scan_pii(v, f"{path}[{i}]", keep_contact=keep_contact)
+            errors += scan_pii(v, f"{path}[{i}]", keep_contact=keep_contact, _relaxed=_relaxed)
     elif isinstance(data, str):
-        for kind, found in scan_text(data, keep_contact=keep_contact):
+        in_work = _relaxed or any(m in path for m in _RELAXED_PATH_MARKERS)
+        for kind, found in scan_text(data, keep_contact=keep_contact, relax_work_content=in_work):
             # Nới lỏng SĐT nằm trong mục người tham chiếu/liên hệ (references[].phone)
             if kind == "Số điện thoại" and ".references[" in path and path.endswith(".phone"):
                 continue
@@ -281,6 +326,31 @@ def _strip_reference_phones(text: str, lang: str = "vi") -> str:
     return pattern.sub(lambda m: PATTERNS["Số điện thoại"].sub("", m.group(0)), text)
 
 
+# Quét văn bản PDF theo từng vùng: phần đầu/mục tiêu quét chặt, các mục chuyên môn nới lỏng link/SĐT/ngày tháng
+def _scan_pdf_text_sections(text: str, keep_contact: bool = False) -> list[tuple[str, str]]:
+    cleaned = _PDF_FOOTER_RE.sub("", _strip_reference_phones(text))
+    if keep_contact:
+        return scan_text(cleaned, keep_contact=True)
+    markers = sorted(
+        [(m.start(), True) for m in _RELAXED_PDF_HEADING_RE.finditer(cleaned)]
+        + [(m.start(), False) for m in _STRICT_PDF_HEADING_RE.finditer(cleaned)],
+        key=lambda item: item[0],
+    )
+    if not markers:
+        return scan_text(cleaned, keep_contact=False)
+    violations: list[tuple[str, str]] = []
+    pos = 0
+    relaxed = False
+    for idx, next_relaxed in markers:
+        if idx > pos:
+            violations.extend(scan_text(cleaned[pos:idx], keep_contact=False, relax_work_content=relaxed))
+        pos = idx
+        relaxed = next_relaxed
+    if pos < len(cleaned):
+        violations.extend(scan_text(cleaned[pos:], keep_contact=False, relax_work_content=relaxed))
+    return violations
+
+
 # Checklist chất lượng cho PDF thành phẩm
 def scan_pdf(pdf_path: Path, lang: str = "vi", keep_contact: bool = False) -> list[dict]:
     """Checklist cho PDF thành phẩm xuất bằng ngôn ngữ `lang`. Trả [{code, item, ok, detail}]."""
@@ -297,7 +367,7 @@ def scan_pdf(pdf_path: Path, lang: str = "vi", keep_contact: bool = False) -> li
         result.append(check_fonts([f for p in doc for f in p.get_fonts()]))
 
         # 2. Không còn thông tin liên hệ của ứng viên (hoặc giữ nếu keep_contact=True)
-        violations = scan_text(_strip_reference_phones(text, lang), keep_contact=keep_contact)
+        violations = _scan_pdf_text_sections(text, keep_contact=keep_contact)
         if keep_contact:
             item_desc = "Cho phép thông tin liên hệ (chế độ giữ contact)"
         else:

@@ -76,6 +76,9 @@ def _edu_entry(pieces: list[tuple[str, tuple | None]], period: dates.Period | No
     notes: list[str] = []
     title = None
     for text, lab in pieces:
+        if _EDU_NOTE_RE.match(rulebook.norm(text)):
+            notes.append(text)
+            continue
         if lab:
             if lab[0] == "degree" and lab[2] and title is None:
                 title = lab[2]
@@ -125,6 +128,7 @@ def _edu_entry(pieces: list[tuple[str, tuple | None]], period: dates.Period | No
 def _education_content_led(infos: list[tuple[Item, str, dates.Period | None]]) -> list[dict]:
     entries: list[dict] = []
     prev_x = None
+    prev_raw = ""
     for it, rest, p in infos:
         if not rest.strip(" :"):
             if not p:
@@ -133,6 +137,7 @@ def _education_content_led(infos: list[tuple[Item, str, dates.Period | None]]) -
                 entries[-1]["period"] = p
             elif not (entries and entries[-1]["period"].text == p.text):
                 entries.append({"pieces": [], "period": p})
+            prev_raw = ""
             continue
         lab = _edu_label(rest)
         edu_rules = rulebook.rules()["education"]
@@ -143,6 +148,20 @@ def _education_content_led(infos: list[tuple[Item, str, dates.Period | None]]) -
             and rulebook.contains_any(rest, edu_rules["degree_words"])
             and not any(rulebook.contains_any(pt, edu_rules["degree_words"]) for pt, _ in entries[-1]["pieces"])
         )
+        is_hyphen_cont = bool(
+            entries
+            and entries[-1]["pieces"]
+            and p is None
+            and not it.bullet
+            and prev_raw.rstrip().endswith(("-", "–", "—"))
+            and not dates.find_period(prev_raw)
+        )
+        if is_hyphen_cont:
+            prev_t, prev_lab = entries[-1]["pieces"][-1]
+            entries[-1]["pieces"][-1] = (f"{prev_t.rstrip(' -–—')} - {rest}", prev_lab)
+            prev_x = it.first.x0
+            prev_raw = it.plain
+            continue
         new = not entries or (
             bool(entries[-1]["pieces"]) and not lab and not is_note and not is_deg_cont and (
                 it.bullet or it.first.bold or (prev_x is not None and it.first.x0 < prev_x - 20)
@@ -155,7 +174,22 @@ def _education_content_led(infos: list[tuple[Item, str, dates.Period | None]]) -
         if p and entries[-1]["period"] is None:
             entries[-1]["period"] = p
         prev_x = it.first.x0
+        prev_raw = it.plain
     return [e for e in (_edu_entry(x["pieces"], x["period"]) for x in entries) if e]
+
+
+# Ghép các dòng trong một mục học vấn; nối liền khi dòng trước kết thúc bằng dấu gạch nối tên trường bị ngắt dòng
+def _join_edu_group(group: list[Item]) -> str:
+    merged: list[str] = []
+    for item in group:
+        part = (item.first.text if len(item.lines) == 1 else item.plain).strip()
+        if not part:
+            continue
+        if merged and merged[-1].rstrip().endswith(("-", "–", "—")) and not dates.find_period(merged[-1]):
+            merged[-1] = f"{merged[-1].rstrip()} {part}"
+        else:
+            merged.append(part)
+    return " | ".join(merged)
 
 
 # Dựng mục học vấn: mỗi văn bằng một dòng (tên bằng – nơi cấp, năm, ghi chú thành tích nếu có)
@@ -173,6 +207,13 @@ def build_education(raw: RawSection, items: list[Item], today: date) -> Built:
     for it in items:
         it_period = dates.find_period(it.plain, today)
         if not entries or (it.bullet and not _edu_label(it.plain)) or it.first.bold or it_period:
+            if (
+                entries and not it.bullet and not it_period
+                and entries[-1][-1].plain.rstrip().endswith(("-", "–", "—"))
+                and not dates.find_period(entries[-1][-1].plain, today)
+            ):
+                entries[-1].append(it)
+                continue
             if (
                 entries and not it.bullet and not it_period and len(entries[-1]) == 1
                 and dates.find_period(entries[-1][0].plain, today)
@@ -219,7 +260,7 @@ def build_education(raw: RawSection, items: list[Item], today: date) -> Built:
             entries[-1].append(it)
     built = Built({"type": "education", "title": raw.title, "education": []})
     for group in entries:
-        text = " | ".join(i.first.text if len(i.lines) == 1 else i.plain for i in group)
+        text = _join_edu_group(group)
         rest, p = cut_period(text, today)
         parts = _edu_parts(rest)
         if not parts:

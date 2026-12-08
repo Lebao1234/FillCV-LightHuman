@@ -1,1 +1,718 @@
-{"numTotalTestSuites":14,"numPassedTestSuites":14,"numFailedTestSuites":0,"numPendingTestSuites":0,"numTotalTests":48,"numPassedTests":48,"numFailedTests":0,"numPendingTests":0,"numTodoTests":0,"snapshot":{"added":0,"failure":false,"filesAdded":0,"filesRemoved":0,"filesRemovedList":[],"filesUnmatched":0,"filesUpdated":0,"matched":0,"total":0,"unchecked":0,"uncheckedKeysByFile":[],"unmatched":0,"updated":0,"didUpdate":false},"startTime":1796485228368,"success":true,"testResults":[{"assertionResults":[{"ancestorTitles":["API Client Module"],"fullName":"API Client Module extractCv gửi keep_contact khi chọn giữ liên hệ, không gửi khi không chọn","status":"passed","title":"extractCv gửi keep_contact khi chọn giữ liên hệ, không gửi khi không chọn","duration":5.3293999999998505,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["API Client Module"],"fullName":"API Client Module translateCv gửi target trong payload","status":"passed","title":"translateCv gửi target trong payload","duration":0.8332000000000335,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["API Client Module"],"fullName":"API Client Module getPdfPageUrl gắn phiên bản vào URL","status":"passed","title":"getPdfPageUrl gắn phiên bản vào URL","duration":1.133100000000013,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["API Client Module"],"fullName":"API Client Module getConfig gọi đúng endpoint /api/config","status":"passed","title":"getConfig gọi đúng endpoint /api/config","duration":0.7311999999999443,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["API Client Module"],"fullName":"API Client Module validateCv gửi POST /api/cv/validate với payload JSON","status":"passed","title":"validateCv gửi POST /api/cv/validate với payload JSON","duration":0.8676000000000386,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["API Client Module"],"fullName":"API Client Module buildPdf gửi POST /api/pdf/build","status":"passed","title":"buildPdf gửi POST /api/pdf/build","duration":0.6766999999999825,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["API Client Module"],"fullName":"API Client Module getPdfStatus gửi POST /api/pdf/status","status":"passed","title":"getPdfStatus gửi POST /api/pdf/status","duration":0.537900000000036,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["API Client Module"],"fullName":"API Client Module cropPhoto gửi POST /api/photo/crop kèm file, run_id và manual_crop","status":"passed","title":"cropPhoto gửi POST /api/photo/crop kèm file, run_id và manual_crop","duration":1.1900000000000546,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["API Client Module"],"fullName":"API Client Module deletePhoto gửi DELETE /api/photo/{runId}","status":"passed","title":"deletePhoto gửi DELETE /api/photo/{runId}","duration":0.8061000000000149,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["API Client Module"],"fullName":"API Client Module sinh URL tải và xem trước chính xác","status":"passed","title":"sinh URL tải và xem trước chính xác","duration":0.6548000000000229,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["API Client Module"],"fullName":"API Client Module ném lỗi tiếng Việt khi API trả về status khác 200","status":"passed","title":"ném lỗi tiếng Việt khi API trả về status khác 200","duration":3.5554000000001906,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["API Client Module"],"fullName":"API Client Module applyHeaderFooter gửi POST /api/cv/header-footer kèm keep_contact","status":"passed","title":"applyHeaderFooter gửi POST /api/cv/header-footer kèm keep_contact","duration":1.5122999999998683,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]}],"startTime":1796485230958,"endTime":1796485230976.5122,"status":"passed","message":"","name":"E:/FillCV-LightHuman/web/src/test/client.test.js"},{"assertionResults":[{"ancestorTitles":["ExtractionPanel Component"],"fullName":"ExtractionPanel Component hiển thị form kéo thả file và các ô nhập dự án khi chưa có hồ sơ","status":"passed","title":"hiển thị form kéo thả file và các ô nhập dự án khi chưa có hồ sơ","duration":152.47050000000036,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["ExtractionPanel Component"],"fullName":"ExtractionPanel Component hiển thị thời gian bóc tách thành công và ngôn ngữ hồ sơ đã chọn","status":"passed","title":"hiển thị thời gian bóc tách thành công và ngôn ngữ hồ sơ đã chọn","duration":13.285699999999906,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["ExtractionPanel Component"],"fullName":"ExtractionPanel Component hiển thị thông tin hàng đợi khi queuePos > 0","status":"passed","title":"hiển thị thông tin hàng đợi khi queuePos > 0","duration":10.397899999999936,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["ExtractionPanel Component"],"fullName":"ExtractionPanel Component hiển thị đầy đủ thông tin ứng viên, dữ liệu đã bỏ và mức lương sau khi bóc tách","status":"passed","title":"hiển thị đầy đủ thông tin ứng viên, dữ liệu đã bỏ và mức lương sau khi bóc tách","duration":15.679799999999886,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["ExtractionPanel Component"],"fullName":"ExtractionPanel Component gọi hàm onReset khi người dùng bấm nút làm mới","status":"passed","title":"gọi hàm onReset khi người dùng bấm nút làm mới","duration":25.321399999999812,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["ExtractionPanel Component"],"fullName":"ExtractionPanel Component truyền lựa chọn keepContact khi submit form bóc tách","status":"passed","title":"truyền lựa chọn keepContact khi submit form bóc tách","duration":54.9072000000001,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["ExtractionPanel Component"],"fullName":"ExtractionPanel Component báo có/không ảnh chân dung theo photoUrl","status":"passed","title":"báo có/không ảnh chân dung theo photoUrl","duration":19.41319999999996,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["ExtractionPanel Component"],"fullName":"ExtractionPanel Component cho phép chọn chế độ Chỉ chèn header & footer và truyền formatMode khi submit","status":"passed","title":"cho phép chọn chế độ Chỉ chèn header & footer và truyền formatMode khi submit","duration":37.20020000000022,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]}],"startTime":1796485230950,"endTime":1796485231279.2002,"status":"passed","message":"","name":"E:/FillCV-LightHuman/web/src/test/ExtractionPanel.test.jsx"},{"assertionResults":[{"ancestorTitles":["PortraitEditor & PortraitCropModal"],"fullName":"PortraitEditor & PortraitCropModal mở hộp thoại cắt ảnh khi chọn file mới và lưu khi bấm Hoàn tất","status":"passed","title":"mở hộp thoại cắt ảnh khi chọn file mới và lưu khi bấm Hoàn tất","duration":163.44959999999992,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["PortraitEditor & PortraitCropModal"],"fullName":"PortraitEditor & PortraitCropModal nhấn vào ảnh mở hộp thoại và bấm Đóng lại không gọi API","status":"passed","title":"nhấn vào ảnh mở hộp thoại và bấm Đóng lại không gọi API","duration":35.25829999999996,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["PortraitEditor & PortraitCropModal"],"fullName":"PortraitEditor & PortraitCropModal báo lỗi khi server trả saved=false vì phiên hết hạn","status":"passed","title":"báo lỗi khi server trả saved=false vì phiên hết hạn","duration":42.4695999999999,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["PortraitEditor & PortraitCropModal"],"fullName":"PortraitEditor & PortraitCropModal giữ blob URL của ảnh chọn trong hộp thoại để mở lại cắt tiếp, chỉ thu hồi khi gỡ component","status":"passed","title":"giữ blob URL của ảnh chọn trong hộp thoại để mở lại cắt tiếp, chỉ thu hồi khi gỡ component","duration":63.49189999999999,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["PortraitEditor & PortraitCropModal"],"fullName":"PortraitEditor & PortraitCropModal thu hồi blob URL tạo trong hộp thoại nếu lưu thất bại rồi đóng lại","status":"passed","title":"thu hồi blob URL tạo trong hộp thoại nếu lưu thất bại rồi đóng lại","duration":45.5283000000004,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["PortraitEditor & PortraitCropModal"],"fullName":"PortraitEditor & PortraitCropModal gọi deletePhoto và onPhotoChange(null) khi bấm Bỏ ảnh","status":"passed","title":"gọi deletePhoto và onPhotoChange(null) khi bấm Bỏ ảnh","duration":15.373799999999846,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["PortraitEditor & PortraitCropModal"],"fullName":"PortraitEditor & PortraitCropModal computeInitialCrop và applyCropDrag giữ vùng cắt đúng tỉ lệ và không vượt biên ảnh","status":"passed","title":"computeInitialCrop và applyCropDrag giữ vùng cắt đúng tỉ lệ và không vượt biên ảnh","duration":1.2535000000002583,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]}],"startTime":1796485230953,"endTime":1796485231320.2534,"status":"passed","message":"","name":"E:/FillCV-LightHuman/web/src/test/PortraitEditor.test.jsx"},{"assertionResults":[{"ancestorTitles":["ProfileForm — thanh lưu"],"fullName":"ProfileForm — thanh lưu khoá nút Lưu khi chưa có thay đổi","status":"passed","title":"khoá nút Lưu khi chưa có thay đổi","duration":157.24940000000015,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["ProfileForm — thanh lưu"],"fullName":"ProfileForm — thanh lưu báo \"Có thay đổi chưa lưu\" và gọi onSave khi bấm Lưu","status":"passed","title":"báo \"Có thay đổi chưa lưu\" và gọi onSave khi bấm Lưu","duration":32.644500000000335,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["ProfileForm — thanh lưu"],"fullName":"ProfileForm — thanh lưu hiện lỗi cấu trúc và khoá nút Lưu","status":"passed","title":"hiện lỗi cấu trúc và khoá nút Lưu","duration":18.560699999999997,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["ProfileForm — thanh lưu"],"fullName":"ProfileForm — thanh lưu hiện \"Đã lưu\" và nút Xem bản PDF sau khi lưu xong","status":"passed","title":"hiện \"Đã lưu\" và nút Xem bản PDF sau khi lưu xong","duration":31.571599999999762,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["ProfileForm — thanh lưu"],"fullName":"ProfileForm — thanh lưu gọi onRevert khi bấm \"Khôi phục bản ban đầu\"","status":"passed","title":"gọi onRevert khi bấm \"Khôi phục bản ban đầu\"","duration":13.516200000000026,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["ProfileForm — thanh lưu"],"fullName":"ProfileForm — thanh lưu hiển thị lỗi lưu từ máy chủ","status":"passed","title":"hiển thị lỗi lưu từ máy chủ","duration":9.525000000000091,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["ProfileForm — thanh lưu"],"fullName":"ProfileForm — thanh lưu cho phép chuyển định dạng mục từ cards sang tags","status":"passed","title":"cho phép chuyển định dạng mục từ cards sang tags","duration":22.157600000000002,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]}],"startTime":1796485230980,"endTime":1796485231265.1577,"status":"passed","message":"","name":"E:/FillCV-LightHuman/web/src/test/ProfileForm.test.jsx"},{"assertionResults":[{"ancestorTitles":["Định tuyến và tab chỉnh sửa"],"fullName":"Định tuyến và tab chỉnh sửa /edit -> trang chính","status":"passed","title":"/edit -> trang chính","duration":93.88590000000022,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["Định tuyến và tab chỉnh sửa"],"fullName":"Định tuyến và tab chỉnh sửa đường dẫn không tồn tại -> trang chính","status":"passed","title":"đường dẫn không tồn tại -> trang chính","duration":35.71720000000005,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["Định tuyến và tab chỉnh sửa"],"fullName":"Định tuyến và tab chỉnh sửa thanh tab chỉ có Bản PDF và CV gốc","status":"passed","title":"thanh tab chỉ có Bản PDF và CV gốc","duration":88.51989999999978,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["Định tuyến và tab chỉnh sửa"],"fullName":"Định tuyến và tab chỉnh sửa form chỉnh sửa hiện ở cột trái với nội dung hồ sơ","status":"passed","title":"form chỉnh sửa hiện ở cột trái với nội dung hồ sơ","duration":25.898400000000038,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["Định tuyến và tab chỉnh sửa"],"fullName":"Định tuyến và tab chỉnh sửa bấm Lưu & cập nhật PDF gọi handleSaveEdits","status":"passed","title":"bấm Lưu & cập nhật PDF gọi handleSaveEdits","duration":39.11779999999999,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["Định tuyến và tab chỉnh sửa"],"fullName":"Định tuyến và tab chỉnh sửa bấm tab CV gốc gọi setActiveTab(\"original\")","status":"passed","title":"bấm tab CV gốc gọi setActiveTab(\"original\")","duration":15.876500000000306,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]}],"startTime":1796485231026,"endTime":1796485231325.8765,"status":"passed","message":"","name":"E:/FillCV-LightHuman/web/src/test/routes.test.jsx"},{"assertionResults":[{"ancestorTitles":["StatusBar Component"],"fullName":"StatusBar Component hiển thị thông tin file và nhãn trạng thái khi sẵn sàng","status":"passed","title":"hiển thị thông tin file và nhãn trạng thái khi sẵn sàng","duration":37.50479999999993,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["StatusBar Component"],"fullName":"StatusBar Component hiển thị trạng thái mặc định chưa dựng","status":"passed","title":"hiển thị trạng thái mặc định chưa dựng","duration":7.128100000000131,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["StatusBar Component"],"fullName":"StatusBar Component hiển thị nhãn cảnh báo khi trạng thái là warn","status":"passed","title":"hiển thị nhãn cảnh báo khi trạng thái là warn","duration":5.752799999999979,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]}],"startTime":1796485230938,"endTime":1796485230988.7527,"status":"passed","message":"","name":"E:/FillCV-LightHuman/web/src/test/StatusBar.test.jsx"},{"assertionResults":[{"ancestorTitles":["Design tokens trong CSS"],"fullName":"Design tokens trong CSS không dùng token chưa định nghĩa","status":"passed","title":"không dùng token chưa định nghĩa","duration":10.326000000000022,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["Design tokens trong CSS"],"fullName":"Design tokens trong CSS không viết cứng mã màu trong CSS thành phần","status":"passed","title":"không viết cứng mã màu trong CSS thành phần","duration":1.0876000000000658,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["Design tokens trong CSS"],"fullName":"Design tokens trong CSS không còn style={{...}} trong JSX","status":"passed","title":"không còn style={{...}} trong JSX","duration":1.8496999999999844,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["Design tokens trong CSS"],"fullName":"Design tokens trong CSS không có khai báo thiếu tên thuộc tính hoặc ký tự điều khiển","status":"passed","title":"không có khai báo thiếu tên thuộc tính hoặc ký tự điều khiển","duration":1.1040000000000418,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]},{"ancestorTitles":["Design tokens trong CSS"],"fullName":"Design tokens trong CSS chỉ dùng một họ font (Be Vietnam Pro)","status":"passed","title":"chỉ dùng một họ font (Be Vietnam Pro)","duration":0.42689999999993233,"failureMessages":[],"meta":{},"tags":[],"benchmarks":[]}],"startTime":1796485230840,"endTime":1796485230855.427,"status":"passed","message":"","name":"E:/FillCV-LightHuman/web/src/test/styles.test.js"}]}
+{
+    "numTotalTestSuites": 14,
+    "numPassedTestSuites": 14,
+    "numFailedTestSuites": 0,
+    "numPendingTestSuites": 0,
+    "numTotalTests": 48,
+    "numPassedTests": 48,
+    "numFailedTests": 0,
+    "numPendingTests": 0,
+    "numTodoTests": 0,
+    "snapshot": {
+        "added": 0,
+        "failure": false,
+        "filesAdded": 0,
+        "filesRemoved": 0,
+        "filesRemovedList": [],
+        "filesUnmatched": 0,
+        "filesUpdated": 0,
+        "matched": 0,
+        "total": 0,
+        "unchecked": 0,
+        "uncheckedKeysByFile": [],
+        "unmatched": 0,
+        "updated": 0,
+        "didUpdate": false
+    },
+    "startTime": 1796485228368,
+    "success": true,
+    "testResults": [
+        {
+            "assertionResults": [
+                {
+                    "ancestorTitles": [
+                        "API Client Module"
+                    ],
+                    "fullName": "API Client Module extractCv gửi keep_contact khi chọn giữ liên hệ, không gửi khi không chọn",
+                    "status": "passed",
+                    "title": "extractCv gửi keep_contact khi chọn giữ liên hệ, không gửi khi không chọn",
+                    "duration": 5.3293999999998505,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "API Client Module"
+                    ],
+                    "fullName": "API Client Module translateCv gửi target trong payload",
+                    "status": "passed",
+                    "title": "translateCv gửi target trong payload",
+                    "duration": 0.8332000000000335,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "API Client Module"
+                    ],
+                    "fullName": "API Client Module getPdfPageUrl gắn phiên bản vào URL",
+                    "status": "passed",
+                    "title": "getPdfPageUrl gắn phiên bản vào URL",
+                    "duration": 1.133100000000013,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "API Client Module"
+                    ],
+                    "fullName": "API Client Module getConfig gọi đúng endpoint /api/config",
+                    "status": "passed",
+                    "title": "getConfig gọi đúng endpoint /api/config",
+                    "duration": 0.7311999999999443,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "API Client Module"
+                    ],
+                    "fullName": "API Client Module validateCv gửi POST /api/cv/validate với payload JSON",
+                    "status": "passed",
+                    "title": "validateCv gửi POST /api/cv/validate với payload JSON",
+                    "duration": 0.8676000000000386,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "API Client Module"
+                    ],
+                    "fullName": "API Client Module buildPdf gửi POST /api/pdf/build",
+                    "status": "passed",
+                    "title": "buildPdf gửi POST /api/pdf/build",
+                    "duration": 0.6766999999999825,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "API Client Module"
+                    ],
+                    "fullName": "API Client Module getPdfStatus gửi POST /api/pdf/status",
+                    "status": "passed",
+                    "title": "getPdfStatus gửi POST /api/pdf/status",
+                    "duration": 0.537900000000036,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "API Client Module"
+                    ],
+                    "fullName": "API Client Module cropPhoto gửi POST /api/photo/crop kèm file, run_id và manual_crop",
+                    "status": "passed",
+                    "title": "cropPhoto gửi POST /api/photo/crop kèm file, run_id và manual_crop",
+                    "duration": 1.1900000000000546,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "API Client Module"
+                    ],
+                    "fullName": "API Client Module deletePhoto gửi DELETE /api/photo/{runId}",
+                    "status": "passed",
+                    "title": "deletePhoto gửi DELETE /api/photo/{runId}",
+                    "duration": 0.8061000000000149,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "API Client Module"
+                    ],
+                    "fullName": "API Client Module sinh URL tải và xem trước chính xác",
+                    "status": "passed",
+                    "title": "sinh URL tải và xem trước chính xác",
+                    "duration": 0.6548000000000229,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "API Client Module"
+                    ],
+                    "fullName": "API Client Module ném lỗi tiếng Việt khi API trả về status khác 200",
+                    "status": "passed",
+                    "title": "ném lỗi tiếng Việt khi API trả về status khác 200",
+                    "duration": 3.5554000000001906,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "API Client Module"
+                    ],
+                    "fullName": "API Client Module applyHeaderFooter gửi POST /api/cv/header-footer kèm keep_contact",
+                    "status": "passed",
+                    "title": "applyHeaderFooter gửi POST /api/cv/header-footer kèm keep_contact",
+                    "duration": 1.5122999999998683,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                }
+            ],
+            "startTime": 1796485230958,
+            "endTime": 1796485230976.5122,
+            "status": "passed",
+            "message": "",
+            "name": "E:/FillCV-LightHuman/web/src/test/client.test.js"
+        },
+        {
+            "assertionResults": [
+                {
+                    "ancestorTitles": [
+                        "ExtractionPanel Component"
+                    ],
+                    "fullName": "ExtractionPanel Component hiển thị form kéo thả file và các ô nhập dự án khi chưa có hồ sơ",
+                    "status": "passed",
+                    "title": "hiển thị form kéo thả file và các ô nhập dự án khi chưa có hồ sơ",
+                    "duration": 152.47050000000036,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "ExtractionPanel Component"
+                    ],
+                    "fullName": "ExtractionPanel Component hiển thị thời gian bóc tách thành công và ngôn ngữ hồ sơ đã chọn",
+                    "status": "passed",
+                    "title": "hiển thị thời gian bóc tách thành công và ngôn ngữ hồ sơ đã chọn",
+                    "duration": 13.285699999999906,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "ExtractionPanel Component"
+                    ],
+                    "fullName": "ExtractionPanel Component hiển thị thông tin hàng đợi khi queuePos > 0",
+                    "status": "passed",
+                    "title": "hiển thị thông tin hàng đợi khi queuePos > 0",
+                    "duration": 10.397899999999936,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "ExtractionPanel Component"
+                    ],
+                    "fullName": "ExtractionPanel Component hiển thị đầy đủ thông tin ứng viên, dữ liệu đã bỏ và mức lương sau khi bóc tách",
+                    "status": "passed",
+                    "title": "hiển thị đầy đủ thông tin ứng viên, dữ liệu đã bỏ và mức lương sau khi bóc tách",
+                    "duration": 15.679799999999886,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "ExtractionPanel Component"
+                    ],
+                    "fullName": "ExtractionPanel Component gọi hàm onReset khi người dùng bấm nút làm mới",
+                    "status": "passed",
+                    "title": "gọi hàm onReset khi người dùng bấm nút làm mới",
+                    "duration": 25.321399999999812,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "ExtractionPanel Component"
+                    ],
+                    "fullName": "ExtractionPanel Component truyền lựa chọn keepContact khi submit form bóc tách",
+                    "status": "passed",
+                    "title": "truyền lựa chọn keepContact khi submit form bóc tách",
+                    "duration": 54.9072000000001,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "ExtractionPanel Component"
+                    ],
+                    "fullName": "ExtractionPanel Component báo có/không ảnh chân dung theo photoUrl",
+                    "status": "passed",
+                    "title": "báo có/không ảnh chân dung theo photoUrl",
+                    "duration": 19.41319999999996,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "ExtractionPanel Component"
+                    ],
+                    "fullName": "ExtractionPanel Component cho phép chọn chế độ Chỉ chèn header & footer và truyền formatMode khi submit",
+                    "status": "passed",
+                    "title": "cho phép chọn chế độ Chỉ chèn header & footer và truyền formatMode khi submit",
+                    "duration": 37.20020000000022,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                }
+            ],
+            "startTime": 1796485230950,
+            "endTime": 1796485231279.2002,
+            "status": "passed",
+            "message": "",
+            "name": "E:/FillCV-LightHuman/web/src/test/ExtractionPanel.test.jsx"
+        },
+        {
+            "assertionResults": [
+                {
+                    "ancestorTitles": [
+                        "PortraitEditor & PortraitCropModal"
+                    ],
+                    "fullName": "PortraitEditor & PortraitCropModal mở hộp thoại cắt ảnh khi chọn file mới và lưu khi bấm Hoàn tất",
+                    "status": "passed",
+                    "title": "mở hộp thoại cắt ảnh khi chọn file mới và lưu khi bấm Hoàn tất",
+                    "duration": 163.44959999999992,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "PortraitEditor & PortraitCropModal"
+                    ],
+                    "fullName": "PortraitEditor & PortraitCropModal nhấn vào ảnh mở hộp thoại và bấm Đóng lại không gọi API",
+                    "status": "passed",
+                    "title": "nhấn vào ảnh mở hộp thoại và bấm Đóng lại không gọi API",
+                    "duration": 35.25829999999996,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "PortraitEditor & PortraitCropModal"
+                    ],
+                    "fullName": "PortraitEditor & PortraitCropModal báo lỗi khi server trả saved=false vì phiên hết hạn",
+                    "status": "passed",
+                    "title": "báo lỗi khi server trả saved=false vì phiên hết hạn",
+                    "duration": 42.4695999999999,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "PortraitEditor & PortraitCropModal"
+                    ],
+                    "fullName": "PortraitEditor & PortraitCropModal giữ blob URL của ảnh chọn trong hộp thoại để mở lại cắt tiếp, chỉ thu hồi khi gỡ component",
+                    "status": "passed",
+                    "title": "giữ blob URL của ảnh chọn trong hộp thoại để mở lại cắt tiếp, chỉ thu hồi khi gỡ component",
+                    "duration": 63.49189999999999,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "PortraitEditor & PortraitCropModal"
+                    ],
+                    "fullName": "PortraitEditor & PortraitCropModal thu hồi blob URL tạo trong hộp thoại nếu lưu thất bại rồi đóng lại",
+                    "status": "passed",
+                    "title": "thu hồi blob URL tạo trong hộp thoại nếu lưu thất bại rồi đóng lại",
+                    "duration": 45.5283000000004,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "PortraitEditor & PortraitCropModal"
+                    ],
+                    "fullName": "PortraitEditor & PortraitCropModal gọi deletePhoto và onPhotoChange(null) khi bấm Bỏ ảnh",
+                    "status": "passed",
+                    "title": "gọi deletePhoto và onPhotoChange(null) khi bấm Bỏ ảnh",
+                    "duration": 15.373799999999846,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "PortraitEditor & PortraitCropModal"
+                    ],
+                    "fullName": "PortraitEditor & PortraitCropModal computeInitialCrop và applyCropDrag giữ vùng cắt đúng tỉ lệ và không vượt biên ảnh",
+                    "status": "passed",
+                    "title": "computeInitialCrop và applyCropDrag giữ vùng cắt đúng tỉ lệ và không vượt biên ảnh",
+                    "duration": 1.2535000000002583,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                }
+            ],
+            "startTime": 1796485230953,
+            "endTime": 1796485231320.2534,
+            "status": "passed",
+            "message": "",
+            "name": "E:/FillCV-LightHuman/web/src/test/PortraitEditor.test.jsx"
+        },
+        {
+            "assertionResults": [
+                {
+                    "ancestorTitles": [
+                        "ProfileForm — thanh lưu"
+                    ],
+                    "fullName": "ProfileForm — thanh lưu khoá nút Lưu khi chưa có thay đổi",
+                    "status": "passed",
+                    "title": "khoá nút Lưu khi chưa có thay đổi",
+                    "duration": 157.24940000000015,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "ProfileForm — thanh lưu"
+                    ],
+                    "fullName": "ProfileForm — thanh lưu báo \"Có thay đổi chưa lưu\" và gọi onSave khi bấm Lưu",
+                    "status": "passed",
+                    "title": "báo \"Có thay đổi chưa lưu\" và gọi onSave khi bấm Lưu",
+                    "duration": 32.644500000000335,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "ProfileForm — thanh lưu"
+                    ],
+                    "fullName": "ProfileForm — thanh lưu hiện lỗi cấu trúc và khoá nút Lưu",
+                    "status": "passed",
+                    "title": "hiện lỗi cấu trúc và khoá nút Lưu",
+                    "duration": 18.560699999999997,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "ProfileForm — thanh lưu"
+                    ],
+                    "fullName": "ProfileForm — thanh lưu hiện \"Đã lưu\" và nút Xem bản PDF sau khi lưu xong",
+                    "status": "passed",
+                    "title": "hiện \"Đã lưu\" và nút Xem bản PDF sau khi lưu xong",
+                    "duration": 31.571599999999762,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "ProfileForm — thanh lưu"
+                    ],
+                    "fullName": "ProfileForm — thanh lưu gọi onRevert khi bấm \"Khôi phục bản ban đầu\"",
+                    "status": "passed",
+                    "title": "gọi onRevert khi bấm \"Khôi phục bản ban đầu\"",
+                    "duration": 13.516200000000026,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "ProfileForm — thanh lưu"
+                    ],
+                    "fullName": "ProfileForm — thanh lưu hiển thị lỗi lưu từ máy chủ",
+                    "status": "passed",
+                    "title": "hiển thị lỗi lưu từ máy chủ",
+                    "duration": 9.525000000000091,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "ProfileForm — thanh lưu"
+                    ],
+                    "fullName": "ProfileForm — thanh lưu cho phép chuyển định dạng mục từ cards sang tags",
+                    "status": "passed",
+                    "title": "cho phép chuyển định dạng mục từ cards sang tags",
+                    "duration": 22.157600000000002,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                }
+            ],
+            "startTime": 1796485230980,
+            "endTime": 1796485231265.1577,
+            "status": "passed",
+            "message": "",
+            "name": "E:/FillCV-LightHuman/web/src/test/ProfileForm.test.jsx"
+        },
+        {
+            "assertionResults": [
+                {
+                    "ancestorTitles": [
+                        "Định tuyến và tab chỉnh sửa"
+                    ],
+                    "fullName": "Định tuyến và tab chỉnh sửa /edit -> trang chính",
+                    "status": "passed",
+                    "title": "/edit -> trang chính",
+                    "duration": 93.88590000000022,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "Định tuyến và tab chỉnh sửa"
+                    ],
+                    "fullName": "Định tuyến và tab chỉnh sửa đường dẫn không tồn tại -> trang chính",
+                    "status": "passed",
+                    "title": "đường dẫn không tồn tại -> trang chính",
+                    "duration": 35.71720000000005,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "Định tuyến và tab chỉnh sửa"
+                    ],
+                    "fullName": "Định tuyến và tab chỉnh sửa thanh tab chỉ có Bản PDF và CV gốc",
+                    "status": "passed",
+                    "title": "thanh tab chỉ có Bản PDF và CV gốc",
+                    "duration": 88.51989999999978,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "Định tuyến và tab chỉnh sửa"
+                    ],
+                    "fullName": "Định tuyến và tab chỉnh sửa form chỉnh sửa hiện ở cột trái với nội dung hồ sơ",
+                    "status": "passed",
+                    "title": "form chỉnh sửa hiện ở cột trái với nội dung hồ sơ",
+                    "duration": 25.898400000000038,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "Định tuyến và tab chỉnh sửa"
+                    ],
+                    "fullName": "Định tuyến và tab chỉnh sửa bấm Lưu & cập nhật PDF gọi handleSaveEdits",
+                    "status": "passed",
+                    "title": "bấm Lưu & cập nhật PDF gọi handleSaveEdits",
+                    "duration": 39.11779999999999,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "Định tuyến và tab chỉnh sửa"
+                    ],
+                    "fullName": "Định tuyến và tab chỉnh sửa bấm tab CV gốc gọi setActiveTab(\"original\")",
+                    "status": "passed",
+                    "title": "bấm tab CV gốc gọi setActiveTab(\"original\")",
+                    "duration": 15.876500000000306,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                }
+            ],
+            "startTime": 1796485231026,
+            "endTime": 1796485231325.8765,
+            "status": "passed",
+            "message": "",
+            "name": "E:/FillCV-LightHuman/web/src/test/routes.test.jsx"
+        },
+        {
+            "assertionResults": [
+                {
+                    "ancestorTitles": [
+                        "StatusBar Component"
+                    ],
+                    "fullName": "StatusBar Component hiển thị thông tin file và nhãn trạng thái khi sẵn sàng",
+                    "status": "passed",
+                    "title": "hiển thị thông tin file và nhãn trạng thái khi sẵn sàng",
+                    "duration": 37.50479999999993,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "StatusBar Component"
+                    ],
+                    "fullName": "StatusBar Component hiển thị trạng thái mặc định chưa dựng",
+                    "status": "passed",
+                    "title": "hiển thị trạng thái mặc định chưa dựng",
+                    "duration": 7.128100000000131,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "StatusBar Component"
+                    ],
+                    "fullName": "StatusBar Component hiển thị nhãn cảnh báo khi trạng thái là warn",
+                    "status": "passed",
+                    "title": "hiển thị nhãn cảnh báo khi trạng thái là warn",
+                    "duration": 5.752799999999979,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                }
+            ],
+            "startTime": 1796485230938,
+            "endTime": 1796485230988.7527,
+            "status": "passed",
+            "message": "",
+            "name": "E:/FillCV-LightHuman/web/src/test/StatusBar.test.jsx"
+        },
+        {
+            "assertionResults": [
+                {
+                    "ancestorTitles": [
+                        "Design tokens trong CSS"
+                    ],
+                    "fullName": "Design tokens trong CSS không dùng token chưa định nghĩa",
+                    "status": "passed",
+                    "title": "không dùng token chưa định nghĩa",
+                    "duration": 10.326000000000022,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "Design tokens trong CSS"
+                    ],
+                    "fullName": "Design tokens trong CSS không viết cứng mã màu trong CSS thành phần",
+                    "status": "passed",
+                    "title": "không viết cứng mã màu trong CSS thành phần",
+                    "duration": 1.0876000000000658,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "Design tokens trong CSS"
+                    ],
+                    "fullName": "Design tokens trong CSS không còn style={{...}} trong JSX",
+                    "status": "passed",
+                    "title": "không còn style={{...}} trong JSX",
+                    "duration": 1.8496999999999844,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "Design tokens trong CSS"
+                    ],
+                    "fullName": "Design tokens trong CSS không có khai báo thiếu tên thuộc tính hoặc ký tự điều khiển",
+                    "status": "passed",
+                    "title": "không có khai báo thiếu tên thuộc tính hoặc ký tự điều khiển",
+                    "duration": 1.1040000000000418,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                },
+                {
+                    "ancestorTitles": [
+                        "Design tokens trong CSS"
+                    ],
+                    "fullName": "Design tokens trong CSS chỉ dùng một họ font (Be Vietnam Pro)",
+                    "status": "passed",
+                    "title": "chỉ dùng một họ font (Be Vietnam Pro)",
+                    "duration": 0.42689999999993233,
+                    "failureMessages": [],
+                    "meta": {},
+                    "tags": [],
+                    "benchmarks": []
+                }
+            ],
+            "startTime": 1796485230840,
+            "endTime": 1796485230855.427,
+            "status": "passed",
+            "message": "",
+            "name": "E:/FillCV-LightHuman/web/src/test/styles.test.js"
+        }
+    ]
+}

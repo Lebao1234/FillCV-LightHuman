@@ -23,6 +23,24 @@ from services.extraction import base as extraction
 from services.extraction import docx_convert
 
 
+# Giải mã chuỗi ảnh data URI (JPEG/PNG) tối đa 2 MB để khôi phục ảnh chân dung nếu phiên RAM đã hết hạn
+def _decode_photo_b64(raw_b64: str | None) -> bytes | None:
+    if not isinstance(raw_b64, str) or ";base64," not in raw_b64 or not raw_b64.startswith("data:image/"):
+        return None
+    _, b64_part = raw_b64.split(";base64,", 1)
+    if len(b64_part) > 3 * 1024 * 1024:
+        return None
+    try:
+        raw = base64.b64decode(b64_part, validate=True)
+    except Exception:
+        return None
+    if not raw or len(raw) > 2 * 1024 * 1024:
+        return None
+    if raw.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")):
+        return raw
+    return None
+
+
 # Lưu kết quả dựng PDF vào phiên và tạo JSONResponse chuẩn cho client
 def _finalize_pdf_response(
     run: RunData,
@@ -266,6 +284,13 @@ async def build_pdf(request: Request) -> Response:
     cv = body.get("cv")
     if not cv:
         return JSONResponse({"error": "Thiếu dữ liệu hồ sơ CV."}, status_code=400)
+
+    # Khôi phục ảnh chân dung từ client nếu phiên trên RAM vừa khởi động lại hoặc hết hạn TTL
+    if run.photo is None and body.get("photo_b64"):
+        restored = _decode_photo_b64(body.get("photo_b64"))
+        if restored is not None:
+            run.photo = restored
+            run_store.set(run)
 
     cv, structure_errors = pipeline.validate_structure(cv)
     if structure_errors:

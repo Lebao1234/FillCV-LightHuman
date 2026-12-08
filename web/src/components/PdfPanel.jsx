@@ -1,9 +1,11 @@
 import { useId, useState } from 'react'
 import StatusBar from './StatusBar.jsx'
 import { getDownloadUrl, getPdfPageUrl } from '../api/client.js'
+import { formatStructureError, formatViolationLocation } from './profile/fieldLabel.js'
 
 // Bảng điều khiển bản PDF: xem trước, checklist, tuỳ chọn ngôn ngữ và nút cập nhật/tải
 export default function PdfPanel({
+  cv = null,
   pdfData,
   structureErrors = [],
   violations = [],
@@ -51,10 +53,10 @@ export default function PdfPanel({
       {/* Các hộp cảnh báo */}
       {structureErrors.length > 0 && (
         <div className="lh-alert err">
-          <div className="t">Hồ sơ còn chỗ cần sửa — sửa ở form bên trái</div>
+          <div className="t">Hồ sơ còn chỗ cần sửa — sửa trực tiếp trên CV trước khi tải</div>
           <ul>
             {structureErrors.map((err, i) => (
-              <li key={i}>{err}</li>
+              <li key={i}>{formatStructureError(err, cv)}</li>
             ))}
           </ul>
         </div>
@@ -66,7 +68,7 @@ export default function PdfPanel({
           <ul>
             {violations.map((v, i) => (
               <li key={i}>
-                {v.kind} <code>{v.value}</code> tại <code>{v.field}</code>
+                {v.kind} <code>{v.value}</code> tại <strong>{formatViolationLocation(v.field, cv)}</strong>
               </li>
             ))}
           </ul>

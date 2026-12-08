@@ -1,5 +1,6 @@
 # Các endpoint xử lý nội dung CV: trích xuất SSE (/api/cv/extract), kiểm tra (/api/cv/validate) và dịch máy (/api/cv/translate).
 import asyncio
+import base64
 import threading
 import time
 
@@ -141,11 +142,16 @@ async def extract_cv(request: Request) -> Response:
                 elif item_type == "result":
                     res, elapsed = item_data
                     run.photo = res.photo
+                    photo_b64 = None
+                    if res.photo is not None:
+                        mime = "image/png" if res.photo.startswith(b"\x89PNG\r\n\x1a\n") else "image/jpeg"
+                        photo_b64 = f"data:{mime};base64," + base64.b64encode(res.photo).decode("ascii")
                     yield sse_event("done", {
                         "run_id": run_id,
                         "cv": res.cv,
                         "has_photo": res.photo is not None,
                         "photo_url": f"/api/photo/preview/{run_id}" if res.photo is not None else None,
+                        "photo_b64": photo_b64,
                         "warnings": [{"path": w.path, "message": w.message} for w in res.warnings],
                         "confidence": res.confidence,
                         "original_filename": filename,

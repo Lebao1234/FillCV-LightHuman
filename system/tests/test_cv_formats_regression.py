@@ -1147,3 +1147,253 @@ def test_tight_word_spacing_and_reference_phone_in_pdf_scan():
     leak_sample = "MUC TIEU\nLien he 0981810848\n" + pdf_text_sample
     violations = checks.scan_text(checks._strip_reference_phones(leak_sample, "vi"), keep_contact=False)
     assert any(v[1] == "0981810848" for v in violations)
+
+
+# Kiểm tra CV 2 cột kiểu TopCV có icon ở tiêu đề (💡 Học vấn, 🖹 Chứng chỉ), ngày tách dòng và Toà án
+def test_two_column_icon_headings_split_date_and_court_company():
+    """Tiêu đề có icon Unicode vẫn tách được Học vấn/Chứng chỉ; công việc có ngày xuống dòng không biến thành vị trí con."""
+    from datetime import date
+
+    from services.extraction.rules import content, sections
+
+    # 1) Kiểm tra icon Unicode ở tiêu đề (💡 Học vấn, 🖹 Chứng chỉ) qua pdf_text.finalize_lines + split_sections
+    raw_lines = [
+        pdf_text.Line("NGUYEN MINH THU", [pdf_text.Span("NGUYEN MINH THU", True, False)], 20, 180, 170, 200, 0, 16, 0),
+        pdf_text.Line("Muc tieu nghe nghiep", [pdf_text.Span("Muc tieu nghe nghiep", True, False)], 20, 320, 170, 335, 0, 13, 0),
+        pdf_text.Line("Phat trien chuyen mon phap ly doanh nghiep.", [pdf_text.Span("Phat trien chuyen mon phap ly doanh nghiep.", False, False)], 20, 345, 175, 360, 0, 10, 0),
+        pdf_text.Line("\U0001f4a1 Hoc van", [pdf_text.Span("\U0001f4a1", False, False), pdf_text.Span(" Hoc van", True, False)], 230, 30, 330, 45, 0, 13, 1),
+        pdf_text.Line("Dai hoc Luat Ha Noi\t2018 - 2022", [pdf_text.Span("Dai hoc Luat Ha Noi\t2018 - 2022", False, False)], 230, 55, 550, 70, 0, 10, 1),
+        pdf_text.Line("Chuyen nganh: Luat dan su", [pdf_text.Span("Chuyen nganh: Luat dan su", True, False)], 230, 75, 420, 90, 0, 10, 1),
+        pdf_text.Line("\uf0c0 Kinh nghiem lam viec", [pdf_text.Span("\uf0c0 Kinh nghiem lam viec", True, False)], 230, 110, 410, 125, 0, 13, 1),
+        pdf_text.Line("Nhan vien phap ly\t07/09/2026 - 07/11/2026", [pdf_text.Span("Nhan vien phap ly\t07/09/2026 - 07/11/2026", True, False)], 230, 135, 550, 150, 0, 10, 1),
+        pdf_text.Line("CONG TY TNHH SAO MAI", [pdf_text.Span("CONG TY TNHH SAO MAI", True, False)], 230, 155, 430, 170, 0, 10, 1),
+        pdf_text.Line("Soan thao, ra soat hop dong thuong mai.", [pdf_text.Span("Soan thao, ra soat hop dong thuong mai.", False, False)], 240, 175, 550, 190, 0, 10, 1, bullet=True),
+        pdf_text.Line("Nhan vien hanh chinh - phap ly", [pdf_text.Span("Nhan vien hanh chinh - phap ly", True, False)], 230, 205, 420, 220, 0, 10, 1),
+        pdf_text.Line("03/01/2025 - 01/09/2026", [pdf_text.Span("03/01/2025 - 01/09/2026", False, False)], 435, 212, 550, 227, 0, 10, 1),
+        pdf_text.Line("CONG TY TNHH KY THUAT BINH MINH", [pdf_text.Span("CONG TY TNHH KY THUAT BINH MINH", True, False)], 230, 232, 480, 247, 0, 10, 1),
+        pdf_text.Line("Thuc hien thu tuc phap ly doanh nghiep.", [pdf_text.Span("Thuc hien thu tuc phap ly doanh nghiep.", False, False)], 240, 252, 550, 267, 0, 10, 1, bullet=True),
+        pdf_text.Line("Hanh chinh - nhan su\t25/11/2022 - 27/02/2023", [pdf_text.Span("Hanh chinh - nhan su\t25/11/2022 - 27/02/2023", True, False)], 230, 282, 550, 297, 0, 10, 1),
+        pdf_text.Line("CONG TY BDS PHUONG NAM", [pdf_text.Span("CONG TY BDS PHUONG NAM", True, False)], 230, 302, 460, 317, 0, 10, 1),
+        pdf_text.Line("Tuyen dung nhan su, chon loc ung vien.", [pdf_text.Span("Tuyen dung nhan su, chon loc ung vien.", False, False)], 240, 322, 550, 337, 0, 10, 1, bullet=True),
+        pdf_text.Line("Thuc tap sinh\t22/04/2022 - 02/06/2022", [pdf_text.Span("Thuc tap sinh\t22/04/2022 - 02/06/2022", True, False)], 230, 352, 550, 367, 0, 10, 1),
+        pdf_text.Line("TOA AN NHAN DAN HUYEN DONG ANH", [pdf_text.Span("TOA AN NHAN DAN HUYEN DONG ANH", True, False)], 230, 30, 480, 45, 1, 10, 1),
+        pdf_text.Line("Sap xep ho so, photo tai lieu.", [pdf_text.Span("Sap xep ho so, photo tai lieu.", False, False)], 240, 50, 550, 65, 1, 10, 1, bullet=True),
+        pdf_text.Line("\U0001f5b9 Chung chi", [pdf_text.Span("\U0001f5b9", False, False), pdf_text.Span(" Chung chi", True, False)], 230, 80, 340, 95, 1, 13, 1),
+        pdf_text.Line("08/11/2025 - 13/12/2025\tKy nang hop dong trong doanh nghiep", [pdf_text.Span("08/11/2025 - 13/12/2025\tKy nang hop dong trong doanh nghiep", False, False)], 230, 105, 550, 120, 1, 10, 1),
+    ]
+    cleaned_lines, _ = pdf_text.finalize_lines(raw_lines, {"pages": 2, "two_columns": True})
+    _, raws = sections.split_sections(cleaned_lines)
+    keys = [r.key for r in raws]
+    assert keys.count("education") == 2, f"Expected Học vấn + Chứng chỉ, got {keys}"
+    assert "experience" in keys
+
+    built_sections = [content.build_section(r, date(2026, 12, 8), set()).section for r in raws]
+    edu_secs = [s for s in built_sections if s["type"] == "education"]
+    assert any("Dai hoc Luat Ha Noi" in e["title"] for s in edu_secs for e in s["education"])
+    assert any("Ky nang hop dong trong doanh nghiep" in e["title"] for s in edu_secs for e in s["education"])
+
+    exp_sec = next(s for s in built_sections if s["type"] == "experience")
+    jobs = exp_sec["jobs"]
+    assert len(jobs) == 4
+    assert [j["company"] for j in jobs] == [
+        "CONG TY TNHH SAO MAI",
+        "CONG TY TNHH KY THUAT BINH MINH",
+        "CONG TY BDS PHUONG NAM",
+        "TOA AN NHAN DAN HUYEN DONG ANH",
+    ]
+    assert jobs[2]["role"] == "Hanh chinh - nhan su"
+    assert all(not j["sub_roles"] for j in jobs)
+
+
+# Kiểm tra nới lỏng link, SĐT và ngày tháng trong mục chuyên môn (Kinh nghiệm, Dự án, Chứng chỉ/Cards)
+def test_scan_pii_relaxes_work_sections_but_keeps_strict_top_and_email():
+    """Link/SĐT/ngày không có ngữ cảnh sinh trong Kinh nghiệm/Dự án/Cards không bị chặn; đầu trang & email vẫn chặn."""
+    from services.privacy import checks
+
+    cv = {
+        "full_name": "NGUYEN VAN A",
+        "target_title": "Marketing Manager",
+        "facts": [{"label": "Khu vực", "value": "TP.HCM"}],
+        "sections": [
+            {"type": "text", "title": "MỤC TIÊU NGHỀ NGHIỆP", "paragraphs": ["Phát triển thương hiệu."]},
+            {
+                "type": "experience",
+                "title": "KINH NGHIỆM LÀM VIỆC",
+                "jobs": [
+                    {
+                        "company": "Công ty ABC",
+                        "period": "01/2020 – 06/2024",
+                        "role": "Trưởng phòng",
+                        "meta": [],
+                        "groups": [{"title": None, "bullets": ["Ra mắt sản phẩm ngày 15/06/2008 tại https://bravigo.vn/demo, hotline 028 3842 9999."]}],
+                        "sub_roles": [],
+                    }
+                ],
+            },
+            {
+                "type": "cards",
+                "title": "Chứng chỉ",
+                "cards": [{"title": "HubSpot", "items": ["https://appna2.hubspot.com/academy/cert"]}],
+            },
+        ],
+    }
+    assert checks.scan_pii(cv, keep_contact=False) == []
+
+    # PDF text tương ứng (kể cả ký hiệu ◆ và ngắt trang có footer Light Human giữa mục DỰ ÁN) cũng sạch
+    pdf_txt = (
+        "HỒ SƠ ỨNG VIÊN\nNGUYEN VAN A\n◆ MỤC TIÊU NGHỀ NGHIỆP\nPhát triển thương hiệu.\n"
+        "◆ KINH NGHIỆM LÀM VIỆC\nCông ty ABC\n15/06/2008 https://bravigo.vn/demo 028 3842 9999\n"
+        "◆ DỰ ÁN\nTour Booking\nHồ sơ do Light Human giới thiệu · Trang 1/2\n"
+        "https://github.com/user/ExamHocazBe.git\n"
+        "◆ Chứng chỉ\nhttps://appna2.hubspot.com/academy/cert\n"
+    )
+    assert checks._scan_pdf_text_sections(pdf_txt, keep_contact=False) == []
+
+    # Phần đầu trang hoặc email/ngữ cảnh sinh tường minh vẫn bị bắt khi keep_contact=False
+    bad_cv = {
+        **cv,
+        "facts": [{"label": "Liên hệ", "value": "0901234567"}],
+        "sections": [
+            {
+                "type": "experience",
+                "title": "KINH NGHIỆM LÀM VIỆC",
+                "jobs": [{"company": "ABC", "groups": [{"title": None, "bullets": ["Email: user@gmail.com, ngày sinh 15/06/1998"]}], "meta": [], "sub_roles": []}],
+            }
+        ],
+    }
+    kinds = {v["kind"] for v in checks.scan_pii(bad_cv, keep_contact=False)}
+    assert kinds == {"Số điện thoại", "Email", "Ngày sinh đầy đủ"}
+
+
+# Kiểm tra link dự án trong mục DỰ ÁN: luôn giữ dù keep_contact=False/True, và không bị trộn trùng vào Website đầu trang
+def test_project_links_kept_and_not_duplicated_in_top_contacts():
+    """Link trong mục DỰ ÁN luôn được giữ; khi keep_contact=True, Website đầu trang chỉ giữ link chính trên đầu CV."""
+    from services.privacy import checks
+
+    doc = fitz.open()
+    p = doc.new_page(width=595, height=842)
+    p.insert_text((42, 50), "NGUYEN MINH DUC", fontname="hebo", fontsize=16)
+    p.insert_text((42, 70), "Java Backend Developer", fontname="helv", fontsize=11)
+    p.insert_text((42, 90), "0901234567  duc@example.com  https://github.com/minhduc03  09/05/2003", fontname="helv", fontsize=10)
+    p.insert_text((42, 130), "MUC TIEU NGHE NGHIEP", fontname="hebo", fontsize=12)
+    p.insert_text((42, 150), "Phat trien he thong Java Spring Boot.", fontname="helv", fontsize=10)
+    p.insert_text((42, 190), "DU AN", fontname="hebo", fontsize=12)
+    p.insert_text((42, 210), "Tour Booking Website", fontname="hebo", fontsize=10)
+    p.insert_text((42, 226), "• Link Github:", fontname="helv", fontsize=10)
+    p.insert_text((42, 242), "BackEnd: https://github.com/minhduc03/Travel-Be.git", fontname="helv", fontsize=10)
+    p.insert_text((42, 258), "• Mo ta: He thong dat tour du lich.", fontname="helv", fontsize=10)
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    # 1. Che contact (keep_contact=False): bỏ link đầu trang nhưng vẫn giữ link trong DỰ ÁN và không báo lỗi PII
+    res_strip = extractor.RulesExtractor().extract(
+        ext_base.SourceDoc(pdf_bytes, "proj_strip.pdf", "", "", keep_contact=False), None
+    )
+    proj_sec = next(s for s in res_strip.cv["sections"] if "DU AN" in s["title"].upper())
+    assert "Travel-Be.git" in str(proj_sec)
+    assert not any(f["label"] == "Website" for f in res_strip.cv["facts"])
+    assert checks.scan_pii(res_strip.cv, keep_contact=False) == []
+
+    # 2. Giữ contact (keep_contact=True): Website đầu trang chỉ có link chính, KHÔNG chứa Travel-Be.git
+    res_keep = extractor.RulesExtractor().extract(
+        ext_base.SourceDoc(pdf_bytes, "proj_keep.pdf", "", "", keep_contact=True), None
+    )
+    website_fact = next(f for f in res_keep.cv["facts"] if f["label"] == "Website")
+    assert website_fact["value"] == "https://github.com/minhduc03"
+    assert "Travel-Be.git" not in website_fact["value"]
+
+
+# Kiểm tra tên trường đại học có dấu "-" bị ngắt 2 dòng không bị đảo vế trong mục Học vấn
+def test_education_hyphenated_wrapped_school_name_not_split():
+    """'Trường Đại học Ngoại Ngữ -' + 'Tin học Thành phố Hồ Chí Minh' giữ nguyên tên trường, không bị tách làm bằng cấp."""
+    from datetime import date
+
+    from services.extraction.rules import content, sections
+
+    lines = [
+        pdf_text.Line("TRÌNH ĐỘ HỌC VẤN", [pdf_text.Span("TRÌNH ĐỘ HỌC VẤN", True, False)], 40, 40, 220, 56, 0, 13, -1),
+        pdf_text.Line("Trường Đại học Ngoại Ngữ -", [pdf_text.Span("Trường Đại học Ngoại Ngữ -", True, False)], 40, 65, 230, 80, 0, 10, -1, left=40, right=400),
+        pdf_text.Line("Tin học Thành phố Hồ Chí Minh", [pdf_text.Span("Tin học Thành phố Hồ Chí Minh", True, False)], 40, 82, 240, 97, 0, 10, -1, left=40, right=400),
+        pdf_text.Line("Kinh doanh quốc tế", [pdf_text.Span("Kinh doanh quốc tế", False, False)], 40, 100, 180, 115, 0, 10, -1),
+        pdf_text.Line("2022-2026", [pdf_text.Span("2022-2026", False, False)], 40, 118, 120, 133, 0, 10, -1),
+        pdf_text.Line("GPA: 3.23/4.0", [pdf_text.Span("GPA: 3.23/4.0", False, False)], 40, 136, 130, 151, 0, 10, -1),
+    ]
+    _, raws = sections.split_sections(lines)
+    edu_sec = content.build_section(raws[0], date(2026, 12, 8), set()).section
+    assert len(edu_sec["education"]) == 1
+    ed = edu_sec["education"][0]
+    assert ed["title"] == "Kinh doanh quốc tế"
+    assert ed["detail"] == "Trường Đại học Ngoại Ngữ - Tin học Thành phố Hồ Chí Minh"
+    assert ed["period"] == "2022 – 2026"
+    assert ed["note"] == "GPA: 3.23/4.0"
+
+
+# Kiểm tra nới lỏng link, ngày tháng (không có ngữ cảnh ngày sinh) và SĐT trong các mục chuyên môn
+def test_privacy_relaxes_links_dates_phones_in_work_sections():
+    """Mục kinh nghiệm, dự án, học vấn, chứng chỉ được nới lỏng link/ngày/SĐT nhưng vẫn chặn email & đầu trang."""
+    from services.privacy import checks
+
+    cv = {
+        "full_name": "NGUYEN VAN A",
+        "target_title": "Marketing Manager",
+        "facts": [{"label": "Khu vực", "value": "TP. Hồ Chí Minh"}],
+        "sections": [
+            {
+                "type": "text",
+                "title": "MỤC TIÊU NGHỀ NGHIỆP",
+                "paragraphs": ["Phát triển hệ thống marketing tổng thể."],
+            },
+            {
+                "type": "experience",
+                "title": "KINH NGHIỆM LÀM VIỆC",
+                "jobs": [
+                    {
+                        "company": "Công ty ABC",
+                        "period": "01/2020 – 06/2025",
+                        "role": "Trưởng phòng Marketing",
+                        "meta": [],
+                        "groups": [
+                            {
+                                "title": None,
+                                "bullets": [
+                                    "Triển khai website https://bravigo.vn/san-pham và hotline 0901234567.",
+                                    "Tham gia dự án thành lập từ 15/06/2008.",
+                                ],
+                            }
+                        ],
+                        "sub_roles": [],
+                    }
+                ],
+            },
+            {
+                "type": "cards",
+                "title": "CHỨNG CHỈ",
+                "cards": [
+                    {"title": "HubSpot", "items": ["https://appna2.hubspot.com/academy/cert/1"]},
+                ],
+            },
+        ],
+    }
+
+    assert checks.scan_pii(cv, keep_contact=False) == []
+
+    # Nếu vẫn còn ngày sinh có ngữ cảnh tường minh hoặc email cá nhân -> vẫn bị chặn
+    cv_with_leak = {
+        **cv,
+        "facts": [{"label": "Liên hệ", "value": "https://facebook.com/nguyenvana"}],
+    }
+    viols = checks.scan_pii(cv_with_leak, keep_contact=False)
+    assert any(v["kind"] == "Đường link" for v in viols)
+
+    # Kiểm tra quét văn bản PDF thành phẩm cũng đồng bộ quy tắc nới lỏng theo từng mục
+    pdf_sample = (
+        "NGUYEN VAN A\n"
+        "MỤC TIÊU NGHỀ NGHIỆP\n"
+        "Phát triển hệ thống marketing.\n"
+        "KINH NGHIỆM LÀM VIỆC\n"
+        "Triển khai https://bravigo.vn/san-pham và hotline 0901234567 ngày 15/06/2008.\n"
+        "CHỨNG CHỈ\n"
+        "https://appna2.hubspot.com/academy/cert/1\n"
+    )
+    assert checks._scan_pdf_text_sections(pdf_sample, keep_contact=False) == []
+    assert checks._scan_pdf_text_sections("NGUYEN VAN A\nhttps://facebook.com/a\n" + pdf_sample, keep_contact=False) != []

@@ -45,7 +45,8 @@ def rules_hash() -> str:
 # Tra một tiêu đề mục: (khoá, loại, ngôn ngữ) hoặc None
 def match_heading(text: str) -> tuple[str, str, str] | None:
     """Khớp nguyên dòng (sau chuẩn hoá); bỏ số thứ tự đầu dòng ('1.', 'II.', 'A)') và ghi chú ngoặc cuối."""
-    cleaned = re.sub(r"^\s*(?:[0-9]{1,2}|[ivxIVX]{1,4}|[a-zA-Z])[.)]\s+", "", text or "")
+    cleaned = re.sub(r"^\s*[\ue000-\uf8ff\u2600-\u27bf\ufe0f\U0001f000-\U0001faff\U000f0000-\U0010ffff]+\s*", "", text or "")
+    cleaned = re.sub(r"^\s*(?:[0-9]{1,2}|[ivxIVX]{1,4}|[a-zA-Z])[.)]\s+", "", cleaned)
     index = rules()["_heading_index"]
 
     def _lookup(raw: str) -> tuple[str, str, str] | None:

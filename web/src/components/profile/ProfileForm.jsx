@@ -19,6 +19,7 @@ import {
 import Field from '../Field.jsx'
 import { IconButton } from './parts.jsx'
 import { focusAddedBlock } from './focusHelper.js'
+import { formatStructureError, formatViolationLocation } from './fieldLabel.js'
 const EDITORS_MAP = {
   text: TextSection,
   bullets: BulletsSection,
@@ -152,7 +153,7 @@ export default function ProfileForm({
           <div className="t">Cần sửa các chỗ sau rồi mới lưu được</div>
           <ul>
             {structureErrors.map((err, i) => (
-              <li key={i}>{err}</li>
+              <li key={i}>{formatStructureError(err, cv)}</li>
             ))}
           </ul>
         </div>
@@ -164,7 +165,7 @@ export default function ProfileForm({
           <ul>
             {violations.map((v, i) => (
               <li key={i}>
-                {v.kind} <code>{v.value}</code> tại <code>{v.field}</code>
+                {v.kind} <code>{v.value}</code> tại <strong>{formatViolationLocation(v.field, cv)}</strong>
               </li>
             ))}
           </ul>

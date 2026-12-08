@@ -16,7 +16,8 @@ from services.extraction.rules import rulebook
 log = logging.getLogger("app")
 
 BULLET_CHARS = "•●▪■◦○◆◇►▶➢➤➣✓✔✗✦★☐❖·‣⁃−–—-+*"
-_PUA = re.compile(r"[-]")                       # ký hiệu font Symbol/Wingdings của Word (vd )
+_PUA = re.compile(r"[\ue000-\uf8ff]")                       # ký hiệu font Symbol/Wingdings của Word (vd \uf0b7)
+_ICON_SYMBOLS = re.compile(r"[\ue000-\uf8ff\u2600-\u27bf\ufe0f\U0001f000-\U0001faff\U000f0000-\U0010ffff]")  # ký hiệu/icon Unicode ngoài chữ viết thông thường
 _BULLET = re.compile(rf"^\s*(?:[{re.escape(BULLET_CHARS)}]|[-]|o(?=\s))\s*")
 _NUMBERED = re.compile(r"^\s*(?:\d{1,2}|[a-z])[.)]\s+(?=\S)")
 _PAGE_NO = re.compile(r"^\s*(?:trang|page)?\s*\d{1,2}\s*(?:/|of|trên)\s*\d{1,2}\s*$", re.IGNORECASE)
@@ -666,11 +667,11 @@ def finalize_lines(lines: list[Line], info: dict, source: str = "pdf") -> tuple[
     for l in lines:
         l.text = l.text.replace(" ", " ")
         _strip_bullet(l)
-        if _PUA.search(l.text):
-            l.text = _PUA.sub("", l.text)
+        if _ICON_SYMBOLS.search(l.text):
+            l.text = _ICON_SYMBOLS.sub("", l.text)
             for sp in l.spans:
-                if _PUA.search(sp.text):
-                    sp.text = _PUA.sub("", sp.text)
+                if _ICON_SYMBOLS.search(sp.text):
+                    sp.text = _ICON_SYMBOLS.sub("", sp.text)
         l.text = fix_glued_punct(re.sub(r"[ ]{2,}", " ", l.text).strip(" "))
     lines = _attach_lone_bullets(lines)
     info.pop("_gutter", None)

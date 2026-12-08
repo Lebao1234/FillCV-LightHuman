@@ -134,15 +134,21 @@ def _clean_project_name(name: str) -> str:
 # Tách các phần đầu công việc theo dấu ngăn, giữ nguyên tên trường học có dấu " - "
 def _exp_parts(text: str) -> list[str]:
     edu_words = rulebook.rules()["education"]["school_words"]
-    role_words = rulebook.rules()["experience"]["role_words"]
+    exp_rules = rulebook.rules()["experience"]
+    role_words = exp_rules["role_words"]
+    company_words = exp_rules["company_words"]
     out: list[str] = []
     for chunk in re.split(r"\s*(?:\t+|\s\|\s|\||·)\s*", text or ""):
         chunk = chunk.strip(" ,;:")
         if not chunk:
             continue
         sub = re.split(r"\s+[–—-]\s+", chunk)
-        if (len(sub) >= 2 and rulebook.contains_any(sub[0], edu_words)
-                and not any(rulebook.contains_any(s, role_words) or label_of(s) for s in sub[1:])):
+        if (
+            (len(sub) >= 2 and rulebook.contains_any(sub[0], edu_words)
+             and not any(rulebook.contains_any(s, role_words) or label_of(s) for s in sub[1:]))
+            or (len(sub) == 2 and all(rulebook.contains_any(s, role_words) for s in sub)
+                and not any(rulebook.contains_any(s, company_words) for s in sub))
+        ):
             out.append(chunk)
         else:
             out.extend(s.strip(" ,;:") for s in sub if s.strip(" ,;:"))
@@ -249,27 +255,38 @@ def build_experience(raw: RawSection, items: list[Item], today: date) -> Built |
             b -= 1
         nxt_anchor = anchors[n + 1] if n + 1 < len(anchors) else len(items)
         f = a + 1
+        exp_rules = rulebook.rules()["experience"]
         while f < nxt_anchor and len(head) < 4:
             if not has_dates and len(head) >= 2:
                 break
             it = items[f]
             nxt_after = items[f + 1] if f + 1 < len(items) else None
+            has_company = any(
+                rulebook.contains_any(items[h].plain, exp_rules["company_words"])
+                or (_companyish(items[h].plain, items[h].first) and not rulebook.contains_any(items[h].plain, exp_rules["role_words"]))
+                for h in head
+            )
+            it_is_company = (
+                rulebook.contains_any(it.plain, exp_rules["company_words"])
+                or (_companyish(it.plain, it.first) and not rulebook.contains_any(it.plain, exp_rules["role_words"]))
+            )
             explicit_group = (
                 it.plain.startswith(GROUP_MARKS)
                 or it.plain.endswith(":")
-                or rulebook.in_list(it.plain, rulebook.rules()["experience"]["group_labels"])
+                or rulebook.in_list(it.plain, exp_rules["group_labels"])
             )
-            group_break = explicit_group or (len(head) >= 2 and is_group_title(it, nxt_after))
+            group_break = explicit_group or (len(head) >= 2 and not (not has_company and it_is_company) and is_group_title(it, nxt_after))
             company_or_bold = it.first.bold or it.first.upper or _companyish(it.plain, None)
-            is_role_cand = rulebook.contains_any(it.plain, rulebook.rules()["experience"]["role_words"])
+            is_role_cand = rulebook.contains_any(it.plain, exp_rules["role_words"])
             if len(head) >= 3 or (len(head) >= 2 and not company_or_bold and not is_role_cand):
                 break
+            head_x = min(items[h].first.x0 for h in head)
             max_indent = 28 if (len(head) == 1 and company_or_bold) else 8
             same_row_right = abs(it.first.y0 - items[a].first.y0) <= max(items[a].first.size * 0.7, 5.0) and it.first.x0 > items[a].first.x0
             if (
                 it.bullet or it.words > 12 or label_of(it.plain) or it.plain.endswith((":", ".", ";"))
                 or (not has_dates and (it.words > 12 or it.plain[:1].islower()))
-                or (not same_row_right and it.first.x0 > items[a].first.x0 + max_indent)
+                or (not same_row_right and it.first.x0 > head_x + max_indent)
                 or group_break
             ):
                 break
@@ -327,12 +344,19 @@ def build_experience(raw: RawSection, items: list[Item], today: date) -> Built |
             and any(i == a + 1 for i in head)
         ):
             comp = f"{comp} {others.pop(0)}"
-        indented = job is not None and items[a].first.x0 > built_anchor_x + 8
+        head_x = min(items[h].first.x0 for h in head)
+        indented = job is not None and head_x > built_anchor_x + 8
         marked = items[a].plain.startswith(GROUP_MARKS)
         is_sec_proj = _is_secondary_anchor(items[a], today) and not indented and not marked and not items[a].first.italic
+        # Nếu chỉ có 1 dòng đầu nhưng mốc thời gian nằm hoàn toàn trước công việc trước đó -> công việc riêng, không phải vị trí con
+        prior_job_period = (
+            job is not None and job.get("_range") and period and period.is_range
+            and period.end is not None and job["_range"][0] is not None
+            and period.end < job["_range"][0]
+        )
         # Projects: date-only anchor (có period nhưng không comp/role) ngay sau header -> gán period cho job trước, không tạo sub-role
         is_date_only_anchor = has_dates and period and not comp and not role and not others and len(head) == 1
-        if job is not None and (marked or (not comp and (indented or items[a].first.italic or (len(head) == 1 and not is_sec_proj)))) and not (is_projects and is_date_only_anchor):
+        if job is not None and (marked or (not comp and (indented or items[a].first.italic or (len(head) == 1 and not is_sec_proj and not prior_job_period)))) and not (is_projects and is_date_only_anchor):
             name = role or comp or (others[0] if others else "")
             sub = {"name": name.lstrip("".join(GROUP_MARKS) + " "), "period": period.text if period else None,
                    "meta": [], "groups": []}
@@ -349,7 +373,7 @@ def build_experience(raw: RawSection, items: list[Item], today: date) -> Built |
                    "meta": [{"label": None, "text": o} for o in others], "groups": [], "sub_roles": [],
                    "_range": (period.start, period.end) if (period and period.is_range) else None}
             built.section["jobs"].append(job)
-            built_anchor_x = items[a].first.x0
+            built_anchor_x = head_x
             target = job
             path = f"jobs[{len(built.section['jobs']) - 1}]"
             missing = [k for k, v in (("tên công ty", comp), ("chức danh", role)) if not v]

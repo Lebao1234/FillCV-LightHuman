@@ -146,6 +146,7 @@ export default function HomePage() {
             <div id="tab-panel" role="tabpanel" aria-labelledby={`tab-${activeTab}`}>
               {activeTab === 'pdf' && (
                 <PdfPanel
+                  cv={cvData}
                   pdfData={pdfData}
                   structureErrors={structureErrors}
                   violations={violations}

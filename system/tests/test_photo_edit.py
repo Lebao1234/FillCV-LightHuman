@@ -142,3 +142,45 @@ def test_crop_photo_manual_crop_preserves_dimensions():
     finally:
         run_store.remove(run_id)
 
+
+# Khi phiên trên RAM bị mất/hết hạn nhưng client vẫn gửi kèm photo_b64 -> khôi phục lại ảnh khi build PDF
+def test_build_pdf_restores_photo_from_photo_b64_when_run_missing(monkeypatch):
+    import base64
+
+    photo_bytes = _make_photo_bytes((15, 90, 180), fmt="JPEG")
+    photo_b64 = "data:image/jpeg;base64," + base64.b64encode(photo_bytes).decode("ascii")
+    built_photos: list[bytes | None] = []
+    sample_pdf = _sample_pdf_bytes()
+
+    def _fake_make_pdf(cv, project, position, photo, on_wait=None, lang="vi", keep_contact=False):
+        built_photos.append(photo)
+        return pipeline.PdfResult(
+            pdf_bytes=sample_pdf,
+            filename="LH - CV Ke toan - Tran Van B - 02122026.pdf",
+            checklist=[],
+            summary="OK",
+            lang=lang,
+        )
+
+    monkeypatch.setattr(pipeline, "make_pdf", _fake_make_pdf)
+    client = TestClient(server.app)
+    res = client.post(
+        "/api/pdf/build",
+        json={
+            "run_id": "expired_run_id",
+            "cv": _sample_cv(),
+            "project": "",
+            "position": "Kế toán",
+            "lang": "vi",
+            "photo_b64": photo_b64,
+        },
+    )
+    assert res.status_code == 200
+    assert built_photos == [photo_bytes]
+    new_run_id = res.json()["run_id"]
+    try:
+        stored = run_store.get(new_run_id)
+        assert stored is not None and stored.photo == photo_bytes
+    finally:
+        run_store.remove(new_run_id)
+

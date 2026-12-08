@@ -73,6 +73,7 @@ export default function App() {
   // Nội dung hồ sơ và ảnh chân dung mới nhất, để kiểm tra thay đổi khi dựng PDF
   const cvRef = useRef(null)
   const photoRef = useRef(null)
+  const photoB64Ref = useRef(null)
   // Khi nội dung đã được dịch: {base, baseLang, out, outLang} — bản trước khi dịch và bản dịch, để quay về ngôn ngữ gốc khôi phục đúng bản cũ
   const translatedRef = useRef(null)
 
@@ -172,6 +173,7 @@ export default function App() {
           lang: targetLang,
           keepContact: targetKeepContact,
           formatMode: targetFormatMode,
+          photoB64: photoB64Ref.current,
         })
         if (targetFormatMode !== 'header_footer') {
           // Máy chủ dọn hồ sơ (bỏ dòng trống...) trước khi dựng: lấy đúng bản đó làm bản đã lưu
@@ -278,6 +280,7 @@ export default function App() {
         setCvData(data.cv)
         setCv0(data.cv)
         photoRef.current = data.photo_url || null
+        photoB64Ref.current = data.photo_b64 || null
         setPhotoUrl(data.photo_url)
         setOriginalName(data.original_filename)
         setProject(prj)
@@ -435,6 +438,11 @@ export default function App() {
   const handlePhotoChange = (newPhotoUrl) => {
     const nextPhoto = newPhotoUrl || null
     photoRef.current = nextPhoto
+    if (!nextPhoto) {
+      photoB64Ref.current = null
+    } else if (nextPhoto.startsWith('data:image/')) {
+      photoB64Ref.current = nextPhoto
+    }
     setPhotoUrl(nextPhoto)
     if (cvData) {
       validateCv(cvData, project, position, runId, pdfLang, keepContact)
@@ -492,6 +500,7 @@ export default function App() {
     setCvData(null)
     setCv0(null)
     photoRef.current = null
+    photoB64Ref.current = null
     setPhotoUrl(null)
     setOriginalName('')
     setProject('')
