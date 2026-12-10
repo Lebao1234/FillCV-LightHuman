@@ -2,122 +2,122 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Dự án là gì
+## Project Overview
 
-Web app nội bộ của Light Human (công ty tuyển dụng nhân sự): kiến trúc tách biệt gồm backend API Starlette mỏng tự viết và frontend React + Vite viết bằng JavaScript/JSX thuần (không TypeScript). Luồng xử lý: tải CV ứng viên (PDF/ảnh/DOCX) → bộ trích xuất chạy trên máy chủ dựng JSON hồ sơ → nhân viên xem/sửa → xuất PDF "Hồ sơ ứng viên" theo mẫu thương hiệu, đã bỏ thông tin liên hệ của ứng viên. **Không gọi AI/API bên ngoài — kể cả khi dịch**: đọc CV bằng bộ trích xuất theo luật chạy trên máy chủ; dịch Việt ↔ Anh bằng **dịch máy offline chạy ngay trên máy chủ** (`services/translation/`, CTranslate2 + cặp Opus-MT `opus-mt-vi-en` / `opus-mt-en-vi`, mô hình nằm ở `data/models/`), tuyệt đối không dịch qua mạng. Không dùng NLLB-200 (giấy phép CC-BY-NC 4.0 cấm thương mại).
+Internal web app for Light Human (recruitment company): separated architecture with a thin custom Starlette backend API and a React + Vite frontend written in plain JavaScript/JSX (no TypeScript). Flow: upload candidate CV (PDF/image/DOCX) → rule-based extractor runs on server to build JSON profile → staff review/edit → export branded "Candidate Profile" PDF with candidate contact info removed. **No external AI/API calls — even for translation**: CV reading uses on-premise rule-based extractor; Vietnamese ↔ English translation uses **offline machine translation running on the server** (`services/translation/`, CTranslate2 + Opus-MT pairs `opus-mt-vi-en` / `opus-mt-en-vi`, models at `data/models/`), absolutely no network translation. NLLB-200 not used (CC-BY-NC 4.0 prohibits commercial use).
 
-Tài liệu nghiệp vụ & kỹ thuật:
-- `docs/SKILL.md` — **quy chuẩn PDF** (bố cục, thứ phải bỏ, tên file `LH - CV <Vị trí> - <Họ tên> - <ddmmyyyy>.pdf`, checklist). Template và bộ kiểm tra hiện thực hoá file này.
-- `docs/api.md` — **hợp đồng API độc lập**, là nguồn duy nhất định nghĩa endpoint, method, tham số và cấu trúc response giữa backend và frontend.
-- `docs/design-system.md` — hệ thống design tokens (nguồn duy nhất từ `system/infra/tokens.py`, sinh ra `web/src/tokens.css`).
-- `docs/prompts/system_prompt.txt` — prompt OpenAI cuối cùng (lưu trữ), là đặc tả chi tiết cho bộ trích xuất theo luật.
-- `docs/de_xuat_bo_openai.md` — kế hoạch thay OpenAI. `docs/data-privacy-policy.md` — chính sách dữ liệu. `docs/proposals.md`, `docs/deployment-cloudflare-tunnel.md` — triển khai.
+Key business & technical docs:
+- `docs/SKILL.md` — **PDF standard** (layout, what to omit, filename `LH - CV <Position> - <FullName> - <ddmmyyyy>.pdf`, checklist). Template and checker implement this.
+- `docs/api.md` — **independent API contract**, single source of truth for endpoints, methods, params, and response shapes between backend and frontend.
+- `docs/design-system.md` — design token system (single source from `system/infra/tokens.py`, generates `web/src/tokens.css`).
+- `docs/prompts/system_prompt.txt` — final OpenAI prompt (archived), detailed spec for rule-based extractor.
+- `docs/de_xuat_bo_openai.md` — plan to replace OpenAI. `docs/data-privacy-policy.md` — data policy. `docs/proposals.md`, `docs/deployment-cloudflare-tunnel.md` — deployment.
 
-Người dùng giao tiếp bằng tiếng Việt. Định danh viết tiếng Anh (PEP 8: hàm, biến, lớp, khoá dict, khoá trong `config/*.toml`, tên file); chuỗi hiển thị, chữ trong PDF, comment/docstring viết tiếng Việt. Mỗi hàm/lớp Python và mỗi hàm/component JavaScript có một dòng comment `#` hoặc `//` tiếng Việt ngay phía trên — giữ quy ước này cho code mới.
+Users communicate in Vietnamese. Identifiers in English (PEP 8: functions, variables, classes, dict keys, keys in `config/*.toml`, filenames); display strings, PDF text, comments/docstrings in Vietnamese. Every Python function/class and every JavaScript function/component has a one-line Vietnamese comment (`#` or `//`) right above — maintain this convention for new code.
 
-## Nguyên tắc làm việc & tối ưu code
+## Working Principles & Code Optimization
 
-1. **Nghĩ trước khi sửa (Think Before Coding)**: Nêu rõ giả định trước khi viết code; nếu yêu cầu còn điểm mơ hồ hoặc có nhiều hướng hiểu, trình bày rõ phương án đánh đổi và hỏi lại thay vì tự chọn âm thầm. Nếu có cách đơn giản hơn, đề xuất thẳng.
-2. **Đơn giản trước hết (Simplicity First)**: Viết lượng code tối thiểu giải quyết đúng vấn đề; không thêm tính năng, cấu hình hay lớp trừu tượng cho phần chỉ dùng một lần; tránh dồn nhiều trách nhiệm khác nhau vào một file quá dài.
-3. **Sửa đúng điểm chạm (Surgical Changes)**: Chỉ sửa phần liên quan trực tiếp đến yêu cầu, giữ nguyên phong cách và code lân cận không hỏng; tự dọn sạch import/biến/hàm thừa do chính thay đổi của mình tạo ra.
-4. **Thực thi theo mục tiêu kiểm chứng (Goal-Driven Execution)**: Quy đổi tác vụ thành tiêu chí kiểm chứng cụ thể (ví dụ `ruff check`, `pytest`, `npm run test`, `docker compose up -d --build`) rồi chạy kiểm tra trước và sau khi sửa đến khi đạt.
+1. **Think Before Coding**: State assumptions before writing code; if requirements are ambiguous or have multiple interpretations, present trade-offs explicitly and ask instead of silently choosing. If a simpler way exists, propose it directly.
+2. **Simplicity First**: Write minimal code that correctly solves the problem; no extra features, config, or abstraction layers for one-off use; avoid cramming multiple responsibilities into one long file.
+3. **Surgical Changes**: Only modify parts directly related to the request, preserve surrounding style and code; clean up imports/variables/functions made redundant by your own changes.
+4. **Goal-Driven Execution**: Convert tasks into verifiable criteria (e.g., `ruff check`, `pytest`, `npm run test`, `docker compose up -d --build`) and run checks before and after changes until they pass.
 
-## Bố cục repo
+## Repository Layout
 
-- Thư mục gốc: `README.md`, `CLAUDE.md`, `docs/`, `.github/` (CI + dependabot), `data/` (không bao giờ commit), và phần triển khai:
-  - `Dockerfile` + `.dockerignore` ở gốc — (build context = gốc repo), multi-stage build: stage 1 dùng Node 22 build `web/` ra `web/dist`, stage 2 cài Python 3.13 + Chromium, stage 3 runtime non-root `appuser`. Dùng chung cho Docker Compose, CI/CD và PaaS.
-  - `web/` — frontend React + Vite + Tailwind CSS + Vitest. Build ra `web/dist`. Toàn bộ giao tiếp mạng đi qua MỘT module `web/src/api/client.js`; không rải `fetch()` trong component.
-  - `system/` — backend Starlette API (`api/`) và toàn bộ lõi xử lý (`core/`, `services/`, `infra/`, `config/`, `tests/`), `requirements*.txt`.
-  - `docker-compose.yml` — build từ gốc repo (`build: .`), mount `data/output`, `data/logs`, `data/models` (mô hình dịch máy, chỉ đọc) và `system/config`, `system/assets`; app chỉ `expose` 8000, service `nginx` mở cổng 80 (`nginx/conf.d/fillcv.conf`: tắt buffering cho SSE `/api/cv/extract`, `client_max_body_size` ↔ `MAX_UPLOAD_MB`).
-- `system/` — thư mục làm việc cho mọi lệnh Python và job CI backend. Đường dẫn bên dưới (`infra/…`, `services/…`, `config/…`, `api/…`) tính từ `system/`; `docs/…` và `web/…` tính từ gốc repo.
+- Root: `README.md`, `CLAUDE.md`, `docs/`, `.github/` (CI + dependabot), `data/` (never committed), and implementation:
+  - `Dockerfile` + `.dockerignore` at root — (build context = repo root), multi-stage build: stage 1 uses Node 22 to build `web/` to `web/dist`, stage 2 installs Python 3.13 + Chromium, stage 3 runtime non-root `appuser`. Shared for Docker Compose, CI/CD, and PaaS.
+  - `web/` — frontend React + Vite + Tailwind CSS + Vitest. Builds to `web/dist`. All network calls go through ONE module `web/src/api/client.js`; no scattered `fetch()` in components.
+  - `system/` — backend Starlette API (`api/`) and all core logic (`core/`, `services/`, `infra/`, `config/`, `tests/`), `requirements*.txt`.
+  - `docker-compose.yml` — builds from repo root (`build: .`), mounts `data/output`, `data/logs`, `data/models` (MT models, read-only) and `system/config`, `system/assets`; app only `expose`s 8000, `nginx` service opens port 80 (`nginx/conf.d/fillcv.conf`: disables buffering for SSE `/api/cv/extract`, `client_max_body_size` ↔ `MAX_UPLOAD_MB`).
+- `system/` — working directory for all Python commands and backend CI jobs. Paths below (`infra/…`, `services/…`, `config/…`, `api/…`) are relative to `system/`; `docs/…` and `web/…` are relative to repo root.
 
-## Lệnh
+## Commands
 
 ### Backend (Python & API)
 
 ```powershell
-cd system                                         # chạy từ system/
-python -m pip install -r requirements-dev.txt     # thư viện app + dev/test
-python -m playwright install chromium             # bắt buộc: PDF được dựng bằng Chromium
-python -B -m api.server                              # chạy API server tại http://127.0.0.1:8000
+cd system                                         # run from system/
+python -m pip install -r requirements-dev.txt     # app + dev/test libs
+python -m playwright install chromium             # required: PDF rendered via Chromium
+python -B -m api.server                              # run API server at http://127.0.0.1:8000
 
-python -B -m pytest -q                               # toàn bộ test backend
-python -B -m pytest -q -m "not slow"                 # bỏ qua test dựng PDF bằng Chromium thật
-python -B -m pytest -q tests/test_api_contract.py    # test hợp đồng API theo docs/api.md
-python -B -m pytest -q tests/test_smoke_e2e.py       # smoke test E2E với Playwright và fake_candidate.json
-python -B -m infra.tokens --write                    # sinh web/src/tokens.css và in bảng markdown
+python -B -m pytest -q                               # all backend tests
+python -B -m pytest -q -m "not slow"                 # skip tests that need real Chromium
+python -B -m pytest -q tests/test_api_contract.py    # API contract tests per docs/api.md
+python -B -m pytest -q tests/test_smoke_e2e.py       # E2E smoke test with Playwright on fake_candidate.json
+python -B -m infra.tokens --write                    # generate web/src/tokens.css and print markdown table
 ```
 
 ### Frontend (React & Vite)
 
 ```powershell
-cd web                                            # chạy từ web/
-npm install                                       # cài đặt dependencies
-npm run dev                                       # chạy dev server Vite tại http://localhost:5173 (proxy sang 8000)
-npm run lint                                      # kiểm tra ESLint
-npm run test                                      # chạy kiểm thử unit/component bằng Vitest
-npm run build                                     # build giao diện tĩnh ra web/dist
+cd web                                            # run from web/
+npm install                                       # install dependencies
+npm run dev                                       # Vite dev server at http://localhost:5173 (proxies to 8000)
+npm run lint                                      # ESLint check
+npm run test                                      # unit/component tests via Vitest
+npm run build                                     # build static assets to web/dist
 ```
 
-Chạy một file test: `npx vitest run src/test/routes.test.jsx` (từ PowerShell, không dùng Git Bash).
+Run a single test file: `npx vitest run src/test/routes.test.jsx` (from PowerShell, not Git Bash).
 
 ### Docker
 
 ```powershell
-# Chạy từ gốc repo
-docker compose up -d --build                      # truy cập http://localhost (cổng 80 qua nginx)
+# Run from repo root
+docker compose up -d --build                      # access at http://localhost (port 80 via nginx)
 ```
 
-- Sau khi bổ sung tính năng hoặc sửa code hoàn tất, luôn chạy `docker compose up -d --build` từ gốc repo để build lại và khởi chạy container mới nhất.
+- After adding features or finishing code changes, always run `docker compose up -d --build` from repo root to rebuild and launch latest containers.
 
-- **Kiểm thử**:
-  - Backend: `system/tests/test_api_contract.py` (kiểm tra toàn bộ hợp đồng API với `docs/api.md`, monkeypatch extractor và render), `system/tests/test_smoke_e2e.py` (smoke test E2E Playwright trên `fake_candidate.json`), `system/tests/test_export_language_logging.py`, `system/tests/test_rules_layout.py`.
-  - Frontend: `web/src/test/` (Vitest + Testing Library: `ExtractionPanel`, `ProfileForm`, `StatusBar`, `routes`, `client.js`). Chạy Vitest từ PowerShell (trong Git Bash bị lỗi `reading 'config'`); chạy một file: `npx vitest run src/test/routes.test.jsx`.
-  - Khi sửa code backend mới, chạy `ruff check` từ `system/` (cấu hình sẵn `cache-dir = "../.ruff_cache"` trong `system/ruff.toml`; nếu dùng `--isolated` thì truyền `--cache-dir ../.ruff_cache`) và luôn chạy Python với `-B` (`PYTHONDONTWRITEBYTECODE=1`) để không sinh thư mục `__pycache__` trong mã nguồn, dùng chung `.pytest_cache` và `.ruff_cache` ở thư mục gốc (không tạo thêm bản sao bên trong `system/`). `system/conftest.py` cũng tự động tắt `dont_write_bytecode` và trỏ `cache_dir` ra `../.pytest_cache`.
-- Trên Windows, đặt `PYTHONIOENCODING=utf-8` khi script in tiếng Việt nếu console báo `UnicodeEncodeError`. Script chạy ngoài `system/` cần `PYTHONPATH=.` (từ `system/`).
-- Cấu hình: mọi giá trị có mặc định trong `infra/settings.py` (hoặc `config/company.toml`) và chỉ ghi đè được bằng **biến môi trường** (`HOST`, `PORT`, `CORS_ORIGINS`, `TRUSTED_PROXY_HEADERS`, `CV_EXTRACTOR`, `CV_TRANSLATOR`, `TRANSLATE_MODEL_DIR`, `TRANSLATE_MODEL_DIR_EN_VI`, `TRANSLATE_MAX_CONCURRENT`, `TRANSLATE_QUEUE_TIMEOUT`, `TRANSLATE_THREADS`, `TRANSLATE_PRELOAD`, `EXTRACT_MAX_CONCURRENT`, `EXTRACT_QUEUE_TIMEOUT`, `EXTRACT_RATE_LIMIT_PER_MIN`, `RATE_LIMIT_PER_MIN`, `MAX_UPLOAD_MB`, `MAX_CV_PAGES`, `MAX_RUNS`, `RUN_TTL_MINUTES`, `RUN_STORE_MAX_MB`, `PREVIEW_CACHE_MAX`, `OCR_ENABLED`, `OCR_LANGS`, `OCR_TIMEOUT`, `OCR_MIN_CONFIDENCE`, `OUTPUT_DIR`, `LOG_DIR`, `LOG_MAX_BYTES`, `LOG_BACKUP_COUNT`, `OUTPUT_RETENTION_DAYS`, `RENDER_*`, `COMPANY_CONFIG`, `LOGO_PATH`, `LOGO_HEADER_PATH`, `CHROMIUM_NO_SANDBOX`). Không có `.env` / `python-dotenv`.
+- **Testing**:
+  - Backend: `system/tests/test_api_contract.py` (full API contract vs `docs/api.md`, monkeypatches extractor and render), `system/tests/test_smoke_e2e.py` (E2E smoke test with Playwright on `fake_candidate.json`), `system/tests/test_export_language_logging.py`, `system/tests/test_rules_layout.py`.
+  - Frontend: `web/src/test/` (Vitest + Testing Library: `ExtractionPanel`, `ProfileForm`, `StatusBar`, `routes`, `client.js`). Run Vitest from PowerShell (fails in Git Bash with `reading 'config'` error); single file: `npx vitest run src/test/routes.test.jsx`.
+  - When modifying backend code, run `ruff check` from `system/` (config has `cache-dir = "../.ruff_cache"` in `system/ruff.toml`; if using `--isolated`, pass `--cache-dir ../.ruff_cache`) and always run Python with `-B` (`PYTHONDONTWRITEBYTECODE=1`) to avoid creating `__pycache__` in source; share `.pytest_cache` and `.ruff_cache` at repo root (no duplicates inside `system/`). `system/conftest.py` also disables `dont_write_bytecode` and points `cache_dir` to `../.pytest_cache`.
+- On Windows, set `PYTHONIOENCODING=utf-8` when scripts print Vietnamese if console shows `UnicodeEncodeError`. Scripts running outside `system/` need `PYTHONPATH=.` (from `system/`).
+- Config: all values have defaults in `infra/settings.py` (or `config/company.toml`) and can only be overridden via **environment variables** (`HOST`, `PORT`, `CORS_ORIGINS`, `TRUSTED_PROXY_HEADERS`, `CV_EXTRACTOR`, `CV_TRANSLATOR`, `TRANSLATE_MODEL_DIR`, `TRANSLATE_MODEL_DIR_EN_VI`, `TRANSLATE_MAX_CONCURRENT`, `TRANSLATE_QUEUE_TIMEOUT`, `TRANSLATE_THREADS`, `TRANSLATE_PRELOAD`, `EXTRACT_MAX_CONCURRENT`, `EXTRACT_QUEUE_TIMEOUT`, `EXTRACT_RATE_LIMIT_PER_MIN`, `RATE_LIMIT_PER_MIN`, `MAX_UPLOAD_MB`, `MAX_CV_PAGES`, `MAX_RUNS`, `RUN_TTL_MINUTES`, `RUN_STORE_MAX_MB`, `PREVIEW_CACHE_MAX`, `OCR_ENABLED`, `OCR_LANGS`, `OCR_TIMEOUT`, `OCR_MIN_CONFIDENCE`, `OUTPUT_DIR`, `LOG_DIR`, `LOG_MAX_BYTES`, `LOG_BACKUP_COUNT`, `OUTPUT_RETENTION_DAYS`, `RENDER_*`, `COMPANY_CONFIG`, `LOGO_PATH`, `LOGO_HEADER_PATH`, `CHROMIUM_NO_SANDBOX`). No `.env` / `python-dotenv`.
 
-## Kiến trúc
+## Architecture
 
-Monolith phân tầng, một tiến trình Python, giữ nguyên semaphore điều phối tài nguyên:
+Layered monolith, single Python process, preserves semaphore for resource coordination:
 
-- `system/api/` — lớp API mỏng tự viết tay:
-  - `server.py`: Starlette app, mount static files `web/dist`, CORS middleware, startup/lifespan dọn dẹp file hết hạn. Tắt hoàn toàn auto-docs (`/docs`, `/openapi.json`).
-  - `routes/`: tách endpoint theo nhóm chức năng (`system.py`, `cv.py`, `pdf.py`, `preview.py`, `photo.py`, `common.py`), tổng hợp qua `__init__.py` đúng hợp đồng `docs/api.md`. Gọi `core/pipeline.py`, KHÔNG chứa logic nghiệp vụ. Chuỗi lỗi trả về tiếng Việt viết sẵn.
-  - `state.py`: `RunStore` lưu trữ trong bộ nhớ tạm thời (`RunData`) cho các phiên xử lý (ảnh gốc, PDF bytes, photo bytes).
-  - Endpoint map (xem `docs/api.md` mục 1–6): health, config, extract (SSE), header-footer, validate, translate, pdf/build, pdf/status, preview/original, preview/pdf, pdf/download, photo/crop, photo/preview, photo/delete.
+- `system/api/` — thin hand-written API layer:
+  - `server.py`: Starlette app, mounts static `web/dist`, CORS middleware, startup/lifespan cleans expired files. Auto-docs fully disabled (`/docs`, `/openapi.json`).
+  - `routes/`: endpoints grouped by function (`system.py`, `cv.py`, `pdf.py`, `preview.py`, `photo.py`, `common.py`), aggregated via `__init__.py` matching `docs/api.md` contract. Calls `core/pipeline.py`, **NO business logic**. Error messages are pre-written Vietnamese strings.
+  - `state.py`: `RunStore` in-memory temp storage (`RunData`) for processing sessions (original images, PDF bytes, photo bytes).
+  - Endpoint map (see `docs/api.md` sections 1–6): health, config, extract (SSE), header-footer, validate, translate, pdf/build, pdf/status, preview/original, preview/pdf, pdf/download, photo/crop, photo/preview, photo/delete.
 - `web/` — frontend React + Vite + Tailwind CSS v4:
-  - `src/api/client.js`: nguồn gọi API duy nhất của client (không rải `fetch()` trong component).
-  - `src/App.jsx`: giữ toàn bộ state phiên (CV, PDF, dirty/đã lưu, dịch) và chia sẻ cho trang qua `Outlet context`; `BrowserRouter` ở `main.jsx`, chỉ có route `/` (mọi đường dẫn khác chuyển về `/`). Backend phục vụ SPA qua `SpaStaticFiles` (`api/server.py`).
-  - `src/pages/HomePage.jsx`: cột trái nạp CV (`ExtractionPanel`), đọc xong thì hiện luôn form chỉnh sửa (`ProfileForm`, truyền vào làm `children`) cùng mục cần kiểm tra; cột phải 2 tab (`TABS` ở `constants.js`): Bản PDF, CV gốc. Lưu thành công → dựng lại PDF và tự về tab Bản PDF.
-  - `src/components/`: các component giao diện (`Header`, `OriginalCvPreview`, `PdfPanel`, `StatusBar`, `StageScreen`, `Field`).
-  - `src/components/profile/`: form chỉnh sửa hồ sơ (`ProfileForm`, `TranslatePanel`, `GeneralInfoEditor`, `PortraitEditor`, `StatsEditor`, `SectionEditors`, `PortraitCropModal`, `parts.jsx`).
-  - `src/styles/`: CSS thành phần tách theo nhóm (`base.css`, `panel.css`, `pipeline.css`, `profile.css`), nạp đúng thứ tự trong `src/index.css` dưới `@layer components`. Tailwind v4 theme mapping ở `src/index.css` (`@theme` ánh xạ token từ `tokens.css`).
-- `core/pipeline.py` — luồng nghiệp vụ giữ nguyên: `read_cv()` (kiểm tra file → trích xuất → kiểm schema → ảnh chân dung), `clean_cv()` + `validate_structure()` (dọn và chuẩn hoá hồ sơ người dùng vừa sửa; `/api/pdf/build` luôn dựng từ bản này), `make_pdf()` (dựng + checklist), `save_copy()` (ghi PDF + `.json` khi tải), `content_fingerprint()`, `stage_labels()`.
-- `core/pdf_status.py` — `compute_status()`: luật khoá/mở nút "Tải PDF" và nhãn trạng thái nằm ở backend. Frontend chỉ hiển thị kết quả, không viết lại luật.
-- `services/extraction/` — bộ trích xuất theo luật (`rules/`: `extractor.py` điều phối, `content_base.py`/`content_tables.py`/`content_experience.py`/`content_education.py` dựng nội dung, cùng `ocr.py`, `pdf_text.py`, `personal.py`, `sections.py`, `rulebook.py`, `text_patterns.py`, `dates.py`, `analysis.py`, `translation.py`, `measure.py`) hoặc khung trống nhập tay (`manual.py`). CV ảnh (PNG/JPG) và PDF scan/lỗi font đọc bằng OCR offline `rules/ocr.py` (gọi chương trình `tesseract` cài trong Docker, đọc TSV, tiền xử lý OpenCV/Pillow, ghép thành `Line` rồi dùng chung `pdf_text.layout_page`/`finalize_lines`); không dùng lớp OCR của PyMuPDF (làm mất khoảng trắng sau chữ có dấu). File `.docx` được chuyển sang PDF qua `docx_convert.py` (LibreOffice headless `soffice`) để đi chung luồng đọc, xem trước CV gốc và header/footer.
-- `services/portrait.py` — nhận diện khuôn mặt Haar cascade (OpenCV), cắt khung `29:38` (`crop_portrait`, `normalize_portrait`) và trích ảnh chân dung từ PDF/DOCX/ảnh gốc (`extract_photo`).
-- `services/pdf/` — chia tách theo trách nhiệm: `render.py` (logo, tên file, dựng HTML → Chromium PDF theo mẫu chuẩn), `header_footer.py` (chế độ chỉ chèn header & footer lên CV gốc: che thông tin liên hệ bằng redaction, chèn Header & Footer Light Human), `render_worker.py` (Chromium Playwright độc lập), `pdf_utils.py` (đo bố cục trang cuối), `labels.py`, `template/` (`template.html`, `header_footer.html`, `template.css`).
-- `services/translation/nmt.py` — dịch nội dung hồ sơ vi ↔ en **offline**: `Ct2Engine` (Opus-MT, mỗi mô hình một chiều) ghép bằng `PairEngine` (`TRANSLATE_MODEL_DIR` = vi→en, `TRANSLATE_MODEL_DIR_EN_VI` = en→vi); `Ct2MbartEngine` (VinAI, AGPL) và `Ct2NllbEngine` (NLLB, CC-BY-NC) chỉ để thử nghiệm; `translate_cv(cv, target)`, `supported_targets()` (xem `docs/dich-may-offline.md`); script chuyển mô hình/đo: `system/scripts/`.
-- `services/privacy/checks.py` — phát hiện PII + checklist chất lượng PDF.
+  - `src/api/client.js`: **sole** API caller for client (no `fetch()` scattered in components).
+  - `src/App.jsx`: holds all session state (CV, PDF, dirty/saved, translation) and shares via `Outlet context`; `BrowserRouter` in `main.jsx`, only route `/` (all other paths redirect to `/`). Backend serves SPA via `SpaStaticFiles` (`api/server.py`).
+  - `src/pages/HomePage.jsx`: left column loads CV (`ExtractionPanel`), on success shows edit form (`ProfileForm` as `children`) with checklist; right column 2 tabs (`TABS` in `constants.js`): PDF Preview, Original CV. Successful save → rebuild PDF and auto-switch to PDF tab.
+  - `src/components/`: UI components (`Header`, `OriginalCvPreview`, `PdfPanel`, `StatusBar`, `StageScreen`, `Field`).
+  - `src/components/profile/`: profile edit form (`ProfileForm`, `TranslatePanel`, `GeneralInfoEditor`, `PortraitEditor`, `StatsEditor`, `SectionEditors`, `PortraitCropModal`, `parts.jsx`).
+  - `src/styles/`: component CSS grouped (`base.css`, `panel.css`, `pipeline.css`, `profile.css`), loaded in correct order in `src/index.css` under `@layer components`. Tailwind v4 theme mapping in `src/index.css` (`@theme` maps tokens from `tokens.css`).
+- `core/pipeline.py` — core business flow: `read_cv()` (validate file → extract → validate schema → portrait), `clean_cv()` + `validate_structure()` (clean & normalize user-edited profile; `/api/pdf/build` always builds from this), `make_pdf()` (build + checklist), `save_copy()` (write PDF + `.json` on download), `content_fingerprint()`, `stage_labels()`.
+- `core/pdf_status.py` — `compute_status()`: logic for enabling/disabling "Download PDF" button and status labels lives in backend. Frontend only displays result, does not reimplement logic.
+- `services/extraction/` — rule-based extractor (`rules/`: `extractor.py` orchestrates, `content_base.py`/`content_tables.py`/`content_experience.py`/`content_education.py` build content, plus `ocr.py`, `pdf_text.py`, `personal.py`, `sections.py`, `rulebook.py`, `text_patterns.py`, `dates.py`, `analysis.py`, `translation.py`, `measure.py`) or manual empty shell (`manual.py`). Image CVs (PNG/JPG) and scanned/bad-font PDFs read via offline OCR `rules/ocr.py` (calls `tesseract` installed in Docker, reads TSV, OpenCV/Pillow preprocessing, merges into `Line` then uses shared `pdf_text.layout_page`/`finalize_lines`); does NOT use PyMuPDF's OCR class (loses whitespace after accented chars). `.docx` files converted to PDF via `docx_convert.py` (LibreOffice headless `soffice`) to reuse read, preview, and header/footer pipeline.
+- `services/portrait.py` — Haar cascade face detection (OpenCV), crops 29:38 frame (`crop_portrait`, `normalize_portrait`) and extracts portrait from PDF/DOCX/original image (`extract_photo`).
+- `services/pdf/` — separated by responsibility: `render.py` (logo, filename, builds HTML → Chromium PDF per standard template), `header_footer.py` (header/footer-only mode on original CV: redacts contact info, inserts Light Human Header & Footer), `render_worker.py` (independent Chromium Playwright), `pdf_utils.py` (measures last page layout), `labels.py`, `template/` (`template.html`, `header_footer.html`, `template.css`).
+- `services/translation/nmt.py` — offline vi ↔ en profile translation: `Ct2Engine` (Opus-MT, one model per direction) combined via `PairEngine` (`TRANSLATE_MODEL_DIR` = vi→en, `TRANSLATE_MODEL_DIR_EN_VI` = en→vi); `Ct2MbartEngine` (VinAI, AGPL) and `Ct2NllbEngine` (NLLB, CC-BY-NC) for experiments only; `translate_cv(cv, target)`, `supported_targets()` (see `docs/dich-may-offline.md`); model conversion/benchmark scripts in `system/scripts/`.
+- `services/privacy/checks.py` — PII detection + PDF quality checklist.
 - `infra/` — `settings.py`, `tokens.py`, `logging_setup.py`, `storage.py`.
 
-## Tên phải đồng bộ giữa các file
+## Names Must Stay In Sync Across Files
 
-- **Hợp đồng API**: `docs/api.md` ↔ `system/api/routes/` ↔ `web/src/api/client.js`.
-- **Design tokens**: `system/infra/tokens.py` ↔ `web/src/tokens.css` ↔ `docs/design-system.md`.
-- Biến trong `template.html` ↔ kwargs của `render.render_html()`.
-- Placeholder `{name}` trong `footer_intro` ↔ `render_worker.footer_html()`.
-- Khoá `[text.vi]`/`[text.en]` trong `pdf_labels.toml` ↔ `t.*` trong template và `labels.texts()`.
-- Dict checklist `{code, item, ok, detail}` và dict PII `{field, kind, value}`.
-- Giới hạn upload 20 MB phải khớp ở `MAX_UPLOAD_MB` và `client_max_body_size` của nginx.
+- **API Contract**: `docs/api.md` ↔ `system/api/routes/` ↔ `web/src/api/client.js`.
+- **Design Tokens**: `system/infra/tokens.py` ↔ `web/src/tokens.css` ↔ `docs/design-system.md`.
+- Variables in `template.html` ↔ kwargs of `render.render_html()`.
+- Placeholder `{name}` in `footer_intro` ↔ `render_worker.footer_html()`.
+- Keys `[text.vi]`/`[text.en]` in `pdf_labels.toml` ↔ `t.*` in template and `labels.texts()`.
+- Checklist dict `{code, item, ok, detail}` and PII dict `{field, kind, value}`.
+- 20 MB upload limit must match at `MAX_UPLOAD_MB` and nginx `client_max_body_size`.
 
-## Ràng buộc
+## Constraints
 
-- **Không gọi AI/API ngoài**: không OpenAI, không dịch qua mạng (không deep-translator / Google Translate), toàn bộ dữ liệu CV không rời máy chủ. Dịch máy offline (`/api/cv/translate`) được phép vì chạy cục bộ; đoạn `kind="text"` của `collect_slots` vào dịch máy; thẻ kỹ năng, giá trị số liệu, dòng thông tin, giới tính, tiêu đề mục tra bảng thuật ngữ trước, không có trong bảng và còn ở ngôn ngữ nguồn thì mới dịch máy (`nmt._machine_ok`) để PDF không lẫn hai thứ tiếng; thời gian chỉ đổi "Nay" ↔ "Present"; tên công ty chỉ đổi loại hình doanh nghiệp theo luật cố định `translate_company()` — "Công ty Cổ phần X" ↔ "X Joint Stock Company" — tên riêng X giữ nguyên; họ tên, trường, thông tin liên hệ, tên công cụ kỹ thuật không dịch. Bản dịch chỉ là **bản nháp** (đoạn nào kiểm tra không đạt giữ nguyên bản gốc, ghi vào `model_notes`), người dùng phải đọc lại; không ghi nội dung đoạn dịch vào log. Không được âm thầm tạo PDF lẫn hai thứ tiếng: không dịch được thì giữ ngôn ngữ gốc hoặc hỏi lại người dùng. Mô hình mới phải có giấy phép cho phép dùng thương mại.
-- **Bảo vệ quyền riêng tư**: Không bao giờ ghi nội dung CV, họ tên hay tên file gốc vào log hoặc response lỗi. Dùng `mask_filename()` (`pdf#<sha8>`).
-- **Ghi log lỗi**: mọi khối `except` phía `system/` phải để lại dấu vết bằng `logging_setup.log_error(log, "MÃ_LỖI", "câu mô tả", ...)` — không nuốt lỗi im lặng, không dùng `log.exception` trần. Hàm này ghi `[MÃ_LỖI#error_id]` vào `app.log` và một dòng JSON vào `data/logs/app_errors.jsonl`; API trả `error_code` + `error_id` trong JSON lỗi (`routes._server_error`, mục 1.3 `docs/api.md`). Không trả `str(e)` cho người dùng; đặt `exc_info=False` khi thông điệp ngoại lệ có thể chứa nội dung CV hoặc tên file (pydantic `ValidationError`, `OSError` có đường dẫn).
-- **Giữ nguyên từng điểm ảnh**: PDF xuất ra phải khớp từng điểm ảnh với mẫu mốc SKILL.md.
-- **Tiến trình đơn**: App chạy 1 tiến trình duy nhất (Starlette + uvicorn trên 127.0.0.1:8000; container bind 0.0.0.0:8000 nhưng không publish trực tiếp ra ngoài máy chủ).
-- Ghim `opencv-python-headless<5` — bản 5.x bỏ Haar cascade dùng để cắt ảnh chân dung.
-- Dữ liệu thử nghiệm chỉ dùng dữ liệu giả trong `system/tests/fixtures/fake_candidate.json`.
+- **No external AI/API calls**: no OpenAI, no network translation (no deep-translator / Google Translate), all CV data stays on server. Offline MT (`/api/cv/translate`) allowed because it runs locally; `kind="text"` slots from `collect_slots` go to MT; skill tags, numeric values, info lines, gender, section titles check terminology table first, only MT if missing and still in source language (`nmt._machine_ok`) so PDF doesn't mix languages; time only swaps "Nay" ↔ "Present"; company names only translate entity type per fixed rule `translate_company()` — "Công ty Cổ phần X" ↔ "X Joint Stock Company" — proper name X unchanged; full names, schools, contact info, technical tool names never translated. Translation is **draft only** (segments failing checks keep original, noted in `model_notes`), user must review; translated segment content never logged. Must never silently produce PDF mixing two languages: if translation fails, keep source language or ask user. New models must have commercial-friendly license.
+- **Privacy protection**: Never log CV content, names, or original filenames. Use `mask_filename()` (`pdf#<sha8>`).
+- **Error logging**: every `except` block in `system/` must leave a trace via `logging_setup.log_error(log, "ERR_CODE", "description", ...)` — no silent swallowing, no bare `log.exception`. This writes `[ERR_CODE#error_id]` to `app.log` and a JSON line to `data/logs/app_errors.jsonl`; API returns `error_code` + `error_id` in error JSON (`routes._server_error`, section 1.3 `docs/api.md`). Never return `str(e)` to user; use `exc_info=False` when exception message may contain CV content or filenames (pydantic `ValidationError`, `OSError` with paths).
+- **Pixel-perfect output**: Generated PDF must match SKILL.md reference pixel-for-pixel.
+- **Single process**: App runs as one process only (Starlette + uvicorn on 127.0.0.1:8000; container binds 0.0.0.0:8000 but not published directly outside host).
+- Pin `opencv-python-headless<5` — v5.x drops Haar cascade used for portrait cropping.
+- Test data only uses fake data in `system/tests/fixtures/fake_candidate.json`.

@@ -14,7 +14,7 @@ from statistics import median
 
 from infra.text_utils import collapse_letter_spacing
 from services.extraction.rules import dates, rulebook
-from services.extraction.rules.pdf_text import Line
+from services.extraction.rules.pdf_text import Line, _strip_bullet
 
 MAX_HEADING_WORDS = 8
 STANDOUT_SIZE = 1.15          # tiêu đề nổi bật: cỡ chữ >= 115% thân bài (hoặc in đậm / in hoa)
@@ -132,6 +132,34 @@ def _join_split_headings(lines: list[Line], body: float) -> list[Line]:
     return out
 
 
+# CV kiểu "cột nhãn": tiêu đề mục bên trái, nội dung bắt đầu cùng hàng bên phải ('SUMMARY\tHaving worked...')
+def _split_label_rows(lines: list[Line]) -> list[Line]:
+    """Tách thành dòng tiêu đề + dòng nội dung, giữ các mảnh chữ (in đậm, gạch đầu dòng) của phần nội dung.
+    Chỉ tách khi ô đầu viết HOA hoặc in đậm, khớp bảng tiêu đề, và phần sau không phải tiêu đề khác."""
+    out: list[Line] = []
+    for line in lines:
+        label, sep, rest = line.text.partition("\t")
+        label = label.strip()
+        cut = next((k for k, s in enumerate(line.spans) if s.text == "\t"), None)
+        head_spans = line.spans[:cut] if cut is not None else []
+        head = Line(label, head_spans, line.x0, line.y0, line.x1, line.y1, line.page, line.size, line.col)
+        if (not sep or not rest.strip() or line.bullet or len(label.split()) > MAX_HEADING_WORDS
+                or not (head.upper or head.bold) or not rulebook.match_heading(label)
+                or rulebook.match_heading(rest.split("\t")[0].strip())):
+            out.append(line)
+            continue
+        rest_spans = line.spans[cut + 1:] if cut is not None else []
+        drawn = [s for s in rest_spans if s.x1 > s.x0]
+        body = Line("".join(s.text for s in rest_spans) if rest_spans else rest, rest_spans,
+                    min((s.x0 for s in drawn), default=line.x0), line.y0, line.x1, line.y1, line.page, line.size,
+                    line.col, left=line.left, right=line.right)
+        head.x1 = max((s.x1 for s in head_spans if s.x1 > s.x0), default=line.x0)
+        _strip_bullet(body)
+        body.text = body.text.strip()
+        out += [head, body]
+    return out
+
+
 # Dòng có thể là tiêu đề lạ (không có trong bảng) nhưng cùng kiểu với các tiêu đề đã biết
 def _looks_like_heading(line: Line, styles: set, nxt: Line | None) -> bool:
     words = line.text.split()
@@ -153,7 +181,7 @@ def _looks_like_heading(line: Line, styles: set, nxt: Line | None) -> bool:
 def split_sections(lines: list[Line]) -> tuple[list[Line], list[RawSection]]:
     """Dòng trước tiêu đề đầu tiên thường là khối tên + liên hệ (xử lý ở giai đoạn lọc thông tin cá nhân)."""
     body = body_size(lines)
-    lines = _join_split_headings(lines, body)
+    lines = _join_split_headings(_split_label_rows(lines), body)
     hits = [heading_of(l) for l in lines]
     # CV có tiêu đề nổi bật -> CHỈ trong cùng section/cột: dòng khớp từ khoá nhưng KHÔNG nổi bật
     # là nhãn bên trong mục ("Thành tựu:", "Tin học văn phòng:") chứ không mở mục mới.

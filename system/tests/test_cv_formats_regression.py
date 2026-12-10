@@ -1397,3 +1397,63 @@ def test_privacy_relaxes_links_dates_phones_in_work_sections():
     )
     assert checks._scan_pdf_text_sections(pdf_sample, keep_contact=False) == []
     assert checks._scan_pdf_text_sections("NGUYEN VAN A\nhttps://facebook.com/a\n" + pdf_sample, keep_contact=False) != []
+
+
+# CV kiểu "cột nhãn": tiêu đề mục ở cột trái, nội dung bắt đầu CÙNG HÀNG ở cột phải -> đọc thành 'SUMMARY\t...'
+def test_label_column_headings_on_same_row_as_content():
+    """Mẫu JobsGO: nhãn SUMMARY/SKILLS/EXPERIENCE/EDUCATION bên trái, dòng nội dung đầu tiên nằm cùng hàng."""
+    doc = fitz.open()
+    p = doc.new_page(width=595, height=842)
+    p.insert_text((180, 30), "+84900000000  an.nguyen@example.com  Ha Noi", fontname="helv", fontsize=8)
+    p.insert_text((240, 80), "AN NGUYEN", fontname="helv", fontsize=16)
+
+    p.insert_text((40, 120), "SUMMARY", fontname="hebo", fontsize=9)
+    p.insert_text((145, 120), "Having worked across multiple roles, I am able to learn quickly and adapt.",
+                  fontname="helv", fontsize=8)
+    p.insert_text((145, 132), "I also have strong problem-solving skills.", fontname="helv", fontsize=8)
+
+    p.insert_text((40, 160), "SKILLS", fontname="hebo", fontsize=9)
+    p.insert_text((145, 160), "• Material Sourcing", fontname="helv", fontsize=8)
+    p.insert_text((350, 160), "• Timeline Management", fontname="helv", fontsize=8)
+    p.insert_text((145, 172), "• Sample Review", fontname="helv", fontsize=8)
+    p.insert_text((350, 172), "• Supplier Communication", fontname="helv", fontsize=8)
+
+    p.insert_text((40, 200), "EXPERIENCE", fontname="hebo", fontsize=9)
+    p.insert_text((145, 200), "PLANNING STAFF AT ALPHA CO., LTD", fontname="hebo", fontsize=9)
+    p.insert_text((145, 212), "Oct 2019 - Mar 2021", fontname="hebo", fontsize=8)
+    p.insert_text((145, 226), "• Work directly with suppliers", fontname="helv", fontsize=9)
+    p.insert_text((145, 238), "• Solve production issues", fontname="helv", fontsize=9)
+    p.insert_text((145, 256), "DEVELOPER AT BETA INDUSTRIAL CO.LTD", fontname="hebo", fontsize=9)
+    p.insert_text((145, 268), "Jun 2022 - Mar 2026", fontname="hebo", fontsize=8)
+    p.insert_text((145, 282), "• Check consumption and cost.", fontname="helv", fontsize=9)
+
+    p.insert_text((40, 310), "EDUCATION", fontname="hebo", fontsize=9)
+    p.insert_text((145, 310), "GAMMA TECHNOLOGY UNIVERSITY", fontname="hebo", fontsize=9)
+    p.insert_text((145, 322), "Bien Hoa, Sep 2015 - Oct 2019", fontname="hebo", fontsize=8)
+    p.insert_text((145, 334), "BA in Business Administration", fontname="helv", fontsize=8)
+
+    p.insert_text((40, 362), "LANGUAGES", fontname="hebo", fontsize=9)
+    p.insert_text((145, 362), "English: Intermediate", fontname="helv", fontsize=8)
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    res = extractor.RulesExtractor().extract(ext_base.SourceDoc(pdf_bytes, "label_col.pdf"), None)
+    cv = res.cv
+    by_type = {}
+    for s in cv["sections"]:
+        by_type.setdefault(s["type"], s)
+
+    assert cv["full_name"] == "An Nguyen"
+    assert "experience" in by_type and "education" in by_type
+    jobs = by_type["experience"]["jobs"]
+    assert len(jobs) == 2
+    assert jobs[0]["company"] == "ALPHA CO., LTD" and jobs[0]["period"] == "Oct 2019 – Mar 2021"
+    assert "Work directly with suppliers" in jobs[0]["groups"][0]["bullets"]
+    edu = by_type["education"]["education"]
+    assert len(edu) == 1                                  # dòng "Bien Hoa, <thời gian>" không mở văn bằng mới
+    assert edu[0]["title"] == "BA in Business Administration"
+    assert "GAMMA TECHNOLOGY UNIVERSITY" in edu[0]["detail"] and edu[0]["period"] == "Sep 2015 – Oct 2019"
+    assert "Having worked across multiple roles" in by_type["text"]["paragraphs"][0]
+    skills = next(s for s in cv["sections"] if s["title"] == "SKILLS")
+    assert skills["type"] == "tags"                       # lưới gạch đầu dòng 2 cột, không phải bảng "Nhãn | Nội dung"
+    assert skills["tags"] == ["Material Sourcing", "Timeline Management", "Sample Review", "Supplier Communication"]

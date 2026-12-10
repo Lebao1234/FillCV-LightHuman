@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FillCV Light Human · Kiến trúc hệ thống</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:      #f5f6f8;
+      --color-paper-2:    #eef1f7;
+      --color-ink:        #1f2430;
+      --color-muted:      #5a6275;
+      --color-soft:       #5a6275;
+      --color-rule:       rgba(31, 36, 48, 0.12);
+      --color-accent:     #14285a;
+      --color-accent-2:   #8a5e17;
+      --color-gold:       #dca54b;
+      --font-sans:        'Geist', system-ui, sans-serif;
+      --font-serif:       'Instrument Serif', serif;
+      --font-mono:        'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 2.5rem 2rem;
+    }
+
+    .frame {
+      max-width: 1200px;
+      width: 100%;
+      min-width: 0;
+    }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.4rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.6rem, 2.5vw + 0.75rem, 2.1rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 0.4rem;
+    }
+
+    .subtitle {
+      font-size: 0.92rem;
+      color: var(--color-muted);
+      margin-bottom: 1.5rem;
+    }
+
+    .diagram-container {
+      width: 100%;
+      overflow-x: auto;
+    }
+
+    svg {
+      width: 100%;
+      min-width: 1160px;
+      display: block;
+    }
+
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+
+    .cards {
+      display: grid;
+      grid-template-columns: 1.1fr 1fr 0.9fr;
+      gap: 1rem;
+      margin-top: 1.75rem;
+    }
+
+    @media (max-width: 860px) {
+      .cards { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: #ffffff;
+      border: 1px solid var(--color-rule);
+      border-radius: 6px;
+      padding: 1.25rem;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 0.65rem;
+    }
+
+    .card-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .card-dot.navy { background: var(--color-accent); }
+    .card-dot.gold { background: var(--color-gold); }
+    .card-dot.muted { background: var(--color-muted); }
+
+    .card h3 {
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: var(--color-ink);
+    }
+
+    .card ul {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+      font-size: 0.84rem;
+      line-height: 1.45;
+      color: var(--color-muted);
+    }
+
+    .card code {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--color-ink);
+    }
+
+    footer {
+      margin-top: 1.75rem;
+      padding-top: 0.9rem;
+      border-top: 1px solid var(--color-rule);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--color-muted);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Architecture · FillCV Light Human</p>
+    <h1>On-Premise CV Extraction, Translation &amp; PDF Pipeline</h1>
+    <p class="subtitle">Layered monolith running in a single Python process behind Nginx — zero external AI or network translation calls.</p>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1160 560" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="fillcv-arch-title fillcv-arch-desc">
+        <title id="fillcv-arch-title">FillCV Light Human System Architecture</title>
+        <desc id="fillcv-arch-desc">System architecture showing requests flowing from the React SPA browser through Nginx to the Starlette API and core pipeline, backed by in-memory RunStore, TOML config, and local extraction, CTranslate2 offline translation, Chromium PDF rendering, and disk storage.</desc>
+
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#5a6275"/>
+          </marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#14285a"/>
+          </marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#8a5e17"/>
+          </marker>
+        </defs>
+
+        <!-- Clean paper background -->
+        <rect width="100%" height="100%" fill="#f5f6f8"/>
+
+        <!-- Zones (drawn before arrows and nodes) -->
+        <rect x="504" y="68" width="256" height="404" rx="8"
+              fill="rgba(31,36,48,0.02)" stroke="rgba(31,36,48,0.12)" stroke-width="0.8"/>
+        <rect x="520" y="72" width="164" height="12" rx="2" fill="#f5f6f8"/>
+        <text x="602" y="81" fill="#5a6275" font-size="7" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.14em">BACKEND MONOLITH · :8000</text>
+
+        <rect x="832" y="56" width="288" height="424" rx="8"
+              fill="rgba(31,36,48,0.02)" stroke="rgba(31,36,48,0.12)" stroke-width="0.8"/>
+        <rect x="848" y="60" width="224" height="12" rx="2" fill="#f5f6f8"/>
+        <text x="960" y="69" fill="#5a6275" font-size="7" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.14em">ON-PREMISE ENGINES · ZERO EXTERNAL AI</text>
+
+        <!-- Connectors (drawn before nodes) -->
+        <!-- Browser -> Nginx -->
+        <line x1="228" y1="274" x2="276" y2="274" stroke="#8a5e17" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <!-- Nginx -> Starlette -->
+        <line x1="464" y1="274" x2="524" y2="274" stroke="#14285a" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+
+        <!-- Starlette <-> RunStore (vertical) -->
+        <line x1="632" y1="236" x2="632" y2="180" stroke="#5a6275" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- Config -> Starlette (vertical) -->
+        <line x1="632" y1="368" x2="632" y2="312" stroke="#5a6275" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <!-- Starlette right edge (4 fanned ports: y=252, 264, 284, 296) -> Local Engines & Storage -->
+        <path d="M 740,252 H 768 Q 776,252 776,244 V 142 Q 776,134 784,134 H 852"
+              fill="none" stroke="#5a6275" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 740,264 H 800 Q 808,264 808,256 V 242 Q 808,234 816,234 H 852"
+              fill="none" stroke="#5a6275" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 740,284 H 800 Q 808,284 808,292 V 326 Q 808,334 816,334 H 852"
+              fill="none" stroke="#14285a" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <path d="M 740,296 H 768 Q 776,296 776,304 V 426 Q 776,434 784,434 H 852"
+              fill="none" stroke="#5a6275" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+
+        <!-- Arrow labels (opaque paper mask + 6-10px gap from stroke) -->
+        <rect x="232" y="254" width="40" height="12" rx="2" fill="#f5f6f8"/>
+        <text x="252" y="263" fill="#8a5e17" font-size="8" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">HTTP</text>
+
+        <rect x="468" y="254" width="52" height="12" rx="2" fill="#f5f6f8"/>
+        <text x="494" y="263" fill="#14285a" font-size="8" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">API · SSE</text>
+
+        <rect x="640" y="202" width="48" height="12" rx="2" fill="#f5f6f8"/>
+        <text x="664" y="211" fill="#5a6275" font-size="8" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">SESSION</text>
+
+        <rect x="640" y="334" width="48" height="12" rx="2" fill="#f5f6f8"/>
+        <text x="664" y="343" fill="#5a6275" font-size="8" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">RULES</text>
+
+        <rect x="788" y="116" width="52" height="12" rx="2" fill="#f5f6f8"/>
+        <text x="814" y="125" fill="#5a6275" font-size="8" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">EXTRACT</text>
+
+        <rect x="748" y="244" width="52" height="12" rx="2" fill="#f5f6f8"/>
+        <text x="774" y="253" fill="#5a6275" font-size="8" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">NMT</text>
+
+        <rect x="748" y="292" width="56" height="12" rx="2" fill="#f5f6f8"/>
+        <text x="776" y="301" fill="#14285a" font-size="8" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">BUILD PDF</text>
+
+        <rect x="784" y="416" width="60" height="12" rx="2" fill="#f5f6f8"/>
+        <text x="814" y="425" fill="#5a6275" font-size="8" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">SAVE / LOG</text>
+
+        <!-- Node 1: React + Vite SPA (input) -->
+        <rect x="40" y="236" width="188" height="76" rx="6" fill="#f5f6f8"/>
+        <rect x="40" y="236" width="188" height="76" rx="6" fill="rgba(90,98,117,0.10)" stroke="#5a6275" stroke-width="1"/>
+        <rect x="48" y="244" width="28" height="12" rx="2" fill="transparent" stroke="rgba(90,98,117,0.40)" stroke-width="0.8"/>
+        <text x="62" y="253" fill="#5a6275" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">SPA</text>
+        <text x="134" y="274" fill="#1f2430" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">React 19 + Vite UI</text>
+        <text x="134" y="292" fill="#5a6275" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">web/src/api/client.js</text>
+
+        <!-- Node 2: Nginx Reverse Proxy (external/edge) -->
+        <rect x="276" y="236" width="188" height="76" rx="6" fill="#f5f6f8"/>
+        <rect x="276" y="236" width="188" height="76" rx="6" fill="rgba(31,36,48,0.03)" stroke="rgba(31,36,48,0.30)" stroke-width="1"/>
+        <rect x="284" y="244" width="36" height="12" rx="2" fill="transparent" stroke="rgba(31,36,48,0.25)" stroke-width="0.8"/>
+        <text x="302" y="253" fill="#5a6275" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">PROXY</text>
+        <text x="370" y="274" fill="#1f2430" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Nginx Reverse Proxy</text>
+        <text x="370" y="292" fill="#5a6275" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">:80 · rate-limit · 21MB</text>
+
+        <!-- Node 3: Starlette API & Core Pipeline (focal 1) -->
+        <rect x="524" y="236" width="216" height="76" rx="6" fill="#f5f6f8"/>
+        <rect x="524" y="236" width="216" height="76" rx="6" fill="rgba(20,40,90,0.07)" stroke="#14285a" stroke-width="1.2"/>
+        <rect x="532" y="244" width="28" height="12" rx="2" fill="transparent" stroke="rgba(20,40,90,0.45)" stroke-width="0.8"/>
+        <text x="546" y="253" fill="#14285a" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">API</text>
+        <text x="732" y="304" fill="rgba(20,40,90,0.08)" font-size="28" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">01</text>
+        <text x="632" y="274" fill="#1f2430" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Starlette API &amp; Pipeline</text>
+        <text x="632" y="292" fill="#5a6275" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">api/routes/ · core/pipeline.py</text>
+
+        <!-- Node 4: RunStore (store) -->
+        <rect x="524" y="108" width="216" height="72" rx="6" fill="#f5f6f8"/>
+        <rect x="524" y="108" width="216" height="72" rx="6" fill="rgba(31,36,48,0.05)" stroke="#5a6275" stroke-width="1"/>
+        <rect x="532" y="116" width="28" height="12" rx="2" fill="transparent" stroke="rgba(90,98,117,0.45)" stroke-width="0.8"/>
+        <text x="546" y="125" fill="#5a6275" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">MEM</text>
+        <text x="632" y="144" fill="#1f2430" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">In-Memory RunStore</text>
+        <text x="632" y="162" fill="#5a6275" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">api/state.py · TTL + LRU</text>
+
+        <!-- Node 5: Config & Tokens (store) -->
+        <rect x="524" y="368" width="216" height="72" rx="6" fill="#f5f6f8"/>
+        <rect x="524" y="368" width="216" height="72" rx="6" fill="rgba(31,36,48,0.05)" stroke="#5a6275" stroke-width="1"/>
+        <rect x="532" y="376" width="28" height="12" rx="2" fill="transparent" stroke="rgba(90,98,117,0.45)" stroke-width="0.8"/>
+        <text x="546" y="385" fill="#5a6275" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">CFG</text>
+        <text x="632" y="404" fill="#1f2430" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">TOML Config &amp; Tokens</text>
+        <text x="632" y="422" fill="#5a6275" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">config/*.toml · infra/tokens.py</text>
+
+        <!-- Node 6: Rule Extractor + OCR (backend) -->
+        <rect x="852" y="96" width="248" height="76" rx="6" fill="#f5f6f8"/>
+        <rect x="852" y="96" width="248" height="76" rx="6" fill="#ffffff" stroke="#1f2430" stroke-width="1"/>
+        <rect x="860" y="104" width="44" height="12" rx="2" fill="transparent" stroke="rgba(31,36,48,0.35)" stroke-width="0.8"/>
+        <text x="882" y="113" fill="#1f2430" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">EXTRACT</text>
+        <text x="976" y="134" fill="#1f2430" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Rule Extractor + OCR</text>
+        <text x="976" y="152" fill="#5a6275" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">PyMuPDF · Tesseract · OpenCV</text>
+
+        <!-- Node 7: Offline NMT (backend) -->
+        <rect x="852" y="196" width="248" height="76" rx="6" fill="#f5f6f8"/>
+        <rect x="852" y="196" width="248" height="76" rx="6" fill="#ffffff" stroke="#1f2430" stroke-width="1"/>
+        <rect x="860" y="204" width="48" height="12" rx="2" fill="transparent" stroke="rgba(31,36,48,0.35)" stroke-width="0.8"/>
+        <text x="884" y="213" fill="#1f2430" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">OFFLINE</text>
+        <text x="976" y="234" fill="#1f2430" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Offline MT (vi &lt;-&gt; en)</text>
+        <text x="976" y="252" fill="#5a6275" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">CTranslate2 · Opus-MT models</text>
+
+        <!-- Node 8: Chromium PDF + Privacy (focal 2) -->
+        <rect x="852" y="296" width="248" height="76" rx="6" fill="#f5f6f8"/>
+        <rect x="852" y="296" width="248" height="76" rx="6" fill="rgba(20,40,90,0.07)" stroke="#14285a" stroke-width="1.2"/>
+        <rect x="860" y="304" width="40" height="12" rx="2" fill="transparent" stroke="rgba(20,40,90,0.45)" stroke-width="0.8"/>
+        <text x="880" y="313" fill="#14285a" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">RENDER</text>
+        <text x="1092" y="364" fill="rgba(20,40,90,0.08)" font-size="28" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">02</text>
+        <text x="976" y="334" fill="#1f2430" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Chromium PDF + PII Check</text>
+        <text x="976" y="352" fill="#5a6275" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Playwright · SKILL.md · checks.py</text>
+
+        <!-- Node 9: Disk Storage (store) -->
+        <rect x="852" y="396" width="248" height="76" rx="6" fill="#f5f6f8"/>
+        <rect x="852" y="396" width="248" height="76" rx="6" fill="rgba(31,36,48,0.05)" stroke="#5a6275" stroke-width="1"/>
+        <rect x="860" y="404" width="32" height="12" rx="2" fill="transparent" stroke="rgba(90,98,117,0.45)" stroke-width="0.8"/>
+        <text x="876" y="413" fill="#5a6275" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">DISK</text>
+        <text x="976" y="434" fill="#1f2430" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Output &amp; Audit Logs</text>
+        <text x="976" y="452" fill="#5a6275" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">data/output/ · app_errors.jsonl</text>
+
+        <!-- Legend strip -->
+        <line x1="40" y1="496" x2="1120" y2="496" stroke="rgba(31,36,48,0.12)" stroke-width="0.8"/>
+        <text x="40" y="514" fill="#5a6275" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">LEGEND</text>
+
+        <rect x="40" y="530" width="14" height="10" rx="2" fill="rgba(20,40,90,0.07)" stroke="#14285a" stroke-width="1"/>
+        <text x="60" y="538" fill="#5a6275" font-size="9" font-family="'Geist', system-ui, sans-serif">Focal core</text>
+
+        <rect x="164" y="530" width="14" height="10" rx="2" fill="#ffffff" stroke="#1f2430" stroke-width="1"/>
+        <text x="184" y="538" fill="#5a6275" font-size="9" font-family="'Geist', system-ui, sans-serif">Local engine</text>
+
+        <rect x="296" y="530" width="14" height="10" rx="2" fill="rgba(31,36,48,0.05)" stroke="#5a6275" stroke-width="1"/>
+        <text x="316" y="538" fill="#5a6275" font-size="9" font-family="'Geist', system-ui, sans-serif">State / Config / Disk</text>
+
+        <rect x="468" y="530" width="14" height="10" rx="2" fill="rgba(90,98,117,0.10)" stroke="#5a6275" stroke-width="1"/>
+        <text x="488" y="538" fill="#5a6275" font-size="9" font-family="'Geist', system-ui, sans-serif">Client SPA</text>
+
+        <line x1="588" y1="535" x2="616" y2="535" stroke="#8a5e17" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <text x="624" y="538" fill="#5a6275" font-size="9" font-family="'Geist', system-ui, sans-serif">Browser HTTP</text>
+
+        <line x1="736" y1="535" x2="764" y2="535" stroke="#14285a" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <text x="772" y="538" fill="#5a6275" font-size="9" font-family="'Geist', system-ui, sans-serif">Primary pipeline</text>
+
+        <line x1="900" y1="535" x2="928" y2="535" stroke="#5a6275" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <text x="936" y="538" fill="#5a6275" font-size="9" font-family="'Geist', system-ui, sans-serif">Async save / audit</text>
+      </svg>
+    </div>
+
+    <div class="cards">
+      <div class="card">
+        <p class="eyebrow">01 · CORE ORCHESTRATION</p>
+        <div class="card-header">
+          <span class="card-dot navy"></span>
+          <h3>Single-Process API &amp; Semaphores</h3>
+        </div>
+        <ul>
+          <li><code>api/routes/</code> stays thin and delegates all business flow to <code>core/pipeline.py</code>.</li>
+          <li><code>core/pdf_status.py</code> is the sole authority for PDF lock state and download readiness.</li>
+          <li>Concurrency semaphores guard extraction, NMT translation, and Chromium PDF rendering.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <p class="eyebrow">02 · PRIVACY &amp; OFFLINE AI</p>
+        <div class="card-header">
+          <span class="card-dot gold"></span>
+          <h3>Zero External API Calls</h3>
+        </div>
+        <ul>
+          <li><code>services/extraction/</code> parses PDF, DOCX (LibreOffice), and images (Tesseract OCR) locally.</li>
+          <li><code>services/translation/nmt.py</code> runs offline <code>CTranslate2</code> + Opus-MT (<code>vi &lt;-&gt; en</code>) with glossary checks.</li>
+          <li>Filenames are masked (<code>pdf#&lt;sha8&gt;</code>) and CV content is never written to logs.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <p class="eyebrow">03 · BRANDED OUTPUT</p>
+        <div class="card-header">
+          <span class="card-dot muted"></span>
+          <h3>Pixel-Perfect SKILL.md PDF</h3>
+        </div>
+        <ul>
+          <li><code>services/pdf/render_worker.py</code> drives headless Chromium to render branded PDFs.</li>
+          <li><code>services/privacy/checks.py</code> redacts contact PII and computes the quality checklist.</li>
+          <li>Design tokens in <code>infra/tokens.py</code> sync both <code>web/src/tokens.css</code> and PDF templates.</li>
+        </ul>
+      </div>
+    </div>
+
+    <footer>
+      <span>FillCV Light Human · Brand palette (#14285a Navy · #8a5e17 Gold · #f5f6f8 Paper)</span>
+      <span>docs/architecture-diagram.html · Generated with diagram-design</span>
+    </footer>
+  </div>
+</body>
+</html>

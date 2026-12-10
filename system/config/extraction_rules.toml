@@ -353,7 +353,7 @@ degree_words = ["cu nhan", "ky su", "thac si", "thac sy", "tien si", "tien sy", 
                 "lien thong", "chung chi", "chung nhan", "bang tot nghiep", "trung cap", "cao dang", "tot nghiep",
                 "tot nghiep loai", "bachelor", "master", "mba", "msc", "bsc", "bba", "beng", "llb", "phd", "ph.d",
                 "doctor", "doctorate", "postgraduate", "engineer", "diploma", "degree", "certificate",
-                "certification", "associate", "graduated"]
+                "certification", "associate", "graduated", "ba in", "bs in", "ma in", "ms in"]
 # Nhãn trong mục học vấn: văn bằng / chuyên ngành / trường
 degree_labels = ["bang cap", "bang cap cao nhat", "trinh do", "trinh do cao nhat", "trinh do dao tao",
                  "trinh do van hoa", "hoc vi", "hoc ham / hoc vi", "van bang", "xep loai", "xep loai tot nghiep",

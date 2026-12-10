@@ -192,6 +192,14 @@ def _join_edu_group(group: list[Item]) -> str:
     return " | ".join(merged)
 
 
+# Dòng "địa điểm, thời gian" ngay dưới dòng tên trường ('Bien Hoa, Dong nai, Sep 2015 - Oct 2019')
+def _place_of_school(group: list[Item], rest: str) -> bool:
+    """Mục đang mở chỉ có MỘT dòng tên trường; phần chữ còn lại (đã bỏ ngày) không có từ chỉ trường/văn bằng."""
+    edu = rulebook.rules()["education"]
+    return (len(group) == 1 and rulebook.contains_any(group[0].plain, edu["school_words"])
+            and not rulebook.contains_any(rest, edu["school_words"] + edu["degree_words"]))
+
+
 # Dựng mục học vấn: mỗi văn bằng một dòng (tên bằng – nơi cấp, năm, ghi chú thành tích nếu có)
 def build_education(raw: RawSection, items: list[Item], today: date) -> Built:
     """Ý mới bắt đầu ở dòng có năm, gạch đầu dòng hoặc dòng đậm; dòng tiếp theo không có năm -> nối chi tiết."""
@@ -228,7 +236,8 @@ def build_education(raw: RawSection, items: list[Item], today: date) -> Built:
                 and not it.bullet
                 and it_period
                 and not prev_has_period
-                and (not rest_no_date or label_of(rest_no_date) or _edu_label(rest_no_date))
+                and (not rest_no_date or label_of(rest_no_date) or _edu_label(rest_no_date)
+                     or _place_of_school(entries[-1], rest_no_date))
             ):
                 entries[-1].append(it)
                 continue
