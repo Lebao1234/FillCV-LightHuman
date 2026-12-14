@@ -30,6 +30,11 @@ from services.extraction.rules.pdf_text import Line, Span
 from services.extraction.rules.sections import RawSection
 
 _PHONE_ONLY_RE = re.compile(r"^(?:\+?84|0)[\d .\-]{7,}$")
+_INLINE_DASH_RE = re.compile(r"(?<=[.!?;])\s*[-–]\s*(?=[A-ZÀ-ỸĐ])")   # "năng động.- Tìm kiếm": hai ý dính nhau
+_BARE_DOMAIN_RE = re.compile(r"^\s*(?:www\.)?[\w-]+\.(?:com|vn|net|org|io)\w{0,2}\s*$", re.IGNORECASE)   # "Viec3s.com": dấu trang tạo CV
+_BARE_YEAR_RE = re.compile(   # "2025", "2019 – 2021", "03/2020 - Nay"
+    r"^\s*(?:\d{1,2}/)?(?:19|20)\d{2}(?:\s*[-–]\s*(?:(?:\d{1,2}/)?(?:19|20)\d{2}|nay|hiện\s+tại|present|now))?\s*:?\s*$",
+    re.IGNORECASE)
 _SKILL_RATING_RE = re.compile(r"^([1-5])(?:\s*[\ue000-\uf8ff★☆⭐·•])?$")
 
 
@@ -144,7 +149,22 @@ def build_text(raw: RawSection, items: list[Item]) -> Built:
 
 # Dựng mục gạch đầu dòng
 def build_bullets(raw: RawSection, items: list[Item]) -> Built:
-    return Built({"type": "bullets", "title": raw.title, "bullets": [it.text for it in items]})
+    bullets = [b for t in _join_bare_years([it.text for it in items]) for b in _INLINE_DASH_RE.split(t)
+               if not _BARE_DOMAIN_RE.match(b.replace("**", ""))]
+    return Built({"type": "bullets", "title": raw.title, "bullets": bullets})
+
+
+# Dòng chỉ có năm / khoảng năm nằm riêng phía trên nội dung ("2025" rồi "Nhân viên ưu tú ...") -> nối vào dòng sau
+def _join_bare_years(bullets: list[str]) -> list[str]:
+    """Kết quả cùng dạng với CV ghi năm cùng dòng: "2025 Nhân viên ưu tú ...". Năm đứng cuối mục hoặc ngay trước
+    một dòng năm khác thì giữ nguyên."""
+    out: list[str] = []
+    for text in bullets:
+        if out and _BARE_YEAR_RE.match(out[-1].replace("**", "")) and not _BARE_YEAR_RE.match(text.replace("**", "")):
+            out[-1] = f"{out[-1]} {text}"
+        else:
+            out.append(text)
+    return out
 
 
 # Tiêu đề thẻ: tiêu đề nhóm, dòng kết thúc bằng ':' ngắn trước đoạn nội dung, hoặc dòng đậm ngắn mà dòng sau không đậm

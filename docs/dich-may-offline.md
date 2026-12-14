@@ -1,5 +1,65 @@
 # Dịch máy offline (vi ↔ en)
 
+> **Cập nhật 11/12/2026 (nhánh `test/cv-image-processing`): ưu tiên EnViT5.** App dùng
+> [VietAI/envit5-translation](https://huggingface.co/VietAI/envit5-translation) (T5-base, giấy phép OpenRAIL, một mô hình dịch
+> cả hai chiều) khi có thư mục `TRANSLATE_T5_MODEL_DIR` (mặc định `data/models/envit5`, tạo bằng
+> `python scripts/convert_opus_mt.py --preset envit5`, cần `transformers<5`). Thiếu thư mục thì dùng cặp Opus-MT như cũ;
+> đặt `TRANSLATE_T5_MODEL_DIR=off` để buộc dùng Opus-MT.
+>
+> Đo trên một CV tiếng Anh thật (44 đoạn, container 2 CPU): EnViT5 dịch Anh → Việt đúng nghĩa gần như mọi gạch đầu dòng,
+> trong khi Opus-MT en-vi dịch sai hẳn nghĩa ("Solve production issues" thành "Đang có tiến triển", "FOOTWEAR DEVELOPER" thành
+> "Lâu lắm rồi"). Cả CV dịch trong 2 giây, RAM khoảng 0,5 GB, mô hình int8 khoảng 265 MB.
+>
+> Xử lý riêng cho EnViT5 (`T5Engine` trong `nmt.py`):
+> - Luôn dịch **từng câu**. Đưa cả đoạn nhiều câu thì mô hình hay bỏ mất câu đầu. Câu dính nhau do thiếu dấu cách
+>   ("environments.With") cũng được tách.
+> - Câu **IN HOA** đổi sang Hoa Đầu Từ trước khi dịch. Để nguyên IN HOA thì dịch sai nghĩa.
+> - Bỏ tiền tố ngôn ngữ ("vi:", "en:") trong kết quả, và bỏ chữ "Hãy" mô hình tự thêm vào câu mệnh lệnh của CV.
+> - Cụm rất ngắn (chức danh, thẻ kỹ năng) vẫn có lúc sai ("Payroll Department Staff" thành "Biên chế Vụ"), nên đã thêm
+>   vào bảng thuật ngữ (`config/translation_glossary.toml`). Bảng này được tra trước dịch máy.
+>
+> Giấy phép: mô hình OpenRAIL cho dùng thương mại, kèm danh sách mục đích bị cấm (dịch CV không thuộc các mục đó). Dữ liệu
+> huấn luyện còn chỗ chưa rõ: MTet ghi CC BY 4.0 ở kho gốc nhưng CC BY-NC-SA 4.0 ở một bản chép; PhoMT ghi "cho nghiên cứu
+> hoặc giáo dục". **Cần công ty xác nhận** trước khi đưa lên production.
+>
+> Tên dự án: mục DỰ ÁN dựng như kinh nghiệm nên tên dự án nằm ở trường `company`. Trước đây trường này luôn được coi là tên
+> công ty (không dịch). Nay trong mục có tiêu đề khớp `headings.projects`, tên dự án được dịch như chữ thường (loại `project`).
+> Tên song ngữ "Hệ thống thi trực tuyến (Online Exam System)" lấy luôn vế đã đúng ngôn ngữ đích, trừ khi vế đó là tên hay
+> danh sách công nghệ ("(ReactJS)", "(Spring Boot, MySQL)").
+>
+> Số viết thành chữ: EnViT5 hay viết "3 năm" thành "three years", "tháng 2" thành "February", "1 năm" thành "a year".
+> Trước đây bước kiểm tra số liệu loại các bản dịch này, nên đoạn đó giữ tiếng Việt và PDF lẫn hai thứ tiếng. Nay bản tiếng
+> Anh được phép thiếu chữ số nếu có từ thay đúng số ấy, và "three" được đổi lại thành "3" khi bản gốc có số 3. Số thừa
+> hoặc số bị đổi giá trị vẫn không đạt.
+>
+> Tên đơn vị kiểu mô tả: tên không có loại hình doanh nghiệp, còn chữ tiếng Việt và có thương hiệu viết HOA ("Hệ thống cho
+> thuê phòng GOHOME") được dịch máy thành "GOHOME Suite Rental System". Bản dịch phải giữ nguyên thương hiệu, nếu không thì
+> giữ tên gốc. Tên riêng thuần Việt ("Nhà hàng Hương Sen") vẫn giữ nguyên.
+>
+> Viết lại câu trước khi đưa vào EnViT5 (chỉ chữ đưa vào mô hình, chữ hiển thị giữ nguyên):
+>
+> - "em" tự xưng đổi thành "tôi", không thì mô hình dịch thành "he";
+> - "kỳ 1" đổi thành "học kỳ 1", "năm nhất" đổi thành "năm thứ nhất", không thì mất ý học kỳ.
+>
+> - chữ viết tắt ngành y "BV", "BVĐK", "PKĐK", "TBYT" viết đầy đủ ("BV Da Liễu" từng ra "Dermacentor Hospital");
+> - câu mở đầu "Mong muốn…" thêm chủ ngữ "Tôi" (không thì ra "The enterprise wishes…");
+> - câu tiếng Việt viết IN HOA hoặc Hoa Đầu Mọi Từ đổi về viết thường kiểu câu, giữ chữ viết tắt ("KPI", "GOHOME").
+>   "Cử Nhân Kinh Doanh Xuất Bản Phẩm" từng ra "BASES OF PROBABILITY"; bản dịch của cụm ngắn như vậy được viết Hoa
+>   Đầu Từ lại.
+>
+> Không đưa vào mô hình: thang điểm cuối đoạn "(3/5)" (từng ra "May 3") và mốc thời gian đầu đoạn
+> "03/2023 - 05/2026, …" (từng ra "March 2023"); hai phần này giữ nguyên chữ gốc. Câu ngắn dịch chung lô với câu dài
+> có lúc ra chữ HOA vô nghĩa ("FIFTY-FIRST-YEARS"); câu như vậy được dịch lại riêng.
+>
+> Bản dịch thì: bỏ "- " mô hình tự thêm ở đầu câu, gộp "First - year" thành "First-year". Chức danh ghép
+> "A - B" được dịch từng vế.
+>
+> Tiêu đề mục cụ thể ("CHỨNG CHỈ", "Khóa học", "Bằng cấp") tra bảng `[section_title_pairs]` trong `config/pdf_labels.toml`
+> trước tên chuẩn của nhóm, nên không còn bị đổi thành "EDUCATION".
+>
+> Còn lại: tên ngành trong văn bằng chỉ đổi phần loại bằng ("BA in Business Administration" thành "Cử nhân Business
+> Administration"); bản dịch vẫn là bản nháp, cần người duyệt.
+
 > **Cập nhật 25/11/2026:** dịch **hai chiều, hoàn toàn offline** bằng cặp Opus-MT chạy trên máy chủ:
 > `data/models/opus-mt-vi-en` (Việt → Anh, CC-BY 4.0, `TRANSLATE_MODEL_DIR`) và `data/models/opus-mt-en-vi` (Anh → Việt,
 > Apache-2.0, `TRANSLATE_MODEL_DIR_EN_VI`; tạo bằng `python scripts/convert_opus_mt.py --preset opus-en-vi`). Thiếu
@@ -116,6 +176,7 @@ CV thật chỉ để trong `data/` (không commit). Ngưỡng đề xuất đ�
 
 ## Giấy phép
 
+- EnViT5 (VietAI): OpenRAIL; dữ liệu huấn luyện MTet/PhoMT cần xác nhận (xem đầu tài liệu).
 - Opus-MT: CC-BY 4.0 (cần ghi công Helsinki-NLP).
 - VinAI Translate (huấn luyện trên PhoMT): **AGPL-3.0** theo thông tin trên trang mô hình HuggingFace. AGPL có điều khoản về
   cung cấp mã nguồn cho người dùng truy cập qua mạng; áp dụng thế nào cho một công cụ nội bộ chạy mô hình này, và điều khoản

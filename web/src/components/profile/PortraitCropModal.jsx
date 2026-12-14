@@ -18,7 +18,7 @@ export default function PortraitCropModal({
   const [pickedFile, setPickedFile] = useState(initialFile)
   const [natSize, setNatSize] = useState({ w: 0, h: 0 })
   const [crop, setCrop] = useState({ x: 0, y: 0, w: 0, h: 0 })
-  const [keepRatio, setKeepRatio] = useState(true)
+  const [keepRatio, setKeepRatio] = useState(false)
   const [saving, setSaving] = useState(false)
   const [localError, setLocalError] = useState(null)
 

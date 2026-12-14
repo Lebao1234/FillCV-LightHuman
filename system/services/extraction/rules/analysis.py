@@ -9,6 +9,7 @@ from datetime import date
 
 from services.extraction.rules import dates, rulebook
 
+_ONGOING = re.compile(r"\b(?:nay|hiện\s+(?:tại|nay)|present|now|current)\b", re.IGNORECASE)
 _VI_CHARS = re.compile(r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]", re.IGNORECASE)
 
 
@@ -77,11 +78,21 @@ def highest_degree(cv: dict, lang: str = "vi") -> str | None:
     best = -1
     for sec in cv["sections"]:
         for e in sec.get("education", []):
+            if _still_studying(e.get("period") or ""):
+                continue                                            # "2025 – nay": chưa có bằng, không lập ô "Cử nhân"
             text = f"{e.get('title') or ''} {e.get('detail') or ''}"
             for i, (_, kws, _en) in enumerate(levels):
                 if i > 0 and rulebook.contains_any(text, kws):         # bậc 0 = "chứng chỉ" không tính là trình độ
                     best = max(best, i)
     return (levels[best][2] if lang == "en" else levels[best][0]) if best > 0 else None
+
+
+# Khoá học chưa kết thúc: mốc cuối là "nay/hiện tại/present" hoặc năm trong tương lai ("2023 – 2027")
+def _still_studying(period: str) -> bool:
+    if _ONGOING.search(period):
+        return True
+    years = [int(y) for y in re.findall(r"(?:19|20)\d{2}", period)]
+    return len(years) >= 2 and years[-1] > date.today().year
 
 
 # Số tháng kinh nghiệm (không tính trùng) TRƯỚC mốc `start`

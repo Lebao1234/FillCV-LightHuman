@@ -178,7 +178,9 @@ def _span_text(span: dict) -> str:
             and prev_c["c"] not in "([{'\""
         ):
             gap = cur_c["bbox"][0] - prev_c["bbox"][2]
-            if gap > space_thresh:
+            # Chữ HOA đầu span sát chữ thường ("K|inh" do font Type3 để K hơi xa): một từ, không tách
+            kerned_cap = i == 1 and prev_c["c"].isupper() and ch.islower() and gap <= size * 0.06
+            if gap > space_thresh and not kerned_cap:
                 out.append(" ")
         out.append(ch)
     return "".join(out)

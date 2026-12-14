@@ -73,6 +73,18 @@ async def preview_photo(request: Request) -> Response:
     return Response(run.photo, media_type=media_type)
 
 
+# Lấy ảnh chân dung gốc (chưa cắt) trích từ CV của phiên
+async def preview_raw_photo(request: Request) -> Response:
+    """Lấy ảnh chân dung gốc chưa cắt trích từ CV (fallback về run.photo nếu không có bản gốc)."""
+    run_id = request.path_params.get("run_id", "")
+    run = run_store.get(run_id)
+    raw = (run.raw_photo or run.photo) if run else None
+    if not raw:
+        return JSONResponse({"error": "Không có ảnh chân dung."}, status_code=404)
+    media_type = "image/png" if raw.startswith(b"\x89PNG\r\n\x1a\n") else "image/jpeg"
+    return Response(raw, media_type=media_type)
+
+
 # Bỏ ảnh chân dung khỏi phiên
 async def delete_photo(request: Request) -> JSONResponse:
     """Xoá ảnh chân dung của phiên hiện tại."""

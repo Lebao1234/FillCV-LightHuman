@@ -2,7 +2,8 @@
 # Mọi từ khoá viết KHÔNG DẤU, chữ thường (bộ đọc bỏ dấu + hạ chữ trước khi so khớp). Không ghi dữ liệu ứng viên.
 # Đổi file này -> phiên bản bộ đọc (metadata PDF) đổi theo mã băm.
 
-version = "5"   # 5: mở rộng từ khoá đa ngành/đa mẫu (LinkedIn, TopCV, Canva), thêm non_company_words, dọn trùng lặp
+version = "6"   # 6: tách "Giới thiệu" (summary) và "Mục tiêu nghề nghiệp" (objective) thành 2 mục riêng
+                # 5: mở rộng từ khoá đa ngành/đa mẫu (LinkedIn, TopCV, Canva), thêm non_company_words, dọn trùng lặp
 
 # ---------------------------------------------------------------------------
 # Tiêu đề mục: [headings.<khoá>] type = loại mục theo schema; vi/en = các cách viết
@@ -10,15 +11,20 @@ version = "5"   # 5: mở rộng từ khoá đa ngành/đa mẫu (LinkedIn, TopC
 # type "auto" = chọn theo nội dung (có mốc thời gian -> experience, không -> bullets)
 # ---------------------------------------------------------------------------
 [headings.summary]
+# Giới thiệu bản thân (mô tả mình là ai). Mục tiêu nghề nghiệp là mục riêng ([headings.objective]), không gộp chung
 type = "text"
-vi = ["muc tieu nghe nghiep", "muc tieu cong viec", "muc tieu", "gioi thieu ban than", "gioi thieu", "tom tat",
-      "tom tat ban than", "tong quan", "ve toi", "dinh huong nghe nghiep", "thong tin chung", "tom tat nang luc",
-      "tom tat kinh nghiem", "tom tat ho so", "gioi thieu chung", "tong quan ban than", "gioi thieu ve ban than",
-      "gioi thieu ngan", "gioi thieu chung ve ban than", "tom tat ban than va muc tieu"]
-en = ["career objective", "objective", "objectives", "summary", "professional summary", "profile", "about me",
-      "about", "career summary", "personal profile", "executive summary", "career profile", "professional profile",
-      "overview", "professional overview", "profile summary", "career goal", "career goals", "personal summary",
-      "personal statement", "biography", "bio", "who i am", "introduction"]
+vi = ["gioi thieu ban than", "gioi thieu", "tom tat", "tom tat ban than", "tong quan", "ve toi", "thong tin chung",
+      "tom tat nang luc", "tom tat kinh nghiem", "tom tat ho so", "gioi thieu chung", "tong quan ban than",
+      "gioi thieu ve ban than", "gioi thieu ngan", "gioi thieu chung ve ban than"]
+en = ["summary", "professional summary", "profile", "about me", "about", "career summary", "personal profile",
+      "executive summary", "career profile", "professional profile", "overview", "professional overview",
+      "profile summary", "personal summary", "personal statement", "biography", "bio", "who i am", "introduction"]
+
+[headings.objective]
+type = "text"
+vi = ["muc tieu nghe nghiep", "muc tieu cong viec", "muc tieu trong cong viec", "muc tieu", "muc tieu ca nhan",
+      "dinh huong nghe nghiep", "muc tieu va dinh huong", "tom tat ban than va muc tieu"]
+en = ["career objective", "career objectives", "objective", "objectives", "career goal", "career goals"]
 
 [headings.highlights]
 type = "bullets"

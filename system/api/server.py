@@ -74,6 +74,7 @@ api_routes = [
     Route("/api/pdf/download/{run_id}", routes.download_pdf, methods=["GET"]),
     Route("/api/photo/crop", routes.crop_photo, methods=["POST"]),
     Route("/api/photo/preview/{run_id}", routes.preview_photo, methods=["GET"]),
+    Route("/api/photo/raw/{run_id}", routes.preview_raw_photo, methods=["GET"]),
     Route("/api/photo/{run_id}", routes.delete_photo, methods=["DELETE"]),
 ]
 

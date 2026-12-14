@@ -5,12 +5,15 @@
     python -m pip install transformers torch
     python scripts/convert_opus_mt.py                                   # Helsinki-NLP/opus-mt-vi-en -> data/models/opus-mt-vi-en
     python scripts/convert_opus_mt.py --preset vinai                    # vinai/vinai-translate-vi2en-v2 -> data/models/vinai-vi2en
+    python scripts/convert_opus_mt.py --preset envit5                   # VietAI/envit5-translation -> data/models/envit5
     python scripts/convert_opus_mt.py --model Helsinki-NLP/opus-mt-vi-en --out data/models/opus-mt-vi-en
 
 Opus-MT: model.bin + source.spm + target.spm (khoảng 80-100 MB, lượng tử hoá int8). Nhẹ, chất lượng vừa.
 VinAI (mBART, huấn luyện trên PhoMT): model.bin + sentencepiece.bpe.model (~0,4 GB, RAM ~1 GB). Dịch tốt hơn rõ rệt nhưng
 dùng giấy phép AGPL-3.0: phải được duyệt giấy phép trước khi dùng thật (xem docs/dich-may-offline.md). Chép thư mục này lên
 máy chủ (data/models/...) hoặc trỏ TRANSLATE_MODEL_DIR tới nó. Xem docs/dich-may-offline.md.
+EnViT5 (VietAI, T5-base, OpenRAIL, MỘT mô hình hai chiều): model.bin + spiece.model (~265 MB int8, RAM ~0,5 GB); app dùng
+mô hình này khi có ở TRANSLATE_T5_MODEL_DIR. Cần `transformers<5` (bản 5.x làm bộ chuyển CTranslate2 4.x báo lỗi "vocab").
 """
 import argparse
 import sys
@@ -24,6 +27,7 @@ PRESETS = {
     "opus": ("Helsinki-NLP/opus-mt-vi-en", "opus-mt-vi-en", ["source.spm", "target.spm"]),
     "opus-en-vi": ("Helsinki-NLP/opus-mt-en-vi", "opus-mt-en-vi", ["source.spm", "target.spm"]),   # chiều Anh -> Việt, Apache-2.0
     "vinai": ("vinai/vinai-translate-vi2en-v2", "vinai-vi2en", ["sentencepiece.bpe.model"]),
+    "envit5": ("VietAI/envit5-translation", "envit5", ["spiece.model"]),   # hai chiều Anh <-> Việt, OpenRAIL
     "nllb": ("facebook/nllb-200-distilled-600M", "nllb-200-vi-en", ["sentencepiece.bpe.model"]),
 }
 

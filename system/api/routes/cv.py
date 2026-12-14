@@ -142,16 +142,23 @@ async def extract_cv(request: Request) -> Response:
                 elif item_type == "result":
                     res, elapsed = item_data
                     run.photo = res.photo
+                    run.raw_photo = res.raw_photo
                     photo_b64 = None
                     if res.photo is not None:
                         mime = "image/png" if res.photo.startswith(b"\x89PNG\r\n\x1a\n") else "image/jpeg"
                         photo_b64 = f"data:{mime};base64," + base64.b64encode(res.photo).decode("ascii")
+                    raw_photo_b64 = None
+                    if res.raw_photo is not None:
+                        raw_mime = "image/png" if res.raw_photo.startswith(b"\x89PNG\r\n\x1a\n") else "image/jpeg"
+                        raw_photo_b64 = f"data:{raw_mime};base64," + base64.b64encode(res.raw_photo).decode("ascii")
                     yield sse_event("done", {
                         "run_id": run_id,
                         "cv": res.cv,
                         "has_photo": res.photo is not None,
                         "photo_url": f"/api/photo/preview/{run_id}" if res.photo is not None else None,
                         "photo_b64": photo_b64,
+                        "raw_photo_url": f"/api/photo/raw/{run_id}" if res.raw_photo is not None else None,
+                        "raw_photo_b64": raw_photo_b64,
                         "warnings": [{"path": w.path, "message": w.message} for w in res.warnings],
                         "confidence": res.confidence,
                         "original_filename": filename,

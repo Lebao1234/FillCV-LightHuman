@@ -20,7 +20,7 @@ import time
 
 from infra import settings
 from infra.logging_setup import log_error
-from services.extraction.rules import pdf_text, rulebook
+from services.extraction.rules import line_ocr, pdf_text, rulebook
 from services.extraction.rules.pdf_text import Line, Span, TextQualityError, TooManyPagesError
 
 TIMEOUT_MESSAGE = ("Nhận dạng chữ trong ảnh mất quá lâu nên đã dừng — hãy gửi bản PDF hoặc ảnh nhỏ hơn, "
@@ -31,6 +31,8 @@ TOO_LARGE_MESSAGE = ("Ảnh/trang CV quá lớn để nhận dạng chữ — h�
 log = logging.getLogger("app")
 
 KEEP_SYMBOLS = set("-–—&+/|:@%.,")
+# Chữ "nay" (cuối khoảng thời gian "T6/2025 - nay") bị font tròn đọc nhầm: "a" một nét -> o/d, "y" -> u/ụ
+NAY_MISREADS = {"ngụ", "ngu", "nau", "noy", "nqy", "ndy", "nòy", "nơy", "nạy", "ngy", "nây"}
 
 
 def _ocr_config() -> dict:
@@ -58,6 +60,14 @@ PANEL_DARK_LEVEL = _get_ocr("panel_dark_level", 90)
 PANEL_MIN_AREA = _get_ocr("panel_min_area", 0.04)
 PANEL_MAX_AREA = _get_ocr("panel_max_area", 0.85)
 PANEL_FILL = _get_ocr("panel_fill", 0.8)
+BANNER_MIN_AREA = _get_ocr("banner_min_area", 0.004)
+BANNER_MIN_WIDTH = _get_ocr("banner_min_width", 0.25)
+BANNER_MIN_RATIO = _get_ocr("banner_min_ratio", 4.0)
+BANNER_LIGHT_MIN = _get_ocr("banner_light_min", 0.02)
+BANNER_LIGHT_MAX = _get_ocr("banner_light_max", 0.4)
+BULLET_DOT_MIN = _get_ocr("bullet_dot_min", 0.25)
+BULLET_DOT_GAP = _get_ocr("bullet_dot_gap", 2.5)
+ATTACH_MAX_GAP = _get_ocr("attach_max_gap", 3.0)
 ICON_MIN_SIZE = _get_ocr("icon_min_size", 0.025)
 ICON_MAX_SIZE = _get_ocr("icon_max_size", 0.09)
 ICON_NEIGHBOR = _get_ocr("icon_neighbor", 1.5)
@@ -158,6 +168,22 @@ def _dark_panels(gray) -> list[tuple[int, int, int, int]]:
         dark_mask[y:y + bh, x:x + bw] = 1
         boxes.append(tuple(int(v / scale) for v in (x, y, x + bw, y + bh)))
 
+    # Lượt 1b: dải banner tối chữ sáng (tên vị trí của từng công việc) — quá nhỏ cho lượt 1, và chữ trắng chiếm gần hết
+    # chiều cao dải nên chẻ vùng tối thành mảnh rời: đóng (close) mặt nạ tối để lấp nét chữ trước khi tìm khối
+    raw_dark = (small < PANEL_DARK_LEVEL).astype(np.uint8)
+    closed = cv2.morphologyEx(raw_dark, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    contours_b, _ = cv2.findContours(closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    for c in contours_b:
+        x, y, bw, bh = cv2.boundingRect(c)
+        if bw * bh >= PANEL_MIN_AREA * page_area or dark_mask[y:y + bh, x:x + bw].any():
+            continue
+        if closed[y:y + bh, x:x + bw].mean() < PANEL_FILL:
+            continue
+        if not _is_banner(small[y:y + bh, x:x + bw], bw, bh, small.shape[1], page_area):
+            continue
+        dark_mask[y:y + bh, x:x + bw] = 1
+        boxes.append(_tight_box(gray, tuple(int(v / scale) for v in (x, y, x + bw, y + bh))))
+
     # Lượt 2: mảng nền màu trung bình (xanh rêu, xanh dương, cam đất...) có chữ sáng bên trong
     mid = ((blurred < 185) & (dark_mask == 0)).astype(np.uint8)
     contours2, _ = cv2.findContours(mid, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -174,6 +200,31 @@ def _dark_panels(gray) -> list[tuple[int, int, int, int]]:
         if med < 180 and (p95 - med) >= 40 and 0.01 <= light_share <= 0.40:
             boxes.append(tuple(int(v / scale) for v in (x, y, x + bw, y + bh)))
     return boxes
+
+
+# Khối tối nhỏ là dải banner chữ sáng: thanh ngang đủ rộng, có nét sáng bên trong (thanh kỹ năng đặc thì không)
+def _is_banner(patch, bw: int, bh: int, page_w: int, page_area: int) -> bool:
+    import numpy as np
+
+    if bw < BANNER_MIN_RATIO * bh or bw < BANNER_MIN_WIDTH * page_w or bw * bh < BANNER_MIN_AREA * page_area:
+        return False
+    med = float(np.median(patch))
+    light_share = float((patch > med + 30).mean())
+    return float(np.percentile(patch, 99)) - med >= 40 and BANNER_LIGHT_MIN <= light_share <= BANNER_LIGHT_MAX
+
+
+# Thu khung banner (tìm trên ảnh thu nhỏ + làm mờ nên rộng hơn thật) về đúng mép nền tối, để khi đảo màu
+# phần nền trắng quanh banner không hoá thành viền đen bị đọc nhầm thành chữ
+def _tight_box(gray, box: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+    import numpy as np
+
+    x0, y0, x1, y1 = box
+    dark = gray[y0:y1, x0:x1] < PANEL_DARK_LEVEL
+    rows = np.flatnonzero(dark.mean(axis=1) > 0.5)
+    cols = np.flatnonzero(dark.mean(axis=0) > 0.5)
+    if not len(rows) or not len(cols):
+        return box
+    return x0 + int(cols[0]), y0 + int(rows[0]), x0 + int(cols[-1]) + 1, y0 + int(rows[-1]) + 1
 
 
 # Đảo màu riêng từng mảng nền tối để cả trang đồng nhất nền sáng chữ tối
@@ -284,6 +335,8 @@ def _mask_icons(gray):
         nearest = min(right, key=lambda b: b[0])
         if nearest[3] > bh * ICON_TEXT_RATIO:
             continue                                           # chữ bên cạnh cao ngang: chữ cái to, không phải biểu tượng
+        if any(x - bh * ICON_NEIGHBOR <= b[0] + b[2] < x and b[1] <= mid <= b[1] + b[3] for b in boxes):
+            continue                                           # có chữ sát bên trái: từ ngắn dấu chồng ("về"), không phải biểu tượng đầu dòng
         if out is gray:
             out = gray.copy()
         cv2.rectangle(out, (x, y), (x + bw, y + bh), 255, -1)
@@ -399,7 +452,7 @@ def _group_lines(words: list[dict]) -> dict[tuple, list[dict]]:
         key = (w.get("region", 0), w.get("pass", 0), w["block"], w["par"], w["line"])
         groups.setdefault(key, []).append(w)
     for ws in groups.values():
-        ws.sort(key=lambda w: w["word"])
+        ws.sort(key=lambda w: w["x"])          # theo vị trí (không theo số thứ tự): dòng có thể nhận thêm từ đọc bù
     return groups
 
 
@@ -470,6 +523,7 @@ def clean_words(words: list[dict]) -> list[dict]:
         body = [w["h"] for w in ws if len(w["text"]) >= 3 and w["conf"] >= 50] or [w["h"] for w in ws]
         ref = statistics.median(body)
         prev = None
+        start = len(out)
         for i, w in enumerate(ws):
             gap = w["x"] - (prev["x"] + prev["w"]) if prev else 1 << 30
             starts_item = prev is None or gap > ref * TAB_GAP
@@ -486,13 +540,42 @@ def clean_words(words: list[dict]) -> list[dict]:
                 w = {**w, "text": "•", "conf": 100.0}                  # dấu đầu dòng (ký hiệu nhỏ đứng đầu mục)
             elif not any(c.isalnum() for c in w["text"]) and w["text"] not in KEEP_SYMBOLS:
                 continue                                                # ký hiệu lạ đứng riêng: rác
+            elif w["text"] == "|" and (prev is None or i + 1 == len(ws)):
+                continue                                                # "|" đầu/cuối dòng: mép khung/banner, không ngăn gì
             elif len(w["text"]) <= 2 and w["conf"] < JUNK_MAX_CONF:
                 continue                                                # ngắn + độ tin cậy thấp: rác
+            elif (len(out) - start >= 2 and w["text"].rstrip(".,;").lower() in NAY_MISREADS
+                  and out[-1]["text"] in ("-", "–", "—") and re.search(r"\d{4}$", out[-2]["text"])):
+                w = {**w, "text": "nay"}                                # "T6/2025 - ngụ": chữ "nay" của font tròn
             else:
                 w = {**w, "text": _fix_date_token(w["text"])}
             out.append(w)
             prev = w
-    return out
+    return fix_pairs(out)
+
+
+# Sửa các cặp từ hay đọc sai trong từng dòng (chạy cả sau khi VietOCR đọc lại, vì bước đó ghi đè chữ)
+def fix_pairs(words: list[dict]) -> list[dict]:
+    fixed = {}
+    for ws in _group_lines(words).values():
+        for a, b in itertools.pairwise(ws):
+            new = _fix_pair(a, b)
+            if new is not a:
+                fixed[id(a)] = new
+    return [fixed.get(id(w), w) for w in words] if fixed else words
+
+
+# Cặp từ OCR hay đọc sai dấu, từ sau xác định đúng từ trước ("QUÁN TRỊ" -> "QUẢN TRỊ"); khoá đã bỏ hoa
+PAIR_FIXES = {("quán", "trị"): "quản"}
+
+
+# Sửa từ đầu của cặp nếu khớp PAIR_FIXES, giữ kiểu HOA / Hoa đầu từ
+def _fix_pair(w: dict, nxt: dict) -> dict:
+    fixed = PAIR_FIXES.get((w["text"].lower(), nxt["text"].rstrip(".,;:").lower()))
+    if not fixed:
+        return w
+    text = fixed.upper() if w["text"].isupper() else (fixed.capitalize() if w["text"][:1].isupper() else fixed)
+    return {**w, "text": text}
 
 
 # Họ phổ biến bị OCR rơi/sai dấu ở chữ in hoa -> dạng đúng (chỉ những họ không nhập nhằng khi bỏ dấu)
@@ -632,8 +715,78 @@ def _ocr_with_recovery(img, page_w: int, deadline: float | None, langs: str | No
                         and min(w["x"] + w["w"], rx1) - max(w["x"], rx0) > 0
                     )
                 ]
-                words += rec
-    return words
+                words += _attach_to_lines(words, rec)
+    return _add_bullet_dots(img, words)
+
+
+# Khung một dòng chữ: (x0, y0, x1, y1, chiều cao chữ trung vị)
+def _line_box(ws: list[dict]) -> tuple[int, int, int, int, float]:
+    return (min(w["x"] for w in ws), min(w["y"] for w in ws), max(w["x"] + w["w"] for w in ws),
+            max(w["y"] + w["h"] for w in ws), statistics.median(w["h"] for w in ws))
+
+
+# Gắn từ đọc bù vào dòng của lượt chính nằm cùng hàng (lấp chỗ trống giữa dòng) — để riêng thì cả dòng đọc bù
+# bị `_drop_overlapping_lines` coi là dòng trùng và bỏ mất, còn chỗ trống thành dấu tab làm vỡ câu
+def _attach_to_lines(words: list[dict], rec: list[dict]) -> list[dict]:
+    """Từ không cùng hàng với dòng nào (cả dòng bị bỏ sót) giữ nguyên `pass` riêng như cũ."""
+    lines = [(k, _line_box(ws)) for k, ws in _group_lines(words).items()]
+    out = []
+    for rw in rec:
+        best, best_overlap = None, 0.0
+        for key, (x0, y0, x1, y1, lh) in lines:
+            overlap = min(y1, rw["y"] + rw["h"]) - max(y0, rw["y"])
+            gap = max(x0 - (rw["x"] + rw["w"]), rw["x"] - x1, 0)
+            if overlap >= 0.5 * min(lh, rw["h"]) and gap <= ATTACH_MAX_GAP * lh and overlap > best_overlap:
+                best, best_overlap = key, overlap
+        if best is None:
+            out.append(rw)
+        else:
+            region, pass_no, block, par, line = best
+            out.append({**rw, "region": region, "pass": pass_no, "block": block, "par": par, "line": line})
+    return out
+
+
+# Dấu đầu dòng chấm tròn đặc mà Tesseract bỏ qua (không trả ký tự nào): tìm theo hình ngay bên trái từ đầu dòng,
+# gắn ký hiệu "•" vào dòng đó — không có nó, các ý bị nối thành một đoạn và dòng "Công ty | 2024 - 2026" mất mốc
+def _add_bullet_dots(img, words: list[dict]) -> list[dict]:
+    """Chấm hợp lệ: gần tròn, đặc, cao 25-55% chữ của dòng, căn giữa theo chiều cao chữ, cách chữ đầu dòng không quá
+    BULLET_DOT_GAP lần cao chữ và không nằm trong hộp từ nào đã đọc (ký tự rác Tesseract đọc ra ở đó đã đủ)."""
+    import cv2
+    import numpy as np
+
+    groups = _group_lines(words)
+    if not groups:
+        return words
+    ink = (np.asarray(img) < 128).astype(np.uint8)
+    n, _labels, stats, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
+    dots = []
+    for x, y, bw, bh, area in stats[1:n]:
+        if bh >= 3 and 0.7 <= bw / bh <= 1.4 and area >= 0.6 * bw * bh:
+            dots.append((int(x), int(y), int(bw), int(bh)))
+    if not dots:
+        return words
+    boxes = [(w["x"], w["y"], w["x"] + w["w"], w["y"] + w["h"]) for w in words]
+    added = []
+    for (region, pass_no, block, par, line), ws in groups.items():
+        first = min(ws, key=lambda w: w["x"])
+        body = [w["h"] for w in ws if sum(c.isalnum() for c in w["text"]) >= 2]
+        if not body:
+            continue
+        lh = statistics.median(body)
+        mid_lo, mid_hi = first["y"] + 0.2 * lh, first["y"] + first["h"]
+        cands = [
+            (x, y, bw, bh) for x, y, bw, bh in dots
+            if BULLET_DOT_MIN * lh <= bh <= BULLET_MAX_HEIGHT * lh
+            and 0 < first["x"] - (x + bw) <= BULLET_DOT_GAP * lh
+            and mid_lo <= y + bh / 2 <= mid_hi
+            and not any(bx0 <= x + bw / 2 <= bx1 and by0 <= y + bh / 2 <= by1 for bx0, by0, bx1, by1 in boxes)
+        ]
+        if not cands:
+            continue
+        x, y, bw, bh = max(cands, key=lambda d: d[0])
+        added.append({"region": region, "pass": pass_no, "block": block, "par": par, "line": line, "word": 0,
+                      "x": x, "y": y, "w": bw, "h": bh, "conf": 99.0, "text": "•"})
+    return words + added
 
 
 # Đọc một trang: ưu tiên mô hình tiếng Việt (đọc dấu tốt hơn khi KHÔNG trộn tiếng Anh); trang gần như không có dấu
@@ -763,7 +916,11 @@ def read_lines_ocr(data: bytes, filename: str, max_pages: int | None = None) -> 
         deadline = time.monotonic() + settings.ocr_timeout()   # OCR_TIMEOUT là hạn cho CẢ trang (mọi lượt đọc)
         img, boxes = prepare_page(png)
         words, gutter = _read_regions(img, boxes, deadline)
-        all_words += words
+        all_words += words                                     # độ tin cậy tính theo Tesseract (trước khi đọc lại)
+        # Tesseract giữ bố cục/toạ độ; VietOCR (nếu có mô hình) đọc lại chữ từng đoạn — sửa lỗi font tròn (a -> o, 3 -> 5).
+        # Trang tiếng Anh thì không: VietOCR làm dính từ tiếng Anh ("of goods" -> "ofgoods"), Tesseract "eng" đã đúng
+        if _vietnamese_ratio(words) >= ENGLISH_MAX_VI_RATIO:
+            words = fix_pairs(line_ocr.reread(img, words, _group_lines, deadline))
         scale = PAGE_WIDTH_PT / img.width
         lines += pdf_text.layout_page(words_to_lines(words, scale, i), PAGE_WIDTH_PT, img.height * scale, info,
                                       gutter=gutter * scale if gutter is not None else None)

@@ -21,6 +21,7 @@ STANDOUT_SIZE = 1.15          # tiêu đề nổi bật: cỡ chữ >= 115% thâ
 UPPER_HEADINGS_MIN = 3        # từ 3 tiêu đề khớp từ khoá trở lên...
 UPPER_HEADINGS_SHARE = 0.8    # ... và >= 80% viết HOA thì tiêu đề viết thường bị coi là ý trong mục
 SPLIT_HEADING_LOOKAHEAD = 4  # tìm nửa sau của tiêu đề bị ngắt dòng trong số dòng kế tiếp này
+SPLIT_HEADING_SIZE_RATIO = 0.15  # hai nửa in hoa được lệch cỡ chữ tới 15% (OCR đo cỡ chữ theo hộp, có dấu thì cao hơn)
 
 
 # Một mục thô: tiêu đề + các dòng nội dung (chưa dựng theo schema)
@@ -116,12 +117,20 @@ def _join_split_headings(lines: list[Line], body: float) -> list[Line]:
     for i, line in enumerate(lines):
         if i in used:
             continue
-        if _standout(line, body) and heading_of(line) is None:
+        known = heading_of(line) is not None
+        if _standout(line, body) and (not known or line.upper):
             for j in range(i + 1, min(i + 1 + SPLIT_HEADING_LOOKAHEAD, len(lines))):
                 other = lines[j]
-                if (j in used or other.page != line.page or abs(other.size - line.size) > 0.5
+                both_upper = line.upper and other.upper
+                # chữ in hoa đọc từ ảnh: hộp chữ có dấu cao hơn -> cỡ chữ hai nửa lệch nhau nhiều hơn chữ PDF
+                tolerance = max(0.5, SPLIT_HEADING_SIZE_RATIO * line.size) if both_upper else 0.5
+                if (j in used or other.page != line.page or abs(other.size - line.size) > tolerance
                         or other.y0 - line.y1 > line.size):
                     continue
+                # nửa đầu đã là tiêu đề ("MỤC TIÊU"): chỉ ghép nửa sau in hoa, ngắn, không tự là tiêu đề, ngay bên dưới
+                if known and not (both_upper and other.y0 >= line.y0 and len(other.text.split()) <= 3
+                                  and abs(other.x0 - line.x0) <= line.size * 2 and heading_of(other) is None):
+                    break
                 joined = replace(line, text=f"{line.text} {other.text}", spans=line.spans + other.spans,
                                  x1=max(line.x1, other.x1), y1=other.y1)
                 if heading_of(joined):

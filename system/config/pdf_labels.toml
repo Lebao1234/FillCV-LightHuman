@@ -32,7 +32,8 @@ file_suffix = " - EN"
 # Tên hiển thị của tiêu đề mục: khoá = khoá [headings.<khoá>] trong config/extraction_rules.toml
 # (tiêu đề trong CV được nhận ra bằng chính bảng từ khoá đó). Mục không có ở đây giữ nguyên tiêu đề.
 [section_titles]
-summary = ["Mục tiêu nghề nghiệp", "Career Objective"]
+summary = ["Giới thiệu bản thân", "Summary"]
+objective = ["Mục tiêu nghề nghiệp", "Career Objective"]
 highlights = ["Thành tích nổi bật", "Key Achievements"]
 competencies = ["Năng lực cốt lõi", "Core Competencies"]
 skills = ["Kỹ năng", "Skills"]
@@ -46,6 +47,29 @@ activities = ["Hoạt động", "Activities"]
 interests = ["Sở thích", "Interests"]
 other = ["Thông tin thêm", "Additional Information"]
 references = ["Người tham chiếu", "References"]
+
+# Tiêu đề mục cụ thể [tiếng Việt, tiếng Anh], tra TRƯỚC tên chuẩn ở trên: các tiêu đề này cùng nhóm "education"
+# khi bóc tách nhưng không được đổi thành "Học vấn"/"Education" ("CHỨNG CHỈ" phải ra "CERTIFICATES").
+# So khớp NGUYÊN CỤM, giữ dấu, không phân biệt hoa thường; tiêu đề gốc viết HOA thì bản dịch cũng viết HOA.
+[section_title_pairs]
+pairs = [
+  ["Chứng chỉ", "Certificates"],
+  ["Chứng chỉ", "Certifications"],
+  ["Chứng chỉ chuyên môn", "Professional Certificates"],
+  ["Chứng chỉ hành nghề", "Professional Licenses"],
+  ["Bằng cấp", "Degrees"],
+  ["Bằng cấp - Chứng chỉ", "Degrees & Certificates"],
+  ["Bằng cấp và chứng chỉ", "Degrees & Certificates"],
+  ["Chứng chỉ - Bằng cấp", "Certificates & Degrees"],
+  ["Học vấn và chứng chỉ", "Education & Certificates"],
+  ["Học vấn - Chứng chỉ", "Education & Certificates"],
+  ["Chứng chỉ và khóa học", "Certificates & Courses"],
+  ["Khóa học", "Courses"],
+  ["Các khóa học", "Courses"],
+  ["Khoá học", "Courses"],
+  ["Các khoá học", "Courses"],
+  ["Đào tạo", "Training"],
+]
 
 # Cặp thuật ngữ [tiếng Việt, tiếng Anh] cho nhãn ngắn: giới tính, nhãn dòng thông tin, ô số liệu, đơn vị thời gian.
 # So khớp NGUYÊN CỤM, GIỮ dấu ("Nam" khác "năm"), không phân biệt hoa thường. Tên bậc học lấy từ [education].degree_levels.

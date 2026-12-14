@@ -163,5 +163,27 @@ describe('PortraitEditor & PortraitCropModal', () => {
 
     const free = applyCropDrag({ x: 100, y: 100, w: 200, h: 200 }, 'e', 80, 0, 800, 600, false)
     expect(free).toEqual({ x: 100, y: 100, w: 280, h: 200 })
+
+    const fullInit = computeInitialCrop(800, 600, false)
+    expect(fullInit).toEqual({ x: 0, y: 0, w: 800, h: 600 })
+  })
+
+  // Khi có rawPhotoUrl từ CV, mở hộp thoại cắt phải nạp ảnh gốc đầy đủ và mặc định cho cắt tự do
+  it('ưu tiên rawPhotoUrl khi mở hộp thoại và mặc định tắt khoá tỉ lệ 29:38', async () => {
+    render(
+      <PortraitEditor
+        runId="run_1"
+        photoUrl="/api/photo/preview/run_1"
+        rawPhotoUrl="/api/photo/raw/run_1"
+        onPhotoChange={vi.fn()}
+      />
+    )
+
+    fireEvent.click(screen.getByTitle(/Nhấn để điều chỉnh kích thước/i))
+    await screen.findByRole('dialog')
+
+    expect(screen.getByAltText('Ảnh gốc để cắt')).toHaveAttribute('src', '/api/photo/raw/run_1')
+    const ratioCheckbox = screen.getByLabelText(/Giữ đúng tỉ lệ khung CV/i)
+    expect(ratioCheckbox).not.toBeChecked()
   })
 })

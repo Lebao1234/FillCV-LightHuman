@@ -156,4 +156,18 @@ describe('ExtractionPanel Component', () => {
       })
     )
   })
+
+  // Kiểm tra tên file ảnh dài hiển thị trong vùng dropzone-filename
+  it('hiển thị tên file ảnh dài trong khung dropzone-filename', () => {
+    const longName = '1792727394426_1871582120603041854_6372018524961969578_769891249969af417cac2d60b60f1cb.jpg'
+    const { container } = render(<ExtractionPanel />)
+
+    const file = new File(['img'], longName, { type: 'image/jpeg' })
+    const fileInput = container.querySelector('input[type="file"]')
+    fireEvent.change(fileInput, { target: { files: [file] } })
+
+    const filenameEl = container.querySelector('.dropzone-filename')
+    expect(filenameEl).toBeInTheDocument()
+    expect(filenameEl).toHaveTextContent(longName)
+  })
 })

@@ -38,6 +38,11 @@
 # --- Kinh doanh / marketing / nhân sự / hành chính
 "Trưởng phòng kinh doanh" = "Sales Manager"
 "Nhân viên kinh doanh" = "Sales Executive"
+"Chuyên viên kinh doanh" = "Sales Specialist"
+"Đại diện kinh doanh" = "Sales Representative"
+"Đại diện kinh doanh TBYT" = "Medical Equipment Sales Representative"
+"Đại diện kinh doanh thiết bị y tế" = "Medical Equipment Sales Representative"
+"Trưởng nhóm kinh doanh" = "Sales Team Leader"
 "Trưởng phòng nhân sự" = "HR Manager"
 "Nhân viên nhân sự" = "HR Staff"
 "Chuyên viên nhân sự" = "HR Specialist"
@@ -49,6 +54,10 @@
 "Nhân viên hành chính" = "Administrative Staff"
 "Trưởng phòng mua hàng" = "Purchasing Manager"
 "Nhân viên mua hàng" = "Purchasing Staff"
+"Nhân viên kế hoạch sản xuất" = "Production Planning Staff"
+"Nhân viên tiền lương" = "Payroll Staff"
+"Nhân viên phòng lương" = "Payroll Department Staff"
+"Nhân viên phát triển mẫu giày" = "Footwear Developer"
 # --- Công nghệ / khác
 "Lập trình viên" = "Software Developer"
 "Kỹ sư phần mềm" = "Software Engineer"
@@ -99,6 +108,10 @@
 "Quản lý rủi ro" = "Risk Management"
 "Lập kế hoạch chiến lược" = "Strategic Planning"
 "Thương lượng" = "Negotiation"
+"Tìm nguồn nguyên vật liệu" = "Material Sourcing"
+"Quản lý tiến độ" = "Timeline Management"
+"Kiểm tra mẫu" = "Sample Review"
+"Giao tiếp với nhà cung cấp" = "Supplier Communication"
 # --- Kế toán / quản trị bổ sung & tiêu đề mục
 "Kế toán quản trị" = "Management Accountant"
 "Kế toán kho (thành phẩm)" = "Warehouse Accountant (Finished Goods)"
@@ -109,3 +122,17 @@
 "Học vấn" = "Education"
 "Mục tiêu nghề nghiệp" = "Career Objective"
 "Kinh nghiệm làm việc" = "Work Experience"
+# --- Sở thích (dịch máy hay chọn nghĩa ngành nghề: "Du lịch" -> "Tourism")
+"Du lịch" = "Travel"
+"Đọc sách" = "Reading"
+"Nghe nhạc" = "Listening to music"
+"Xem phim" = "Watching movies"
+# --- Sinh viên
+"Sinh viên" = "Student"
+"Sinh viên năm nhất" = "First-Year Student"
+"Sinh viên năm hai" = "Second-Year Student"
+"Sinh viên năm ba" = "Third-Year Student"
+"Sinh viên năm cuối" = "Final-Year Student"
+"Sinh viên mới tốt nghiệp" = "Recent Graduate"
+# --- Tin học
+"Tin học văn phòng" = "Office Computer Skills"

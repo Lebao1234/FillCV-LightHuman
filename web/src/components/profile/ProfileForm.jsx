@@ -86,6 +86,7 @@ export default function ProfileForm({
   onChangePosition,
   runId,
   photoUrl,
+  rawPhotoUrl = null,
   onChangePhoto,
   isDirty = false,
   isSaving = false,
@@ -207,7 +208,7 @@ export default function ProfileForm({
       </section>
 
       {/* Ảnh chân dung */}
-      <PortraitEditor runId={runId} photoUrl={photoUrl} onPhotoChange={onChangePhoto} />
+      <PortraitEditor runId={runId} photoUrl={photoUrl} rawPhotoUrl={rawPhotoUrl} onPhotoChange={onChangePhoto} />
 
       {/* Thông tin chung */}
       <GeneralInfoEditor cv={cv} onChange={onChangeCv} />

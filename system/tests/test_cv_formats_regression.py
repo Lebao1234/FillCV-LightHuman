@@ -13,7 +13,7 @@ def test_rulebook_new_headings_labels_and_keywords():
     rulebook.rules_hash.cache_clear()
 
     r = rulebook.rules()
-    assert r["version"] == "5"
+    assert r["version"] == "6"
 
     # Tiêu đề mục mới (gồm các mẫu CV sáng tạo/Canva)
     assert rulebook.match_heading("HỌC VẤN & CHỨNG CHỈ CHUYÊN MÔN")[0] == "education"
@@ -1457,3 +1457,74 @@ def test_label_column_headings_on_same_row_as_content():
     skills = next(s for s in cv["sections"] if s["title"] == "SKILLS")
     assert skills["type"] == "tags"                       # lưới gạch đầu dòng 2 cột, không phải bảng "Nhãn | Nội dung"
     assert skills["tags"] == ["Material Sourcing", "Timeline Management", "Sample Review", "Supplier Communication"]
+
+
+# Tên công ty sát lề phải là ngày ("Cong ty Tinasoft<Tab>06/2024 - 01/2025"): chữ cuối tên không thành tiền tố "T" của
+# ngày; dòng cuối không dấu đầu dòng của công việc trên (cách dòng trên 4pt, cách tiêu đề dưới 15pt) không bị lấy làm
+# chức danh của công việc dưới
+def test_company_tail_letter_and_last_line_of_previous_job():
+    doc = fitz.open()
+    p = doc.new_page(width=595, height=842)
+    p.insert_text((42, 50), "NGUYEN VAN KIEM", fontname="hebo", fontsize=18)
+    p.insert_text((42, 70), "Backend Developer", fontname="helv", fontsize=11)
+    p.insert_text((42, 110), "KINH NGHIEM LAM VIEC", fontname="hebo", fontsize=12)
+    y = 135
+    p.insert_text((42, y), "Cong ty Alpha VN", fontname="helv", fontsize=10)
+    p.insert_text((480, y), "02/2025 - 10/2025", fontname="helv", fontsize=10)
+    p.insert_text((42, y + 22), "Backend Java Developer", fontname="helv", fontsize=10)
+    p.insert_text((50, y + 40), "• Xay dung RESTful API cho module khach hang", fontname="helv", fontsize=10)
+    p.insert_text((42, y + 55), "Viet tai lieu API bang Swagger", fontname="helv", fontsize=10)
+    p.insert_text((42, y + 70), "Phoi hop voi frontend de tich hop API", fontname="helv", fontsize=10)
+    y += 96
+    p.insert_text((42, y), "Cong ty co phan Tinasoft", fontname="helv", fontsize=10)
+    p.insert_text((480, y), "06/2024 - 01/2025", fontname="helv", fontsize=10)
+    p.insert_text((42, y + 22), "Fresher Backend Java Developer", fontname="helv", fontsize=10)
+    p.insert_text((50, y + 40), "• Phat trien he thong ERP bang Java Spring Boot", fontname="helv", fontsize=10)
+    y += 70
+    p.insert_text((42, y), "Trung tam eEdu - VNPT-IT", fontname="helv", fontsize=10)
+    p.insert_text((480, y), "02/2024 - 05/2024", fontname="helv", fontsize=10)
+    p.insert_text((42, y + 22), "Intern Web Developer", fontname="helv", fontsize=10)
+    p.insert_text((50, y + 40), "• Xay dung giao dien web bang Vue.js", fontname="helv", fontsize=10)
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    cv = extractor.RulesExtractor().extract(ext_base.SourceDoc(pdf_bytes, "cv.pdf", "", "", keep_contact=False), None).cv
+    jobs = next(s for s in cv["sections"] if s["type"] == "experience")["jobs"]
+    assert [j["company"] for j in jobs] == ["Cong ty Alpha VN", "Cong ty co phan Tinasoft", "Trung tam eEdu - VNPT-IT"]
+    assert [j["period"] for j in jobs] == ["02/2025 – 10/2025", "06/2024 – 01/2025", "02/2024 – 05/2024"]
+    assert jobs[1]["role"] == "Fresher Backend Java Developer"
+    alpha = [b for g in jobs[0]["groups"] for b in g["bullets"]]
+    assert alpha[-1] == "Phoi hop voi frontend de tich hop API"
+
+
+# "Giới thiệu" và "Mục tiêu nghề nghiệp" là 2 mục riêng (tên chuẩn cố định), không gộp đoạn văn vào gạch đầu dòng
+def test_summary_and_objective_stay_separate():
+    from services.pdf import labels
+    doc = fitz.open()
+    p = doc.new_page(width=595, height=842)
+    p.insert_text((40, 60), "TRAN VAN TEST", fontname="hebo", fontsize=24)
+    p.insert_text((40, 85), "Business Student", fontname="helv", fontsize=12)
+    # Một cột: mục tiêu (gạch đầu dòng) đứng trước giới thiệu (đoạn văn) -> hồ sơ xếp Giới thiệu trước, không gộp
+    p.insert_text((40, 160), "CAREER OBJECTIVE", fontname="hebo", fontsize=13)
+    p.insert_text((40, 185), "- Learn and gain practical working experience.", fontname="helv", fontsize=10)
+    p.insert_text((40, 203), "- Grow with the company for the long term.", fontname="helv", fontsize=10)
+    p.insert_text((40, 250), "ABOUT ME", fontname="hebo", fontsize=13)
+    p.insert_text((40, 275), "A first-year business student who enjoys teamwork and communication.", fontname="helv",
+                  fontsize=10)
+    p.insert_text((40, 330), "EDUCATION", fontname="hebo", fontsize=13)
+    p.insert_text((40, 355), "Hanoi University   2025 - Present", fontname="helv", fontsize=10)
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    cv = extractor.RulesExtractor().extract(ext_base.SourceDoc(pdf_bytes, "two_intro.pdf", "", "", keep_contact=False),
+                                            None).cv
+    titles = [s["title"] for s in cv["sections"]]
+    assert titles[:2] == ["Summary", "Career Objective"]
+    summary, objective = cv["sections"][0], cv["sections"][1]
+    assert "teamwork" in " ".join(summary.get("paragraphs") or summary.get("bullets") or [])
+    objective_text = " ".join(objective.get("bullets") or objective.get("paragraphs") or [])
+    assert "practical working experience" in objective_text and "teamwork" not in objective_text
+
+    assert labels.translate_title("GIỚI THIỆU", "vi") == "GIỚI THIỆU BẢN THÂN"
+    assert labels.translate_title("Mục tiêu trong công việc", "en") == "Career Objective"
+    assert labels.translate_title("About me", "vi") == "Giới thiệu bản thân"

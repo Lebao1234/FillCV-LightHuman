@@ -20,6 +20,7 @@ from services.extraction.rules.text_patterns import ADDRESS
 from services.privacy import checks
 
 GENDER_WORDS = {"nam": "Nam", "nu": "Nữ", "male": "Male", "female": "Female"}
+NAME_SPLIT_SIZE_RATIO = 0.2   # họ tên IN HOA ngắt 2 dòng (đọc từ ảnh): hai dòng được lệch cỡ chữ tới 20%
 _KIND_OF_CHECK = {"Số điện thoại": "phone", "Email": "email", "Đường link": "link", "Mạng xã hội": "social",
                   "Ngày sinh đầy đủ": "birth"}
 
@@ -154,6 +155,18 @@ def _consume_left_segment(line: Line, ident: Identity) -> None:
         line.spans = [Span(rest, line.bold, line.italic)]
 
 
+# Nửa sau của họ tên IN HOA ngắt 2 dòng đọc từ ảnh ("ĐOÀN THỊ" / "KHÁNH HUYỀN"): OCR đo cỡ chữ theo hộp chữ nên hai
+# dòng lệch nhau tới ~20%. Chỉ nhận khi cả hai đều ngắn (dòng đầu <= 3 từ, dòng sau <= 2 từ) và dòng sau không phải
+# chức danh — để "NGUYỄN VĂN A" + "KẾ TOÁN TRƯỞNG" không bị ghép thành họ tên
+def _upper_name_tail(head: str, head_upper: bool, tail: str, tail_size: float, tail_upper: bool, size: float) -> bool:
+    if not (head_upper and tail_upper) or abs(tail_size - size) > NAME_SPLIT_SIZE_RATIO * size:
+        return False
+    if len(head.split()) > 3 or len(tail.split()) > 2:
+        return False
+    exp = rulebook.rules()["experience"]
+    return not rulebook.contains_any(tail, exp["role_words"] + exp["company_words"])
+
+
 # Tìm họ tên (chữ to nhất trang 1, hỗ trợ ghép 2 dòng ngắt) và chức danh mục tiêu (dòng ngắn ngay sau tên)
 def find_name_and_title(lines: list[Line], body: float, ident: Identity) -> None:
     """Viết hoa toàn bộ -> đổi về dạng 'Nguyễn Văn A' (schema yêu cầu viết hoa đầu chữ). CV ghi họ tên bằng nhãn
@@ -203,7 +216,8 @@ def find_name_and_title(lines: list[Line], body: float, ident: Identity) -> None
             nxt = lines[j]
             nxt_t, nxt_sz, nxt_bold, nxt_upper = _left_tab_view(nxt)
             if (nxt.page == 0 and not nxt.bullet and not rulebook.match_heading(nxt_t)
-                    and not content.label_of(nxt_t) and abs(nxt_sz - sz) <= 1.5
+                    and not content.label_of(nxt_t)
+                    and (abs(nxt_sz - sz) <= 1.5 or _upper_name_tail(t_curr, is_upper, nxt_t, nxt_sz, nxt_upper, sz))
                     and nxt_bold == is_bold and nxt.y0 >= lines[j - 1].y0
                     and nxt.y0 - lines[j - 1].y1 <= sz * 1.5):
                 t_curr = f"{t_curr} {nxt_t}"
@@ -256,7 +270,10 @@ def find_name_and_title(lines: list[Line], body: float, ident: Identity) -> None
             t2, sz2, bold2, upper2 = _left_tab_view(nxt2)
             max_tail_words = 10 if t.rstrip().endswith(("/", "-", "–")) else 6
             if (nxt2.page == 0 and not nxt2.bullet and t2 and len(t2.split()) <= max_tail_words
-                    and abs(sz2 - nxt_sz) <= 1.0 and bold2 == nxt_bold
+                    and (abs(sz2 - nxt_sz) <= 1.0
+                         # OCR đo chữ HOA không dấu ("DOANH") thấp hơn dòng HOA có dấu phía trên -> chấp nhận nếu thẳng lề
+                         or (nxt_upper and upper2 and sz2 >= nxt_sz * 0.7 and abs(nxt2.x0 - nxt.x0) <= nxt_sz))
+                    and bold2 == nxt_bold
                     and -nxt_sz * 0.3 <= nxt2.y0 - nxt.y1 <= nxt_sz * 1.3
                     and nxt2.col == nxt.col
                     and not rulebook.match_heading(t2) and not content.label_of(t2)

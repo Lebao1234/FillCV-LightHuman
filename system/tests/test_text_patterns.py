@@ -336,3 +336,16 @@ def test_bilingual_name_label_and_marital_guard():
         ident2,
     )
     assert ident2.full_name is None
+
+
+# Tên file PDF: có vị trí thì "LH - CV <Vị trí> - ..."; chưa có vị trí thì không để hai dấu cách (tiêu đề PDF bị gộp
+# cách nên lệch tên file -> checklist "Tiêu đề PDF trùng tên file" hỏng)
+def test_build_filename_with_and_without_position():
+    from datetime import date
+
+    from services.pdf import render
+
+    d = date(2026, 12, 11)
+    assert render.build_filename("Kế toán", "Trần Văn A", d) == "LH - CV Ke toan - Tran Van A - 11122026.pdf"
+    assert render.build_filename("", "Trần Văn A", d) == "LH - CV - Tran Van A - 11122026.pdf"
+    assert "  " not in render.build_filename("", "Trần Văn A", d, "en")

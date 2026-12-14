@@ -19,6 +19,7 @@ Web app nội bộ của **Light Human** (công ty tuyển dụng nhân sự): t
   - [4. Cloudflare: domain, Tunnel, Access](#4-cloudflare-domain-tunnel-access)
   - [5. Nối tunnel từ VPS](#5-nối-tunnel-từ-vps)
   - [6. Kiểm tra sau khi triển khai](#6-kiểm-tra-sau-khi-triển-khai)
+  - [7. Deploy tự động bằng GitHub Actions](#7-deploy-tự-động-bằng-github-actions)
 - [Vận hành hằng ngày](#vận-hành-hằng-ngày)
 - [Cấu hình](#cấu-hình)
 - [Cấu trúc mã nguồn](#cấu-trúc-mã-nguồn)
@@ -33,9 +34,11 @@ Web app nội bộ của **Light Human** (công ty tuyển dụng nhân sự): t
 
 ## Tính năng
 
-- **Trích xuất tự động**: bộ đọc PDF theo luật (`rules`) đọc chữ, cỡ chữ và in đậm, tách mục, tách kinh nghiệm/học vấn, lọc thông tin nhạy cảm, lập ô số liệu và lưu ý tuyển dụng.
+- **Trích xuất tự động**: bộ đọc theo luật (`rules`) đọc chữ, cỡ chữ và in đậm, nhận CV 1 cột, 2 cột hoặc kiểu "cột nhãn", tách mục, tách kinh nghiệm/học vấn, lọc thông tin nhạy cảm, lập ô số liệu và lưu ý tuyển dụng.
+- **Nhiều định dạng CV**: PDF có lớp chữ; ảnh PNG/JPG và PDF scan/lỗi font (nhận dạng chữ OCR offline bằng Tesseract); DOCX (chuyển sang PDF bằng LibreOffice trên máy chủ).
+- **Hai cách làm hồ sơ**: *Làm lại theo mẫu Light Human*, hoặc *Giữ nguyên CV gốc, chỉ thêm đầu trang & chân trang* (vẫn che thông tin liên hệ).
 - **Bảo vệ thông tin ứng viên**: tự xoá SĐT, email, địa chỉ, link cá nhân, nơi sinh, tình trạng hôn nhân; chỉ giữ năm sinh; lương mong muốn chỉ ghi nội bộ, không đưa vào PDF.
-- **PDF chuẩn thương hiệu**: header Light Human, font Times New Roman, ảnh chân dung cắt tự động (nhận diện khuôn mặt bằng OpenCV), tự chọn cỡ chữ vừa trang. Xuất được bản Tiếng Việt hoặc English.
+- **PDF chuẩn thương hiệu**: header Light Human, font Times New Roman, ảnh chân dung cắt tự động (nhận diện khuôn mặt bằng OpenCV), tự chọn cỡ chữ vừa trang. Xuất được bản Tiếng Việt hoặc English; dịch hai chiều Việt ↔ Anh bằng dịch máy offline (bản nháp, nhân viên duyệt lại).
 - **Kiểm tra trước khi tải**: khoá nút **Tải PDF** khi còn sót thông tin nhạy cảm (quét cả dữ liệu lẫn file PDF), và chỉ ra chỗ cần sửa.
 - **Hàng đợi**: giới hạn số lượt dựng PDF và đọc CV chạy cùng lúc; người tới sau tự xếp hàng.
 - **Tự dọn dẹp**: PDF đã xuất tự xoá sau 30 ngày (đổi được).
@@ -94,7 +97,7 @@ Mở 2 terminal:
 ```powershell
 # Terminal 1: backend API, cổng 8000
 cd system
-python -m api.server
+python -B -m api.server
 
 # Terminal 2: frontend Vite, cổng 5173 (tự chuyển /api sang 8000)
 cd web
@@ -116,16 +119,16 @@ Mở `http://localhost` (nginx, chỉ mở cho chính máy này). PDF đã xuấ
 
 ## Cách dùng
 
-1. **Nạp CV** (cột trái, khung *Trạng thái bóc tách CV*): kéo thả hoặc bấm để chọn file CV (PDF, DOCX, PNG, JPG, tối đa 20 MB). Nhập *Tên dự án*, *Vị trí ứng tuyển* (không bắt buộc), chọn *Ngôn ngữ xuất hồ sơ*, rồi bấm **Bắt đầu bóc tách CV**.
-   - Thanh tiến trình hiện các bước đang chạy thật. Xong sẽ có các thẻ: ứng viên đã nhận diện, thông tin đã loại bỏ, lương mong muốn (chỉ nội bộ), mục hệ thống tự lập, lưu ý tuyển dụng, mục cần xem lại, và **tin nhắn tóm tắt** để sao chép.
-   - Bộ trích xuất mặc định là `rules` (không AI, không mạng). Đọc tự động **PDF có lớp chữ**, **ảnh PNG/JPG** và **PDF scan / PDF lỗi font** (qua nhận dạng chữ OCR offline bằng Tesseract cài trong Docker, không gọi mạng — chữ nhận dạng từ ảnh có thể sai dấu/số nên hồ sơ có ghi chú đối chiếu kỹ). DOCX, ảnh quá mờ/nghiêng hoặc máy chủ chưa có OCR sẽ ra **khung trống để nhập tay** kèm lý do.
-2. **Xem và sửa** (cột phải, khung *Hồ sơ PDF*):
-   - Tab **Bản PDF**: xem trước PDF, checklist chất lượng, đổi ngôn ngữ.
-   - Tab **Chỉnh sửa nội dung**: sửa từng mục, thay hoặc bỏ ảnh. Phần không chắc chắn có nhãn **Cần xem**. Sửa xong bấm **Cập nhật PDF**.
-   - Tab **CV gốc**: đối chiếu với file gốc.
-3. **Tải PDF**: tick 2 ô xác nhận, bấm **Tải PDF**. Một bản sao PDF và file `.json` hồ sơ cùng tên được lưu vào `data/output`; trùng tên thì thêm hậu tố giờ, không ghi đè.
+1. **Đọc CV** (cột trái, *Đọc CV ứng viên*): kéo thả hoặc bấm để chọn file CV (PDF, DOCX, PNG, JPG, tối đa 20 MB). Nhập *Tên dự án*, *Vị trí ứng tuyển* (bỏ trống thì lấy theo CV), rồi chọn:
+   - *Cách làm hồ sơ*: **Làm lại theo mẫu Light Human**, hoặc **Giữ nguyên CV gốc, chỉ thêm đầu trang & chân trang**.
+   - *Ngôn ngữ hồ sơ*: Tiếng Việt hoặc English.
+   - *Số điện thoại, email của ứng viên*: **Ẩn** (mặc định) hoặc **Giữ lại**.
 
-**Nút Tải PDF bị khoá khi** còn số điện thoại, email, link hoặc ngày sinh (trong nội dung, tên dự án, vị trí hay trong chính file PDF), hồ sơ chưa hợp lệ, hoặc PDF chưa cập nhật theo nội dung mới. Lý do hiện ngay dưới các nút.
+   Bấm **Bắt đầu đọc CV**. Khung *Các bước xử lý* hiện các bước đang chạy thật. Bộ đọc không chạy mạng, không gọi AI. CV ảnh/scan đọc bằng OCR nên có thể sai dấu hoặc sai số; hồ sơ sẽ ghi chú để đối chiếu kỹ. Nếu không đọc tự động được (ảnh quá mờ, máy chủ chưa có OCR hoặc LibreOffice...), app trả **khung trống để nhập tay** kèm lý do.
+2. **Xem và sửa**: đọc xong, form chỉnh sửa hiện ở cột trái. Phần không chắc chắn có nhãn **Cần xem**. Bấm **Lưu & cập nhật PDF** để dựng lại PDF. Cột phải có 2 tab: **Bản PDF** (xem trước, checklist chất lượng, đổi ngôn ngữ) và **CV gốc** (đối chiếu file gốc).
+3. **Tải PDF**: tick ô *Tôi đã đọc và duyệt toàn bộ hồ sơ*, bấm **Tải PDF**. Một bản sao PDF và file `.json` hồ sơ cùng tên được lưu vào `data/output`; trùng tên thì thêm hậu tố giờ, không ghi đè.
+
+**Nút Tải PDF bị khoá khi** còn số điện thoại, email, link hoặc ngày sinh (trong nội dung, tên dự án, vị trí hay trong chính file PDF), hồ sơ chưa hợp lệ, hoặc PDF chưa cập nhật theo nội dung mới. Lý do hiện ngay dưới các nút. Logic này nằm ở backend (`core/pdf_status.py`).
 
 Tên file PDF theo chuẩn `LH - CV <Vị trí> - <Họ tên> - <ddmmyyyy>.pdf`; bản tiếng Anh thêm ` - EN`.
 
@@ -322,6 +325,13 @@ Mỗi tunnel chỉ nên chạy ở **một máy**. Nếu trước đó từng ch
 | Request vào đúng VPS | `docker logs --since 10m fillcv-nginx` | Thấy request với **IP thật** của người dùng |
 | Tự chạy lại sau khi khởi động | `reboot`, đợi 1–2 phút, mở lại `<domain>` | App vào được, không cần làm gì |
 
+### 7. Deploy tự động bằng GitHub Actions
+
+Mỗi lần push lên `main`, workflow `.github/workflows/ci-cd-system.yml` chạy test (lint, test nhanh, test dựng PDF bằng Chromium, frontend, quét lỗ hổng, build Docker) rồi **tự deploy** lên VPS: SSH vào, `git reset --hard origin/main` trong `/opt/fillcv-lighthuman`, `docker compose up -d --build`, chờ `/health`; hỏng thì tự quay về commit cũ.
+
+- Bật bằng biến repo `DEPLOY_ENABLED=true`; thông tin đăng nhập VPS nằm trong GitHub Secrets (`DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_PASSWORD`, `DEPLOY_KNOWN_HOSTS`), không nằm trong repo.
+- **Chỉ để MỘT nơi deploy app.** Không bật thêm tính năng deploy của panel quản lý máy chủ cho cùng app: `docker-compose.yml` đặt tên container cố định (`fillcv-lighthuman`), nên bên deploy thứ hai sẽ báo trùng tên container.
+
 ---
 
 ## Vận hành hằng ngày
@@ -330,7 +340,7 @@ Mọi lệnh chạy trên VPS, trong thư mục `/opt/fillcv-lighthuman`.
 
 | Việc | Lệnh / cách làm |
 |---|---|
-| Cập nhật code mới từ GitHub | `git pull && docker compose up -d --build && docker image prune -f` |
+| Cập nhật code mới | Tự động khi push lên `main` (mục 7). Làm tay: `git pull --ff-only origin main && docker compose up -d --build && docker image prune -f` |
 | Xem trạng thái | `docker compose ps` · `systemctl status cloudflared` |
 | Xem log app | `tail -f data/logs/app.log` · `docker logs -f fillcv-lighthuman` |
 | Xem log tunnel | `journalctl -u cloudflared -f` |
@@ -397,6 +407,7 @@ Không đặt thì dùng mặc định. Dự án **không đọc** file `.env`; 
 | `RENDER_MAX_CONCURRENT` | `2` | Số lượt dựng PDF cùng lúc (mỗi lượt khoảng 300–400 MB RAM) |
 | `RENDER_QUEUE_TIMEOUT` | `300` | Giây tối đa chờ tới lượt dựng PDF |
 | `CV_TRANSLATOR` | `nmt` | `nmt` = dịch máy offline trên máy chủ (cần mô hình trong `data/models`); `none` = tắt dịch (giao diện chỉ đổi nhãn) |
+| `TRANSLATE_T5_MODEL_DIR` | `data/models/envit5` | Mô hình EnViT5 dịch hai chiều (`model.bin`, `spiece.model`; OpenRAIL), được ưu tiên khi có; `off` để dùng Opus-MT |
 | `TRANSLATE_MODEL_DIR_EN_VI` | `data/models/opus-mt-en-vi` | Mô hình dịch Anh → Việt (Opus-MT en-vi, Apache-2.0); không có thì chỉ dịch Việt → Anh |
 | `TRANSLATE_MODEL_DIR` | `data/models/opus-mt-vi-en` | Thư mục mô hình dịch (`model.bin`, `source.spm`, `target.spm`) |
 | `TRANSLATE_MAX_CONCURRENT` | `1` | Số lượt dịch cùng lúc |
@@ -421,8 +432,13 @@ web/                    frontend React + Vite + Tailwind CSS v4 (JavaScript/JSX)
 system/                 backend Starlette API, core, services, infra, tests
 ```
 
-- **Frontend (`web/`)**: `src/api/client.js` là module **duy nhất** gọi API. `src/components/` chứa Header, ExtractionPanel, PdfPanel, StatusBar, StageScreen, OriginalCvPreview, Field; `src/components/profile/` chứa form chỉnh sửa hồ sơ. `src/tokens.css` được sinh tự động từ `system/infra/tokens.py`.
-- **Backend (`system/`)**: `api/` là lớp API mỏng (`server.py`, `routes.py`, `state.py`, có stream tiến độ bằng SSE); `core/` chứa luồng nghiệp vụ (`pipeline.py`, `pdf_status.py`); `services/` gồm trích xuất (`extraction/rules/`), dựng PDF bằng Playwright (`pdf/`), quét thông tin nhạy cảm (`privacy/`); `infra/` chứa cấu hình, token, log, lưu trữ; `tests/` là test backend.
+- **Frontend (`web/`)**: `src/App.jsx` giữ toàn bộ trạng thái phiên; `src/pages/HomePage.jsx` là trang duy nhất; `src/api/client.js` là module **duy nhất** gọi API; `src/components/` (khung đọc CV, khung PDF, thanh trạng thái...), `src/components/profile/` (form chỉnh sửa hồ sơ), `src/components/ui/` (thành phần giao diện dùng chung). `src/tokens.css` được sinh tự động từ `system/infra/tokens.py`.
+- **Backend (`system/`)**:
+  - `api/`: lớp API mỏng. `server.py` khai báo route và phục vụ bản build React; `routes/` chứa handler theo nhóm (`cv`, `pdf`, `preview`, `photo`, `system`); `state.py` giữ phiên trong RAM. Tiến độ đọc CV gửi bằng SSE.
+  - `core/`: luồng nghiệp vụ (`pipeline.py`) và trạng thái nút tải PDF (`pdf_status.py`).
+  - `services/`: trích xuất (`extraction/rules/`, OCR, chuyển DOCX), dựng PDF bằng Playwright (`pdf/`), ảnh chân dung (`portrait.py`), quét thông tin nhạy cảm (`privacy/`), dịch máy offline (`translation/`), cấu trúc hồ sơ (`ai/models.py`, khớp `prompts/schema.json`; tên thư mục giữ từ thời dùng AI).
+  - `infra/`: cấu hình, token, log, lưu trữ. `config/`: file TOML. `tests/`: test backend. `scripts/`: chuyển đổi và đo mô hình dịch.
+- **Gốc repo**: `scripts/setup-vps.sh` (chuẩn bị VPS), `scripts/generate-gha-ssh-key.sh`, `nginx/conf.d/fillcv.conf`.
 
 ---
 
@@ -432,28 +448,30 @@ system/                 backend Starlette API, core, services, infra, tests
 
 ```powershell
 cd system
-python -m pytest -q                               # toàn bộ (có dựng PDF bằng Chromium thật)
-python -m pytest -q -m "not slow"                 # bỏ các test chạy Chromium, nhanh hơn
-python -m pytest -q tests/test_api_contract.py    # hợp đồng API theo docs/api.md
-python -m coverage run -m pytest -q; python -m coverage report   # độ phủ từng module
-ruff check --isolated --select E4,E7,E9,F api tests
+python -B -m pytest -q                               # toàn bộ (có dựng PDF bằng Chromium thật)
+python -B -m pytest -q -m "not slow"                 # bỏ các test chạy Chromium, nhanh hơn
+python -B -m pytest -q tests/test_cv_formats_regression.py   # một file test
+python -B -m coverage run -m pytest -q; python -B -m coverage report   # độ phủ từng module
+ruff check                                           # cấu hình trong system/ruff.toml
 ```
+
+Luôn chạy Python với `-B` để không sinh `__pycache__` trong mã nguồn.
 
 ### Frontend
 
 ```powershell
 cd web
 npm run lint     # ESLint
-npm run test     # Vitest: component, client API, kiểm tra CSS/token
+npm run test     # Vitest (chạy trong PowerShell; Git Bash báo lỗi "reading 'config'")
 npm run build    # build ra web/dist
 ```
 
-- Test chỉ dùng hồ sơ giả (`system/tests/fixtures/fake_candidate.json`). **Không bao giờ** dùng CV thật trong test, fixture hay commit.
+- Test chỉ dùng dữ liệu giả: test hồi quy tự dựng PDF giả ngay trong test bằng PyMuPDF. **Không bao giờ** dùng CV thật trong test, fixture hay commit.
 - Đo bộ đọc trên một CV mà chỉ in **con số**, không in nội dung (để file CV **ngoài** thư mục dự án):
   ```powershell
   cd system
-  python -m services.extraction.rules.measure "D:\cv\mot_cv.pdf"
-  python -m services.extraction.rules.measure "cv_gia.pdf" --expect "tests\fixtures\fake_candidate.json"
+  python -B -m services.extraction.rules.measure "D:\cv\mot_cv.pdf"
+  python -B -m services.extraction.rules.measure "cv_gia.pdf" --expect "dap_an.json"
   ```
 
 ---
@@ -490,13 +508,15 @@ Chính sách xử lý dữ liệu cá nhân: [`docs/data-privacy-policy.md`](doc
 | Lỗi | Cách xử lý |
 |---|---|
 | Container app khởi động lại liên tục, log báo `PermissionError: ... data/logs/app.log` | Thư mục `data/` trên Linux thuộc root. Chạy `chown -R 1000:1000 data/output data/logs`, rồi `docker compose up -d` |
-| Trang báo lỗi **1033** | Tunnel không có kết nối: `systemctl status cloudflared`, xem `journalctl -u cloudflared` |
+| Trang báo lỗi **1033** | Tunnel không có kết nối: `systemctl status cloudflared`, xem `journalctl -u cloudflared`. Thử `systemctl restart cloudflared` |
+| **1033** lặp lại dù `cloudflared` vẫn `active`; log đầy `failed to dial to edge with quic: timeout` | Mạng UDP của VPS chập chờn. Chuyển tunnel sang HTTP/2 qua TCP: tạo `/etc/systemd/system/cloudflared.service.d/protocol.conf` gồm `[Service]` và `Environment=TUNNEL_TRANSPORT_PROTOCOL=http2`, rồi `systemctl daemon-reload && systemctl restart cloudflared`. Log đúng có `protocol=http2` |
+| Deploy báo `container name "/fillcv-lighthuman" is already in use` | Có hai nơi cùng deploy app (ví dụ GitHub Actions và panel quản lý máy chủ). Tắt deploy ở một bên; đừng xoá container đang chạy |
 | Trang báo **502** | nginx hoặc app chưa chạy: `docker compose ps`, `curl http://127.0.0.1/health` |
 | Lúc dựng được PDF, lúc báo "không tìm thấy" | Cùng một tunnel đang chạy ở **hai máy**. Tắt `cloudflared` ở máy không dùng |
 | Không nhận được mã OTP | Kiểm tra thư mục Spam; kiểm tra email có trong policy Access không |
 | Đăng nhập xong vẫn bị chặn | Email không nằm trong policy `FillCV - Nhân viên được phép` |
 | Nhiều người cùng bị lỗi 429 khi đọc CV dù mỗi người chỉ gửi vài lần | nginx không lấy được IP thật: kiểm tra các dòng `real_ip_header CF-Connecting-IP` trong `nginx/conf.d/fillcv.conf` |
-| Hồ sơ ra khung trống "nhập tay" | CV là DOCX, ảnh, PDF scan hoặc PDF lỗi font. Xuất lại thành PDF có chữ chọn được, hoặc nhập tay |
+| Hồ sơ ra khung trống "nhập tay" | Đọc lý do trong hồ sơ: ảnh quá mờ/nghiêng, máy chủ chưa có OCR (Tesseract) hoặc LibreOffice (cho DOCX), CV quá số trang. Xuất lại thành PDF có chữ chọn được, hoặc nhập tay |
 | Bộ đọc bỏ sót hoặc nhận sai tiêu đề mục | Thêm cách viết đó (không dấu) vào `config/extraction_rules.toml` |
 | `Trình dựng PDF (Chromium) gặp lỗi` | Chạy trên máy: `python -m playwright install chromium`. Trong Docker: build lại image. Xem `data/logs/` |
 | App không khởi động sau khi sửa `config/company.toml` | File sai cú pháp TOML: kiểm tra dấu ngoặc kép và dấu `=` |
@@ -511,6 +531,9 @@ Chính sách xử lý dữ liệu cá nhân: [`docs/data-privacy-policy.md`](doc
 | [`docs/SKILL.md`](docs/SKILL.md) | Quy chuẩn hồ sơ PDF: bố cục, thông tin bỏ/giữ, đặt tên file, checklist |
 | [`docs/api.md`](docs/api.md) | Hợp đồng API giữa backend và frontend |
 | [`docs/design-system.md`](docs/design-system.md) | Hệ thống giao diện: design token, Tailwind, quy tắc accessibility |
+| [`docs/deploy_vps.md`](docs/deploy_vps.md) | Triển khai VPS chi tiết, kiểm tra Cloudflare Access, sao lưu, xử lý sự cố |
+| [`docs/dich-may-offline.md`](docs/dich-may-offline.md) | Dịch máy offline: mô hình, giấy phép, cách chuyển đổi và đo |
+| [`docs/architecture-diagram.html`](docs/architecture-diagram.html) | Sơ đồ kiến trúc (mở bằng trình duyệt) |
 | [`docs/deployment-cloudflare-tunnel.md`](docs/deployment-cloudflare-tunnel.md) | Phương án dự phòng: chạy trên máy Windows nội bộ + Cloudflare Tunnel |
 | [`docs/data-privacy-policy.md`](docs/data-privacy-policy.md) | Chính sách xử lý dữ liệu cá nhân ứng viên (bản nháp, chờ pháp chế) |
 | [`docs/proposals.md`](docs/proposals.md) | Đề xuất dài hạn: đăng nhập/phân quyền, CI, cải tiến khác |
@@ -524,7 +547,8 @@ Chính sách xử lý dữ liệu cá nhân: [`docs/data-privacy-policy.md`](doc
 | Backend API | [Starlette](https://www.starlette.io/) + [Uvicorn](https://www.uvicorn.org/) |
 | Frontend | [React 19](https://react.dev/) + [Vite](https://vitejs.dev/) + [Tailwind CSS v4](https://tailwindcss.com/), font Be Vietnam Pro tự host |
 | Kiểm thử frontend | [Vitest](https://vitest.dev/) + [React Testing Library](https://testing-library.com/) |
-| Đọc PDF | [PyMuPDF](https://pymupdf.readthedocs.io/) |
+| Đọc PDF | [PyMuPDF](https://pymupdf.readthedocs.io/); OCR bằng [Tesseract](https://github.com/tesseract-ocr/tesseract); DOCX → PDF bằng LibreOffice |
+| Dịch máy offline | [CTranslate2](https://github.com/OpenNMT/CTranslate2) + EnViT5 (VietAI, OpenRAIL, hai chiều); dự phòng Opus-MT (vi-en CC-BY 4.0, en-vi Apache-2.0) |
 | Cấu trúc dữ liệu | [Pydantic](https://docs.pydantic.dev/) |
 | Template PDF | [Jinja2](https://jinja.palletsprojects.com/) |
 | Dựng PDF | [Playwright](https://playwright.dev/python/) (Chromium) |

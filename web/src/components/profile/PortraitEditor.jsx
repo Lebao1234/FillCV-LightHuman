@@ -3,7 +3,7 @@ import { cropPhoto, deletePhoto } from '../../api/client.js'
 import PortraitCropModal from './PortraitCropModal.jsx'
 
 // Thành phần xem, cắt chỉnh kích thước, thay thế hoặc xoá ảnh chân dung ứng viên
-export default function PortraitEditor({ runId, photoUrl, onPhotoChange, maxUploadMb = 20 }) {
+export default function PortraitEditor({ runId, photoUrl, rawPhotoUrl = null, onPhotoChange, maxUploadMb = 20 }) {
   const [loading, setLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState(null)
   const [modalOpen, setModalOpen] = useState(false)
@@ -28,10 +28,10 @@ export default function PortraitEditor({ runId, photoUrl, onPhotoChange, maxUplo
     }
   }, [photoUrl])
 
-  // Mở hộp thoại cắt/chỉnh ảnh với ảnh hiện có hoặc hộp chọn file nếu chưa có ảnh
+  // Mở hộp thoại cắt/chỉnh ảnh với ảnh gốc chưa cắt (hoặc ảnh hiện có) hoặc hộp chọn file nếu chưa có ảnh
   const handleOpenCropper = () => {
     if (loading) return
-    const existing = rawSourceUrlRef.current || photoUrl
+    const existing = rawSourceUrlRef.current || rawPhotoUrl || photoUrl
     if (!existing) {
       fileInputRef.current?.click()
       return

@@ -68,8 +68,13 @@ ENV CHROMIUM_NO_SANDBOX=1
 ENV RENDER_MAX_CONCURRENT=2
 ENV EXTRACT_MAX_CONCURRENT=2
 ENV CV_TRANSLATOR=nmt
+ENV TRANSLATE_T5_MODEL_DIR=data/models/envit5
 ENV TRANSLATE_MODEL_DIR=data/models/opus-mt-vi-en
 ENV TRANSLATE_MODEL_DIR_EN_VI=data/models/opus-mt-en-vi
+# numpy (OpenBLAS) mặc định mở số luồng = số nhân của MÁY, không theo giới hạn CPU của container: đọc dòng VietOCR
+# (line_ocr.py, ma trận nhỏ) chậm ~10 lần vì các luồng tranh nhau. 1 luồng nhanh nhất (đo: 13,7 giây so với 131 giây)
+ENV OPENBLAS_NUM_THREADS=1
+ENV OCR_LINE_MODEL_DIR=data/models/vietocr
 ENV HOST=0.0.0.0
 ENV PORT=8000
 

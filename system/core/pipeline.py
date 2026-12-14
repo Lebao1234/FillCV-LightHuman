@@ -47,6 +47,7 @@ class ReadResult:
     confidence: dict[str, float] = field(default_factory=dict)
     stages: list[extraction.StageRun] = field(default_factory=list)
     backend: str = ""
+    raw_photo: bytes | None = None
 
 
 # Kết quả dựng PDF: file, tên, checklist, tin nhắn tóm tắt
@@ -125,7 +126,7 @@ def read_cv(data: bytes, filename: str, project: str, position: str,
             if on_progress:
                 on_progress(len(keys))
             # Dò khuôn mặt (OpenCV) tốn CPU -> chạy TRONG lượt đọc để cũng bị giới hạn số lượt đồng thời
-            photo = portrait.extract_photo(data, filename)               # PDF / DOCX / ảnh; lỗi -> None
+            photo, raw_photo = portrait.extract_photo_with_raw(data, filename)  # PDF / DOCX / ảnh; lỗi -> None
         finally:
             _extract_slots.release()
     except extraction.ExtractionError as e:
@@ -152,7 +153,7 @@ def read_cv(data: bytes, filename: str, project: str, position: str,
         cv["target_title"] = position.strip()
         confidence.pop("target_title", None)             # do người dùng nhập -> không còn nhãn "Cần xem"
         warnings = [w for w in warnings if w.path != "target_title"]
-    return ReadResult(cv, photo, warnings, confidence, list(res.stages), res.backend)
+    return ReadResult(cv, photo, warnings, confidence, list(res.stages), res.backend, raw_photo=raw_photo)
 
 
 # ----- Hàng đợi dựng PDF (dùng chung cho MỌI phiên Streamlit — chúng chạy chung 1 tiến trình) -----

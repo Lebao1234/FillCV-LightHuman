@@ -23,20 +23,24 @@ from services.extraction.rules.pdf_text import Line, TextQualityError, TooManyPa
 log = logging.getLogger("app")
 
 # Nhóm mục dùng để gộp/sắp xếp: khoá trong bảng tiêu đề (extraction_rules.toml) -> nhóm
-SECTION_GROUP_BY_KEY = {"summary": "summary", "experience": "experience", "career_path": "experience",
+SECTION_GROUP_BY_KEY = {"summary": "summary", "objective": "objective", "experience": "experience", "career_path": "experience",
                         "education": "education", "skills": "skills", "tools": "skills", "competencies": "skills",
                         "languages": "skills"}
 # Từ khoá đoán nhóm CHỈ cho tiêu đề lạ (không có trong bảng, key None) — mục đã khớp bảng thì tin key/type,
 # để "Người giới thiệu" (references) không bị nhận nhầm thành "giới thiệu" (summary)
 SECTION_GROUP_HINTS = (
-    ("summary", ("muc tieu", "gioi thieu", "about me", "career objective", "summary", "profile", "tom tat")),
+    ("objective", ("muc tieu", "career objective", "objective", "career goal", "dinh huong nghe nghiep")),
+    ("summary", ("gioi thieu", "about me", "summary", "profile", "tom tat")),
     ("experience", ("kinh nghiem", "work experience", "employment", "qua trinh lam viec", "lich su lam viec",
                     "lo trinh su nghiep")),
     ("education", ("hoc van", "education", "trinh do", "dao tao", "bang cap")),
     ("skills", ("ky nang", "skill", "cong cu", "tool", "nang luc", "ngoai ngu", "language", "tin hoc")),
 )
-# Thứ tự mục trong hồ sơ: mục tiêu -> kinh nghiệm -> học vấn -> kỹ năng -> các mục khác
-SECTION_ORDER = {"summary": 1, "experience": 2, "education": 3, "skills": 4}
+# Thứ tự mục trong hồ sơ: giới thiệu -> mục tiêu -> kinh nghiệm -> học vấn -> kỹ năng -> các mục khác
+SECTION_ORDER = {"summary": 1, "objective": 2, "experience": 3, "education": 4, "skills": 5}
+# Tên chuẩn cố định của 2 mục đầu hồ sơ theo ngôn ngữ CV (giống [section_titles] trong config/pdf_labels.toml)
+INTRO_TITLES = {"summary": {"vi": "Giới thiệu bản thân", "en": "Summary"},
+                "objective": {"vi": "Mục tiêu nghề nghiệp", "en": "Career Objective"}}
 
 NOTE_AUTO = "Hồ sơ do bộ đọc tự động (theo luật) dựng từ PDF — đối chiếu với CV gốc trước khi gửi khách."
 
@@ -218,33 +222,31 @@ class RulesExtractor:
             other.append(f"CV song ngữ: đã bỏ {len(dropped)} mục tiếng Anh trùng với mục tiếng Việt")
             notes.append(("", "CV song ngữ — hồ sơ chỉ giữ phần tiếng Việt, kiểm tra không sót nội dung"))
 
-        # Chuẩn hoá và gộp mục "Giới thiệu" -> "Mục tiêu nghề nghiệp"
-        target_summary_title = "Career Objective" if lang == "en" else "Mục tiêu nghề nghiệp"
-
-        summary_raw = next((r for r in raws if _section_group(r) == "summary"), None)
-
-        if ident.intro:
-            if summary_raw:
-                summary_raw.lines = ident.intro + summary_raw.lines
-            else:
-                raws.insert(0, sections.RawSection(target_summary_title, "summary", "text", lang, ident.intro, 0.6,
-                                                   "đoạn văn ở đầu CV không có tiêu đề — tiêu đề mục do hệ thống đặt"))
-                summary_raw = raws[0]
-            self_created.append(f'Tiêu đề mục "{target_summary_title}" do hệ thống đặt cho đoạn văn ở đầu CV')
-
-        # Đổi tất cả tiêu đề mục dạng summary / giới thiệu thành tiêu đề chuẩn
+        # "Giới thiệu" và "Mục tiêu nghề nghiệp" là 2 mục riêng, mỗi mục một tên chuẩn cố định; chỉ gộp các mục CÙNG nhóm
+        title_lang = "en" if lang == "en" else "vi"
         for r in raws:
-            if _section_group(r) == "summary":
-                r.title = target_summary_title
-                r.key = "summary"
+            group = _section_group(r)
+            if group in INTRO_TITLES:
+                r.title = INTRO_TITLES[group][title_lang]
+                r.key = group
 
-        # Nếu có nhiều hơn 1 mục summary trong raws, gộp các dòng lại vào mục đầu tiên
-        summary_indices = [idx for idx, r in enumerate(raws) if r.key == "summary"]
-        if len(summary_indices) > 1:
-            first_idx = summary_indices[0]
-            for extra_idx in summary_indices[1:]:
-                raws[first_idx].lines.extend(raws[extra_idx].lines)
-            raws = [r for idx, r in enumerate(raws) if idx not in summary_indices[1:]]
+        # Đoạn văn không tiêu đề ở đầu CV -> ghép vào mục Mục tiêu (chưa có thì tạo)
+        if ident.intro:
+            objective_title = INTRO_TITLES["objective"][title_lang]
+            objective_raw = next((r for r in raws if r.key == "objective"), None)
+            if objective_raw:
+                objective_raw.lines = ident.intro + objective_raw.lines
+            else:
+                raws.insert(0, sections.RawSection(objective_title, "objective", "text", lang, ident.intro, 0.6,
+                                                   "đoạn văn ở đầu CV không có tiêu đề — tiêu đề mục do hệ thống đặt"))
+            self_created.append(f'Tiêu đề mục "{objective_title}" do hệ thống đặt cho đoạn văn ở đầu CV')
+
+        # CV có 2 mục cùng nhóm (vd hai mục "Mục tiêu" rời nhau) -> gộp dòng vào mục đầu tiên của nhóm đó
+        for key in INTRO_TITLES:
+            same = [idx for idx, r in enumerate(raws) if r.key == key]
+            for extra_idx in same[1:]:
+                raws[same[0]].lines.extend(raws[extra_idx].lines)
+            raws = [r for idx, r in enumerate(raws) if idx not in same[1:]]
 
         # Sắp xếp theo thứ tự chuẩn hoá (SECTION_ORDER); các mục còn lại giữ nguyên thứ tự tương đối
         raws = sorted(raws, key=lambda r: SECTION_ORDER.get(_section_group(r), len(SECTION_ORDER) + 1))

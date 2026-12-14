@@ -184,3 +184,51 @@ def test_build_pdf_restores_photo_from_photo_b64_when_run_missing(monkeypatch):
     finally:
         run_store.remove(new_run_id)
 
+
+# Endpoint /api/photo/raw/{run_id} trả ảnh gốc chưa cắt (hoặc fallback về photo), 404 nếu chưa có
+def test_preview_raw_photo_returns_raw_or_fallback():
+    cropped = _make_photo_bytes((10, 20, 30), fmt="JPEG")
+    raw = _make_photo_bytes((200, 210, 220), fmt="JPEG")
+    run_id = "test_raw_photo_preview"
+    run_store.set(RunData(run_id=run_id, photo=cropped, raw_photo=raw))
+    client = TestClient(server.app)
+
+    try:
+        res_raw = client.get(f"/api/photo/raw/{run_id}")
+        assert res_raw.status_code == 200
+        assert res_raw.content == raw
+
+        run_store.set(RunData(run_id=run_id, photo=cropped, raw_photo=None))
+        res_fb = client.get(f"/api/photo/raw/{run_id}")
+        assert res_fb.status_code == 200
+        assert res_fb.content == cropped
+
+        res_404 = client.get("/api/photo/raw/nonexistent_run")
+        assert res_404.status_code == 404
+    finally:
+        run_store.remove(run_id)
+
+
+# Trích ảnh từ PDF giữ đủ khung gốc trong raw_photo thay vì bị cắt sẵn 29:38
+def test_extract_photo_with_raw_preserves_full_embedded_image():
+    import pymupdf as fitz
+
+    from services import portrait
+
+    buf = io.BytesIO()
+    Image.new("RGB", (240, 260), (40, 120, 200)).save(buf, format="PNG")
+    img_bytes = buf.getvalue()
+
+    with fitz.open() as doc:
+        page = doc.new_page(width=595, height=842)
+        page.insert_image(fitz.Rect(40, 40, 160, 170), stream=img_bytes)
+        pdf_bytes = doc.tobytes()
+
+    cropped, raw = portrait.extract_photo_with_raw(pdf_bytes, "cv.pdf")
+    assert cropped is not None and raw is not None
+    with Image.open(io.BytesIO(raw)) as raw_im:
+        assert raw_im.size == (240, 260)
+    with Image.open(io.BytesIO(cropped)) as crop_im:
+        assert abs(crop_im.width / crop_im.height - portrait.PHOTO_ASPECT) < 0.02
+
+

@@ -29,10 +29,15 @@ services:
       # Hàng đợi
       - RENDER_MAX_CONCURRENT=2
       - EXTRACT_MAX_CONCURRENT=2
-      # Dịch máy offline hai chiều: Opus-MT vi-en (CC-BY 4.0) + en-vi (Apache-2.0). Không dùng NLLB-200 (CC-BY-NC: cấm thương mại)
+      # Dịch máy offline hai chiều: ưu tiên EnViT5 (OpenRAIL, một mô hình hai chiều); thiếu thư mục thì dùng Opus-MT
+      # vi-en (CC-BY 4.0) + en-vi (Apache-2.0). Không dùng NLLB-200 (CC-BY-NC: cấm thương mại)
       - CV_TRANSLATOR=nmt
+      - TRANSLATE_T5_MODEL_DIR=data/models/envit5
       - TRANSLATE_MODEL_DIR=data/models/opus-mt-vi-en
       - TRANSLATE_MODEL_DIR_EN_VI=data/models/opus-mt-en-vi
+      # Đọc lại chữ CV ảnh bằng VietOCR (onnxruntime + numpy); thiếu thư mục mô hình thì tự tắt, chỉ dùng Tesseract
+      - OCR_LINE_MODEL_DIR=data/models/vietocr
+      - OCR_LINE_THREADS=2
       # Tự xoá PDF sau N ngày (0 = không xoá)
       - OUTPUT_RETENTION_DAYS=30
       - TRUSTED_PROXY_HEADERS=1

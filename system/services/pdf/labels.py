@@ -58,6 +58,16 @@ def _term_map(lang: str) -> dict[str, str]:
     return table
 
 
+# Bảng tiêu đề mục cụ thể: tiêu đề ở ngôn ngữ kia -> tiêu đề ở ngôn ngữ xuất (cặp đầu tiên thắng)
+@lru_cache(maxsize=2)
+def _title_pairs(lang: str) -> dict[str, str]:
+    to, frm = _INDEX[lang], 1 - _INDEX[lang]
+    table: dict[str, str] = {}
+    for pair in _labels().get("section_title_pairs", {}).get("pairs", []):
+        table.setdefault(_term_key(pair[frm]), pair[to])
+    return table
+
+
 # Dịch một nhãn ngắn nếu nó là thuật ngữ ở ngôn ngữ kia
 def translate_term(text: str | None, lang: str) -> str | None:
     """'Nữ' -> 'Female' (lang='en'); '5 năm' -> '5 years'; chữ không có trong bảng -> giữ nguyên."""
@@ -75,13 +85,17 @@ def translate_term(text: str | None, lang: str) -> str | None:
 
 # Dịch tiêu đề mục chuẩn nếu đang ở ngôn ngữ kia
 def translate_title(title: str, lang: str) -> str:
-    """'KINH NGHIỆM LÀM VIỆC' -> 'WORK EXPERIENCE' (lang='en'). Giữ kiểu IN HOA của tiêu đề gốc."""
+    """'KINH NGHIỆM LÀM VIỆC' -> 'WORK EXPERIENCE' (lang='en'). Giữ kiểu IN HOA của tiêu đề gốc.
+    Tiêu đề cụ thể có trong [section_title_pairs] ('CHỨNG CHỈ' -> 'CERTIFICATES') tra trước tên chuẩn của nhóm."""
+    pair = _title_pairs(lang).get(_term_key(title)) if lang in PDF_LANGS else None
+    if pair:
+        return pair.upper() if title.isupper() else pair
     hit = rulebook.match_heading(title)
     names = _labels()["section_titles"].get(hit[0]) if hit else None
     if not names or lang not in PDF_LANGS:
         return title
-    # Nếu là summary (như Giới thiệu, About me), luôn trả về tiêu đề chuẩn của ngôn ngữ đích
-    if hit[0] == "summary":
+    # Giới thiệu / Mục tiêu nghề nghiệp: luôn trả về tiêu đề chuẩn của ngôn ngữ đích (2 tên cố định)
+    if hit[0] in ("summary", "objective"):
         name = names[_INDEX[lang]]
         return name.upper() if title.isupper() else name
     if hit[2] == lang:

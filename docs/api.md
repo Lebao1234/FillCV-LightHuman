@@ -133,6 +133,9 @@ Các mã chỉ xuất hiện trong log (không trả cho giao diện): `RENDER_T
       },
       "has_photo": true,
       "photo_url": "/api/photo/preview/run_20261119_153000_abc123",
+      "photo_b64": "data:image/jpeg;base64,...",
+      "raw_photo_url": "/api/photo/raw/run_20261119_153000_abc123",
+      "raw_photo_b64": "data:image/jpeg;base64,...",
       "warnings": [
         {"path": "sections[0]", "message": "Tiêu đề mục chưa rõ ràng"}
       ],
@@ -388,7 +391,7 @@ Các mã chỉ xuất hiện trong log (không trả cho giao diện): `RENDER_T
 * **Mã lỗi:** `400 Bad Request` nếu file không phải ảnh hợp lệ hoặc không cắt được.
 
 ### 6.2. Lấy ảnh chân dung của phiên
-* **Endpoint:** `GET /api/photo/preview/{run_id}`
+* **Endpoint:** `GET /api/photo/preview/{run_id}` (ảnh đã cắt) và `GET /api/photo/raw/{run_id}` (ảnh gốc chưa cắt trích từ CV)
 * **Response `200 OK`:** `image/jpeg` (hoặc `image/png` nếu ảnh gốc dạng PNG)
 * **Mã lỗi:** `404 Not Found` nếu phiên chưa có ảnh chân dung.
 

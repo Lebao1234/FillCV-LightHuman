@@ -233,6 +233,26 @@ def ocr_min_confidence() -> int:
     return _env_int("OCR_MIN_CONFIDENCE", 50)
 
 
+# Bật/tắt đọc lại chữ từng dòng bằng VietOCR sau Tesseract
+def ocr_line_model_enabled() -> bool:
+    """OCR_LINE_MODEL=0 để tắt (chỉ dùng chữ của Tesseract). Mặc định bật khi có mô hình ở OCR_LINE_MODEL_DIR."""
+    return os.getenv("OCR_LINE_MODEL", "1").strip().lower() not in {"0", "false", "no", "off"}
+
+
+# Thư mục mô hình VietOCR đã chuyển đổi (cnn.onnx, transformer.npz, vocab.json)
+def ocr_line_model_dir() -> Path:
+    """OCR_LINE_MODEL_DIR; mặc định data/models/vietocr. Tạo bằng scripts/convert_vietocr.py.
+    Không có thư mục / thiếu onnxruntime thì tự tắt, app chỉ dùng Tesseract như trước."""
+    return _env_path("OCR_LINE_MODEL_DIR", REPO_ROOT / "data" / "models" / "vietocr")
+
+
+# Số luồng CPU cho phần CNN của VietOCR (onnxruntime)
+def ocr_line_threads() -> int:
+    """OCR_LINE_THREADS; mặc định 2 (bằng số CPU cấp cho container app). Đặt nhiều hơn số CPU thật thì các luồng
+    tranh nhau và chậm hẳn (đo: 6 luồng trên 2 CPU chậm gấp ~4 lần)."""
+    return max(1, _env_int("OCR_LINE_THREADS", 2))
+
+
 # Bộ trích xuất CV đang dùng (services/extraction/base.BACKENDS)
 def extractor_name() -> str:
     """Tên bộ trích xuất CV. CV_EXTRACTOR (biến môi trường); mặc định "rules" (đọc PDF theo luật).
@@ -252,6 +272,16 @@ def translate_model_dir() -> Path:
     """Thư mục mô hình dịch Việt -> Anh (CTranslate2). TRANSLATE_MODEL_DIR; mặc định data/models/opus-mt-vi-en.
     Mô hình NLLB-200 (hai chiều) cũng đặt ở đây được, nhưng giấy phép CC-BY-NC 4.0 cấm dùng thương mại."""
     return _env_path("TRANSLATE_MODEL_DIR", REPO_ROOT / "data" / "models" / "opus-mt-vi-en")
+
+
+# Thư mục mô hình dịch hai chiều EnViT5 (ưu tiên hơn Opus-MT khi có)
+def translate_t5_model_dir() -> Path | None:
+    """Thư mục mô hình EnViT5 (VietAI/envit5-translation, OpenRAIL) đã chuyển sang CTranslate2 (model.bin + spiece.model):
+    một mô hình dịch cả hai chiều, tốt hơn Opus-MT rõ rệt. TRANSLATE_T5_MODEL_DIR; mặc định data/models/envit5.
+    Thiếu mô hình -> dùng Opus-MT như cũ. Đặt "off" để buộc dùng Opus-MT."""
+    if os.getenv("TRANSLATE_T5_MODEL_DIR", "").strip().lower() in {"off", "none", "0"}:
+        return None
+    return _env_path("TRANSLATE_T5_MODEL_DIR", REPO_ROOT / "data" / "models" / "envit5")
 
 
 # Thư mục mô hình dịch chiều Anh -> Việt (Opus-MT en-vi)

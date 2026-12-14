@@ -3,7 +3,7 @@ from api.routes.common import RateLimiter
 from api.routes.common import render_message as _render_message
 from api.routes.cv import extract_cv, translate_cv, validate_cv
 from api.routes.pdf import apply_header_footer, build_pdf, download_pdf, get_pdf_status
-from api.routes.photo import crop_photo, delete_photo, preview_photo
+from api.routes.photo import crop_photo, delete_photo, preview_photo, preview_raw_photo
 from api.routes.preview import (
     preview_original_file,
     preview_original_info,
@@ -33,6 +33,7 @@ __all__ = [
     "preview_pdf_info",
     "preview_pdf_page",
     "preview_photo",
+    "preview_raw_photo",
     "translate_cv",
     "validate_cv",
 ]

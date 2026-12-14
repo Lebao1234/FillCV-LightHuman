@@ -41,9 +41,10 @@ ROUND_AVATAR_CORNER_INSET = 0.04          # lùi vào 4% khi xét góc (tránh v
 ROUND_AVATAR_TRANSPARENT_ALPHA = 32       # alpha <= 32 coi là trong suốt
 ROUND_AVATAR_SHRINK = 0.98                # thu khung trong elip thêm 2% cho chắc không chạm viền
 PHOTO_MAX_WIDTH_PX = 600                  # ảnh chân dung lưu tối đa 600px rộng
+RAW_PHOTO_MAX_WIDTH_PX = 1200             # ảnh gốc trích từ CV giữ tới 1200px để cắt nét trên giao diện
 PHOTO_JPEG_QUALITY = 90
 PORTRAIT_ASPECT = (1.05, 1.9)             # cao/rộng của ảnh dọc — chỉ nhận khi KHÔNG tìm thấy mặt
-ACCEPTED_ASPECT = (0.7, 1.9)              # cao/rộng chấp nhận (vuông, tròn, dọc)
+ACCEPTED_ASPECT = (0.55, 2.4)             # cao/rộng chấp nhận (vuông, tròn, dọc, toàn thân)
 BACKGROUND_IMAGE_PAGE_RATIO = 0.35        # ảnh hiển thị > 35% diện tích trang = ảnh nền / trang scan
 EMBEDDED_IMAGE_MIN_PX = 80                # ảnh nhúng nhỏ hơn 80px -> icon
 PHOTO_DISPLAY_MIN_PT = 40                 # ảnh hiển thị nhỏ hơn 40pt -> icon
@@ -205,21 +206,21 @@ def _prepare_portrait_rgb(
 
 
 # Thu nhỏ ảnh vừa chiều rộng tối đa (nếu vượt) và nén ra JPEG chuẩn CV
-def _encode_portrait_jpeg(im: Image.Image) -> bytes:
-    """Giữ tỉ lệ hiện có của ảnh, giới hạn chiều rộng tối đa PHOTO_MAX_WIDTH_PX và xuất bytes JPEG."""
-    if im.width > PHOTO_MAX_WIDTH_PX:
-        new_h = max(1, round(im.height * PHOTO_MAX_WIDTH_PX / im.width))
-        im = im.resize((PHOTO_MAX_WIDTH_PX, new_h), Image.LANCZOS)
+def _encode_portrait_jpeg(im: Image.Image, max_width: int = PHOTO_MAX_WIDTH_PX) -> bytes:
+    """Giữ tỉ lệ hiện có của ảnh, giới hạn chiều rộng tối đa và xuất bytes JPEG."""
+    if im.width > max_width:
+        new_h = max(1, round(im.height * max_width / im.width))
+        im = im.resize((max_width, new_h), Image.LANCZOS)
     out = io.BytesIO()
     im.save(out, "JPEG", quality=PHOTO_JPEG_QUALITY)
     return out.getvalue()
 
 
 # Chuẩn hoá ảnh đã được người dùng tự cắt trên giao diện (không tự cắt lại theo khuôn mặt)
-def normalize_portrait(img_bytes: bytes) -> bytes:
-    """Chuẩn hoá ảnh chân dung do người dùng tự chọn khung cắt trên giao diện thành JPEG nền trắng."""
+def normalize_portrait(img_bytes: bytes, max_width: int = PHOTO_MAX_WIDTH_PX) -> bytes:
+    """Chuẩn hoá ảnh chân dung thành JPEG nền trắng, giữ nguyên toàn bộ khung ảnh."""
     im, _ = _prepare_portrait_rgb(img_bytes, detect_round=False)
-    return _encode_portrait_jpeg(im)
+    return _encode_portrait_jpeg(im, max_width=max_width)
 
 
 # Cắt ảnh chân dung 29:38
@@ -243,9 +244,9 @@ def crop_portrait(img_bytes: bytes) -> bytes:
     return _encode_portrait_jpeg(im.crop(box))
 
 
-# Chọn ảnh chân dung tốt nhất trong danh sách ứng viên
-def _pick_photo(candidates: list[tuple[bytes, float, int]]) -> bytes | None:
-    """Ưu tiên ảnh có khuôn mặt hoặc avatar tròn; không thấy mặt thì chỉ nhận ảnh dọc để tránh logo/QR."""
+# Chọn ảnh chân dung tốt nhất và trả kèm bản gốc chưa cắt để người dùng tự căn chỉnh
+def _pick_photo_with_raw(candidates: list[tuple[bytes, float, int]]) -> tuple[bytes | None, bytes | None]:
+    """Ưu tiên ảnh có khuôn mặt hoặc avatar tròn; trả về (ảnh cắt 29:38, ảnh gốc đủ khung)."""
     best = None
     for data, ratio, priority in candidates:
         try:
@@ -262,12 +263,20 @@ def _pick_photo(candidates: list[tuple[bytes, float, int]]) -> bytes | None:
         score = (has_face, has_round, priority, im.width * im.height)
         if best is None or score > best[0]:
             best = (score, data)
-    return crop_portrait(best[1]) if best else None
+    if not best:
+        return None, None
+    return crop_portrait(best[1]), normalize_portrait(best[1], max_width=RAW_PHOTO_MAX_WIDTH_PX)
 
 
-# Lấy ảnh chân dung từ PDF
-def extract_photo_from_pdf(pdf_bytes: bytes) -> bytes | None:
-    """Tìm ảnh chân dung trong PDF gốc (lọc icon/ảnh nền, hỗ trợ PDF scan trang 1)."""
+# Chọn ảnh chân dung tốt nhất trong danh sách ứng viên
+def _pick_photo(candidates: list[tuple[bytes, float, int]]) -> bytes | None:
+    """Ưu tiên ảnh có khuôn mặt hoặc avatar tròn; không thấy mặt thì chỉ nhận ảnh dọc để tránh logo/QR."""
+    return _pick_photo_with_raw(candidates)[0]
+
+
+# Lấy ảnh chân dung (cả bản cắt 29:38 và bản gốc) từ PDF
+def extract_photo_from_pdf_with_raw(pdf_bytes: bytes) -> tuple[bytes | None, bytes | None]:
+    """Tìm ảnh chân dung trong PDF gốc, trả về (ảnh cắt 29:38, ảnh gốc chưa cắt)."""
     import pymupdf as fitz
 
     candidates, has_scanned_page = [], False
@@ -301,26 +310,39 @@ def extract_photo_from_pdf(pdf_bytes: bytes) -> bytes | None:
                         log_error(log, "PHOTO_SMASK_FAILED", "Không ghép được lớp trong suốt của ảnh (%s), dùng ảnh gốc",
                                   type(e).__name__, level=logging.WARNING)
                 candidates.append((pix.tobytes("png"), ratio, -page_no))
-        photo = _pick_photo(candidates)
+        photo, raw_photo = _pick_photo_with_raw(candidates)
         if photo is None and has_scanned_page:
             page_png = doc[0].get_pixmap(dpi=SCANNED_PAGE_DPI).tobytes("png")
-            photo = extract_photo_from_image(page_png)
-    return photo
+            photo, raw_photo = extract_photo_from_image_with_raw(page_png)
+    return photo, raw_photo
+
+
+# Lấy ảnh chân dung từ PDF
+def extract_photo_from_pdf(pdf_bytes: bytes) -> bytes | None:
+    """Tìm ảnh chân dung trong PDF gốc (lọc icon/ảnh nền, hỗ trợ PDF scan trang 1)."""
+    return extract_photo_from_pdf_with_raw(pdf_bytes)[0]
+
+
+# Lấy ảnh chân dung (cả bản cắt 29:38 và bản gốc) từ CV dạng ảnh
+def extract_photo_from_image_with_raw(img_bytes: bytes) -> tuple[bytes | None, bytes | None]:
+    """CV dạng ảnh (hoặc ảnh 1 trang PDF scan): chỉ trả vùng avatar quanh mặt, không trả toàn trang CV."""
+    with Image.open(io.BytesIO(img_bytes)) as orig_img:
+        im = ImageOps.exif_transpose(orig_img)
+    if _find_face(im) is None:
+        return None, None
+    cropped = crop_portrait(img_bytes)
+    return cropped, cropped
 
 
 # Lấy ảnh chân dung từ CV dạng ảnh
 def extract_photo_from_image(img_bytes: bytes) -> bytes | None:
     """CV dạng ảnh (hoặc ảnh 1 trang PDF scan): tìm khuôn mặt rồi cắt quanh mặt. Không có mặt -> None."""
-    with Image.open(io.BytesIO(img_bytes)) as orig_img:
-        im = ImageOps.exif_transpose(orig_img)
-    if _find_face(im) is None:
-        return None
-    return crop_portrait(img_bytes)
+    return extract_photo_from_image_with_raw(img_bytes)[0]
 
 
-# Lấy ảnh chân dung từ DOCX
-def extract_photo_from_docx(docx_bytes: bytes) -> bytes | None:
-    """Lấy ảnh chân dung trong DOCX (word/media/), chặn zip bomb theo kích thước giải nén."""
+# Lấy ảnh chân dung (cả bản cắt 29:38 và bản gốc) từ DOCX
+def extract_photo_from_docx_with_raw(docx_bytes: bytes) -> tuple[bytes | None, bytes | None]:
+    """Lấy ảnh chân dung trong DOCX (word/media/), trả về (ảnh cắt 29:38, ảnh gốc chưa cắt)."""
     candidates = []
     total_read = 0
     with zipfile.ZipFile(io.BytesIO(docx_bytes)) as z:
@@ -343,23 +365,35 @@ def extract_photo_from_docx(docx_bytes: bytes) -> bytes | None:
                 continue
             if w >= EMBEDDED_IMAGE_MIN_PX and h >= EMBEDDED_IMAGE_MIN_PX and ACCEPTED_ASPECT[0] <= h / w <= ACCEPTED_ASPECT[1]:
                 candidates.append((data, h / w, 0))
-    return _pick_photo(candidates)
+    return _pick_photo_with_raw(candidates)
+
+
+# Lấy ảnh chân dung từ DOCX
+def extract_photo_from_docx(docx_bytes: bytes) -> bytes | None:
+    """Lấy ảnh chân dung trong DOCX (word/media/), chặn zip bomb theo kích thước giải nén."""
+    return extract_photo_from_docx_with_raw(docx_bytes)[0]
+
+
+# Lấy ảnh chân dung (cả bản cắt 29:38 và bản gốc chưa cắt) theo loại file
+def extract_photo_with_raw(file_bytes: bytes, filename: str) -> tuple[bytes | None, bytes | None]:
+    """Lấy ảnh chân dung từ CV gốc theo loại file, trả (ảnh cắt 29:38, ảnh gốc chưa cắt)."""
+    ext = Path(filename).suffix.lower()
+    try:
+        if ext == ".pdf":
+            return extract_photo_from_pdf_with_raw(file_bytes)
+        if ext == ".docx":
+            return extract_photo_from_docx_with_raw(file_bytes)
+        if ext in IMAGE_EXTENSIONS:
+            return extract_photo_from_image_with_raw(file_bytes)
+    except Exception:
+        log_error(log, "PHOTO_EXTRACT_FAILED", "Lấy ảnh chân dung thất bại (file .%s) — hồ sơ tiếp tục không có ảnh",
+                  ext.lstrip("."))
+        return None, None
+    return None, None
 
 
 # Lấy ảnh chân dung theo loại file
 def extract_photo(file_bytes: bytes, filename: str) -> bytes | None:
     """Lấy ảnh chân dung từ CV gốc theo loại file. Lỗi bất kỳ -> None (không chặn luồng làm hồ sơ)."""
-    ext = Path(filename).suffix.lower()
-    try:
-        if ext == ".pdf":
-            return extract_photo_from_pdf(file_bytes)
-        if ext == ".docx":
-            return extract_photo_from_docx(file_bytes)
-        if ext in IMAGE_EXTENSIONS:
-            return extract_photo_from_image(file_bytes)
-    except Exception:
-        log_error(log, "PHOTO_EXTRACT_FAILED", "Lấy ảnh chân dung thất bại (file .%s) — hồ sơ tiếp tục không có ảnh",
-                  ext.lstrip("."))
-        return None
-    return None
+    return extract_photo_with_raw(file_bytes, filename)[0]
 

@@ -14,3 +14,4 @@ numpy==2.5.4                 # render.py dùng trực tiếp khi tìm khuôn m�
 tzdata==2026.5               # Windows không có sẵn dữ liệu múi giờ cho zoneinfo ("Asia/Ho_Chi_Minh")
 ctranslate2==4.9.1           # dịch máy offline vi->en (CPU, int8); mô hình đặt ở data/models, xem docs/dich-may-offline.md
 sentencepiece==0.2.3         # tách từ cho mô hình Opus-MT / VinAI / NLLB-200
+onnxruntime==1.32.0          # đọc lại chữ CV ảnh bằng VietOCR (phần CNN); mô hình ở data/models/vietocr, xem docs/specs/vietocr-doc-lai-dong.md

@@ -25,7 +25,9 @@ _POINT = (rf"(?:(?:ngày\s*)?\d{{1,2}}\s*[/.\-]\s*\d{{1,2}}\s*[/.\-]\s*{_YEAR}"
           rf"|{_YEAR})")
 _PRESENT = r"(?:đến\s+nay|tới\s+nay|hiện\s+tại|hiện\s+nay|nay|present|now|current|today|hiện\s+giờ|đến)"
 _SEP = r"\s*(?:-|–|—|~|->|→|đến|tới|to|until)\s*"
-_RANGE = re.compile(rf"(?:từ\s+|from\s+)?(?P<a>{_POINT}){_SEP}(?P<b>{_POINT}|{_PRESENT})(?![\w/])",
+# Không có chữ/số liền trước: chữ cái cuối tên công ty không được thành tiền tố "T" (tháng) của ngày
+# ("Công ty Tinasoft<Tab>06/2024" -> "t 06/2024"; "VNPT-IT<Tab>02/2024" -> "T 02/2024")
+_RANGE = re.compile(rf"(?<![\w/])(?:từ\s+|from\s+)?(?P<a>{_POINT}){_SEP}(?P<b>{_POINT}|{_PRESENT})(?![\w/])",
                     re.IGNORECASE)
 _SINGLE = re.compile(rf"(?<![\w/])(?P<a>{_POINT})(?![\w/])", re.IGNORECASE)
 _PRESENT_RE = re.compile(rf"^{_PRESENT}$", re.IGNORECASE)

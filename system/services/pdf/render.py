@@ -53,10 +53,9 @@ def today_vn() -> date:
 def build_filename(position: str, full_name: str, d: date | None = None, lang: str = "vi") -> str:
     """'LH - CV <Vị trí> - <Họ tên> - <ddmmyyyy>.pdf', không dấu. Bản tiếng Anh thêm hậu tố ' - EN'."""
     d = d or today_vn()
-    return (
-        f"LH - CV {sanitize_filename_part(position)} - {sanitize_filename_part(full_name)} - "
-        f"{d:%d%m%Y}{labels.texts(lang)['file_suffix']}.pdf"
-    )
+    # Chưa có vị trí -> "LH - CV - <Họ tên>" (không để hai dấu cách: tiêu đề PDF bị gộp cách nên lệch tên file)
+    head = " ".join(p for p in ("LH - CV", sanitize_filename_part(position)) if p)
+    return f"{head} - {sanitize_filename_part(full_name)} - {d:%d%m%Y}{labels.texts(lang)['file_suffix']}.pdf"
 
 
 # Đổi bytes thành data URI dùng nhúng ảnh vào HTML template

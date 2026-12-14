@@ -21,6 +21,7 @@ class RunData:
     original_name: str = ""
     original_pdf_bytes: bytes | None = None
     photo: bytes | None = None
+    raw_photo: bytes | None = None
     pdf_bytes: bytes | None = None
     pdf_name: str = ""
     pdf_cv: dict[str, Any] | None = None
@@ -46,7 +47,13 @@ class RunData:
             + len(self.redacted_original_bytes or b"")
             + sum(len(v[0]) for v in self.hf_cache.values())
         )
-        return len(self.original_bytes or b"") + len(self.pdf_bytes or b"") + len(self.photo or b"") + cached
+        return (
+            len(self.original_bytes or b"")
+            + len(self.pdf_bytes or b"")
+            + len(self.photo or b"")
+            + len(self.raw_photo or b"")
+            + cached
+        )
 
 
 # Kho lưu trữ các phiên xử lý CV trong bộ nhớ (có giới hạn số phiên, tổng MB và TTL)
@@ -121,8 +128,9 @@ class RunStore:
     def clear_photo(self, run_id: str) -> bool:
         with self._lock:
             run = self._runs.get(run_id)
-            if run and run.photo is not None:
+            if run and (run.photo is not None or run.raw_photo is not None):
                 run.photo = None
+                run.raw_photo = None
                 return True
             return False
 

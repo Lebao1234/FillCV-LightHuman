@@ -25,7 +25,7 @@ export default function HomePage() {
     project, position, pdfLang, elapsedSeconds, summary, error, structureErrors, violations,
     handleSubmitCv, handleReset, isBusy, activeTab, setActiveTab, handleTabKeyDown, pdfData, pdfStatus,
     handleBuildPdf, runId, keepContact, formatMode = 'template', reviewed, setReviewed,
-    handleChangeLang, handleChangeKeepContact, handleCvChange, setProject, setPosition, photoUrl, setPhotoUrl,
+    handleChangeLang, handleChangeKeepContact, handleCvChange, setProject, setPosition, photoUrl, rawPhotoUrl, setPhotoUrl,
     handlePhotoChange, isDirty, savedAt, handleSaveEdits, handleRevert, translation, isTranslating,
     translateReport, translateError,
   } = useOutletContext()
@@ -73,6 +73,7 @@ export default function HomePage() {
               onChangePosition={setPosition}
               runId={runId}
               photoUrl={photoUrl}
+              rawPhotoUrl={rawPhotoUrl}
               onChangePhoto={handlePhotoChange || setPhotoUrl}
               isDirty={isDirty}
               isSaving={isBuildingPdf}

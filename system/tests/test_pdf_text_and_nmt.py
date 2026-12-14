@@ -377,3 +377,297 @@ def test_clean_cv_merges_wrapped_tag_lines_preserves_short_tags():
     assert cleaned["sections"][1]["tags"] == ["Python", "Excel", "SQL"]
 
 
+
+
+# Dấu chấm cuối câu không biến từ thường thành "tên công cụ": thẻ kỹ năng câu dài vẫn được dịch, PDF không lẫn hai thứ tiếng
+def test_tech_word_ignores_sentence_punctuation():
+    assert not nmt._tech_word("teamwork.")
+    assert not nmt._tech_word("(team)")
+    assert all(nmt._tech_word(w) for w in ["Node.js", "C++", "(SQL)", "MS", "v2.0,"])
+
+
+# EnViT5: tách câu (kể cả câu dính "environments.With"), IN HOA -> Hoa Đầu Từ, bỏ tiền tố ngôn ngữ và "Hãy" tự thêm
+def test_envit5_helpers():
+    assert nmt._t5_sentences("Learn fast. Adapt well") == ["Learn fast.", "Adapt well"]
+    assert nmt._t5_sentences("new environments.With experience") == ["new environments.", "With experience"]
+    assert nmt._t5_sentences("Node.js and C.P Group") == ["Node.js and C.P Group"]
+    assert nmt._t5_case("PAYROLL DEPARTMENT STAFF") == "Payroll Department Staff"
+    assert nmt._t5_case("SQL") == "SQL" and nmt._t5_case("Use SQL daily") == "Use SQL daily"
+    assert nmt._t5_clean("vi: Hãy làm việc với nhà cung cấp", "Work with suppliers", "vi") == "Làm việc với nhà cung cấp"
+    assert nmt._t5_clean("Hãy liên hệ", "Please contact", "vi") == "Hãy liên hệ"
+    assert nmt._t5_clean("en: Master Excel", "Thành thạo Excel", "en") == "Master Excel"
+
+
+# EnViT5 dịch từng câu với tiền tố nguồn rồi ghép lại đúng đoạn; thư mục có spiece.model được nhận là "t5"
+def test_envit5_engine_with_fake_model(tmp_path, monkeypatch):
+    class FakeSp:
+        def encode(self, text, out_type=str):
+            return text.split()
+
+        def decode(self, tokens):
+            return " ".join(tokens)
+
+    class FakeResult:
+        def __init__(self, tokens):
+            self.hypotheses = [tokens]
+
+    class FakeTranslator:
+        def translate_batch(self, sources, **_kw):
+            self.seen = sources
+            return [FakeResult(["vi:", *[t.upper() for t in s[1:-1]]]) for s in sources]
+
+    eng = nmt.T5Engine.__new__(nmt.T5Engine)
+    eng._sp, eng._translator = FakeSp(), FakeTranslator()
+    out = eng.translate(["Learn fast. Adapt well", "SOLVE ISSUES"], target="vi")
+    assert out == ["LEARN FAST. ADAPT WELL", "SOLVE ISSUES"]
+    assert [s[0] for s in eng._translator.seen] == ["en:", "en:", "en:"]
+    assert eng._translator.seen[2][1:3] == ["Solve", "Issues"]
+
+    (tmp_path / "model.bin").write_bytes(b"x")
+    (tmp_path / "spiece.model").write_bytes(b"x")
+    assert nmt.model_kind(tmp_path) == "t5"
+    monkeypatch.setenv("TRANSLATE_T5_MODEL_DIR", str(tmp_path))
+    assert nmt._t5_dir() == tmp_path
+    monkeypatch.setenv("TRANSLATE_T5_MODEL_DIR", "off")
+    assert nmt._t5_dir() is None
+
+
+# Mục DỰ ÁN: tên dự án (lưu ở "company") được dịch; tên song ngữ lấy vế đã đúng ngôn ngữ; mục kinh nghiệm giữ tên công ty
+def test_project_names_are_translated():
+    assert nmt._bilingual_pick("Hệ thống thi trực tuyến (Online Exam System)", "en") == "Online Exam System"
+    assert nmt._bilingual_pick("Hệ thống thi trực tuyến (Online Exam System)", "vi") == "Hệ thống thi trực tuyến"
+    assert nmt._bilingual_pick("Website bán bánh (ReactJS)", "en") is None
+    assert nmt._bilingual_pick("Website bán bánh (Spring Boot, MySQL)", "en") is None
+
+    class Fake:
+        name, targets = "fake", ("en", "vi")
+
+        def translate(self, texts, target="en"):
+            return [f"EN[{t}]" for t in texts]
+
+    cv = {"full_name": "Nguyễn Văn A", "sections": [
+        {"type": "experience", "title": "KINH NGHIỆM LÀM VIỆC", "jobs": [{"company": "Công ty Cổ phần Alpha", "role": ""}]},
+        {"type": "experience", "title": "DỰ ÁN", "jobs": [
+            {"company": "Website hệ thống bán bánh ngọt", "role": ""},
+            {"company": "Hệ thống thi trực tuyến (Online Exam System)", "role": ""}]}]}
+    nmt.set_engine(Fake())
+    try:
+        out = nmt.translate_cv(cv, "en").cv
+    finally:
+        nmt.set_engine(None)
+    assert out["sections"][0]["jobs"][0]["company"] == "Alpha Joint Stock Company"
+    assert out["sections"][1]["jobs"][0]["company"] == "EN[Website hệ thống bán bánh ngọt]"
+    assert out["sections"][1]["jobs"][1]["company"] == "Online Exam System"
+
+
+# Mô hình viết số thành chữ ("3 năm" -> "three years", "tháng 2" -> "February") vẫn đạt; số bịa thêm/sai thì không
+def test_spelled_numbers_pass_the_number_check():
+    src = "Doanh thu đạt hơn 40 triệu trong vòng 3 năm vừa qua"
+    out = nmt._digits_back("Revenue reached over 40 million in the last three years.", src)
+    assert out == "Revenue reached over 40 million in the last 3 years."
+    assert nmt.check_translation(src, out) == (True, "")
+    assert nmt.check_translation("Doanh thu hơn 13 triệu trong tháng 2 năm 2025", "Revenue over 13 million in February 2025")[0]
+    assert nmt.check_translation("Làm việc hơn 1 năm tại công ty", "Worked for over a year at the company")[0]
+    assert nmt.check_translation("Over a year since May 2024", "Hơn 1 năm kể từ tháng 5 năm 2024", "vi")[0]
+    assert not nmt.check_translation("Quản lý 5 người", "Managed 6 people")[0]
+    assert not nmt.check_translation("Quản lý 5 người", "Managed 5 people in 2020")[0]
+    assert not nmt.check_translation("Quản lý nhóm", "Managed a team of 3")[0]
+    assert nmt._digits_back("Managed five people", "Quản lý nhóm") == "Managed five people"   # bản gốc không có số 5
+
+
+# Tên đơn vị kiểu mô tả + thương hiệu viết HOA được dịch, thương hiệu phải giữ nguyên; tên riêng thuần Việt giữ nguyên
+def test_descriptive_company_name_is_translated_keeping_brand():
+    assert nmt._descriptive_company("Hệ thống cho thuê phòng GOHOME")
+    assert not nmt._descriptive_company("Nhà hàng Hương Sen")
+    assert not nmt._descriptive_company("HỆ THỐNG CHO THUÊ PHÒNG GOHOME")
+
+    answers = {"Hệ thống cho thuê phòng GOHOME": "GOHOME Room Rental System", "Chuỗi cửa hàng BMART": "Store chain"}
+
+    class Fake:
+        name, targets = "fake", ("en", "vi")
+
+        def translate(self, texts, target="en"):
+            return [answers.get(t, t) for t in texts]
+
+    # Dịch hồ sơ chỉ có một công ty, trả tên công ty sau khi dịch
+    def company(name):
+        cv = {"full_name": "Nguyễn Văn A", "sections": [
+            {"type": "experience", "title": "KINH NGHIỆM LÀM VIỆC", "jobs": [{"company": name, "role": ""}]}]}
+        nmt.set_engine(Fake())
+        try:
+            return nmt.translate_cv(cv, "en").cv["sections"][0]["jobs"][0]["company"]
+        finally:
+            nmt.set_engine(None)
+
+    assert company("Hệ thống cho thuê phòng GOHOME") == "GOHOME Room Rental System"
+    assert company("Chuỗi cửa hàng BMART") == "Chuỗi cửa hàng BMART"        # bản dịch mất thương hiệu -> giữ gốc
+    assert company("Nhà hàng Hương Sen") == "Nhà hàng Hương Sen"
+
+
+# Tiêu đề mục cụ thể ("CHỨNG CHỈ") không bị đổi thành tên chuẩn của nhóm ("EDUCATION")
+def test_specific_section_titles_keep_their_meaning():
+    from services.pdf import labels
+    assert labels.translate_title("CHỨNG CHỈ", "en") == "CERTIFICATES"
+    assert labels.translate_title("Khóa học", "en") == "Courses"
+    assert labels.translate_title("Certifications", "vi") == "Chứng chỉ"
+    assert labels.translate_title("TRÌNH ĐỘ HỌC VẤN", "en") == "EDUCATION"
+
+
+# Năm nằm riêng một dòng phía trên nội dung được nối vào dòng sau; dấu "- " mô hình tự thêm bị bỏ
+def test_bare_year_bullet_and_model_added_dash():
+    from services.extraction.rules.content import _join_bare_years
+    assert _join_bare_years(["2025", "Nhân viên ưu tú", "2017 Top 50 Booker Club"]) == [
+        "2025 Nhân viên ưu tú", "2017 Top 50 Booker Club"]
+    assert _join_bare_years(["**2019 – 2021**", "Giải nhất"]) == ["**2019 – 2021** Giải nhất"]
+    assert _join_bare_years(["Giải nhất", "2025"]) == ["Giải nhất", "2025"]          # năm cuối mục giữ nguyên
+    assert _join_bare_years(["2020", "2021", "Giải nhì"]) == ["2020", "2021 Giải nhì"]
+    assert nmt._t5_clean("en: - To make periodic reports.", "Thực hiện báo cáo định kỳ.", "en") == "To make periodic reports."
+    assert nmt._t5_clean("- Kiểm thử", "- Testing", "vi") == "- Kiểm thử"
+
+
+# Câu đưa vào EnViT5 được viết lại cho rõ nghĩa; số thứ tự "first" thay cho số 1 vẫn đạt kiểm tra số liệu
+def test_t5_source_rewrites_and_ordinals():
+    assert nmt._t5_source("Là sinh viên, em mong muốn") == "Là sinh viên, tôi mong muốn"
+    assert nmt._t5_source("Em là sinh viên năm nhất") == "Tôi là sinh viên năm thứ nhất"
+    assert nmt._t5_source("Gắn kết anh chị em đồng nghiệp") == "Gắn kết anh chị em đồng nghiệp"
+    assert nmt._t5_source("Điểm GPA kỳ 1: 3.1/4.0") == "Điểm GPA học kỳ 1: 3.1/4.0"
+    assert nmt._t5_source("GPA học kỳ 2") == "GPA học kỳ 2"
+    assert nmt.check_translation("Điểm GPA kỳ 1 năm nhất: 3.1/4.0",
+                                 "GPA of the first semester of the first year: 3.1/4.0")[0]
+    assert nmt.glossary_lookup_to("Du lịch", "en") == "Travel"
+
+
+# Mục gạch đầu dòng: hai ý dính nhau ".- " được tách, dòng chỉ là tên miền (dấu trang tạo CV) bị bỏ
+def test_bullets_split_inline_dash_and_drop_bare_domain():
+    from services.extraction.rules.content import _BARE_DOMAIN_RE, _INLINE_DASH_RE
+    assert _INLINE_DASH_RE.split("Học hỏi trong môi trường năng động.- Tìm kiếm cơ hội.") == [
+        "Học hỏi trong môi trường năng động.", "Tìm kiếm cơ hội."]
+    assert _INLINE_DASH_RE.split("GPA 3.1/4.0 - khá") == ["GPA 3.1/4.0 - khá"]
+    assert _BARE_DOMAIN_RE.match("Viec3s.comb") and _BARE_DOMAIN_RE.match("www.topcv.vn")
+    assert not _BARE_DOMAIN_RE.match("Đọc sách") and not _BARE_DOMAIN_RE.match("github.com/abc")
+
+
+# Đang học ("2025 – nay", năm kết thúc trong tương lai) không lập ô trình độ "Cử nhân"; OCR "QUÁN TRỊ" -> "QUẢN TRỊ"
+def test_ongoing_study_has_no_degree_stat_and_ocr_pair_fix():
+    from services.extraction.rules import analysis, ocr
+    edu = lambda period: {"sections": [{"type": "education", "education": [
+        {"title": "Quản trị kinh doanh", "detail": "Đại học Bách khoa", "period": period}]}]}
+    assert analysis.highest_degree(edu("2025 – nay")) is None
+    assert analysis.highest_degree(edu("2024 – 2099")) is None
+    assert analysis.highest_degree(edu("2015 – 2019")) == "Cử nhân"
+    w = lambda t: {"text": t}
+    assert ocr._fix_pair(w("QUÁN"), w("TRỊ"))["text"] == "QUẢN"
+    assert ocr._fix_pair(w("Quán"), w("trị"))["text"] == "Quản"
+    assert ocr._fix_pair(w("quán"), w("cà"))["text"] == "quán"
+
+
+# Chức danh ghép " - " dịch từng vế, giữ dấu ngăn; gạch nối "First - year" do mô hình tạo được gộp lại
+def test_target_title_translated_part_by_part():
+    assert nmt._t5_clean("First - year student", "Sinh viên năm nhất", "en") == "First-year student"
+    assert nmt._t5_clean("End - to - end", "End - to - end", "en") == "End - to - end"
+
+    class Fake:
+        name, targets = "fake", ("en", "vi")
+
+        def translate(self, texts, target="en"):
+            return [{"Sinh viên năm nhất": "First-Year Student", "Quản trị kinh doanh": "Business Administration"}
+                    .get(t, t) for t in texts]
+
+    nmt.set_engine(Fake())
+    try:
+        out = nmt.translate_cv({"full_name": "A", "target_title": "Sinh viên năm nhất - Quản trị kinh doanh",
+                                "sections": []}, "en").cv
+    finally:
+        nmt.set_engine(None)
+    assert out["target_title"] == "First-Year Student - Business Administration"
+
+
+# Thang điểm "(3/5)" và mốc thời gian đầu đoạn không đưa vào mô hình; chữ viết tắt ngành y được viết đầy đủ
+def test_rating_and_leading_period_are_kept_and_abbreviations_expanded():
+    assert nmt._protect_edges("Tiếng Anh (3/5)") == ("", "Tiếng Anh", " (3/5)")
+    assert nmt._protect_edges("03/2023 - 05/2026, THÀNH TÍCH & KPI") == ("03/2023 - 05/2026, ", "THÀNH TÍCH & KPI", "")
+    assert nmt._protect_edges("03/2023 - 05/2026") == ("", "03/2023 - 05/2026", "")
+    assert nmt._t5_source("BV Da Liễu, PKĐK Vigor") == "Bệnh viện Da Liễu, Phòng khám Đa khoa Vigor"
+    assert nmt._t5_source("Mong muốn phát triển") == "Tôi mong muốn phát triển"
+    assert nmt._t5_clean("Achievement & Kpi", "THÀNH TÍCH & KPI", "en") == "Achievement & KPI"
+
+    class Fake:
+        name, targets = "fake", ("en", "vi")
+
+        def translate(self, texts, target="en"):
+            return [{"Tiếng Anh": "English", "THÀNH TÍCH": "ACHIEVEMENTS"}.get(t, t) for t in texts]
+
+    cv = {"full_name": "A", "sections": [
+        {"type": "tags", "title": "NGOẠI NGỮ", "tags": ["Tiếng Anh (3/5)"]},
+        {"type": "bullets", "title": "HOẠT ĐỘNG", "bullets": ["03/2023 - 05/2026, THÀNH TÍCH"]}]}
+    nmt.set_engine(Fake())
+    try:
+        out = nmt.translate_cv(cv, "en").cv
+    finally:
+        nmt.set_engine(None)
+    assert out["sections"][0]["tags"] == ["English (3/5)"]
+    assert out["sections"][1]["bullets"] == ["03/2023 - 05/2026, ACHIEVEMENTS"]
+
+
+# PDF: chữ HOA đầu span đứng hơi xa chữ thường do font ("K|inh") không bị tách thành "K inh"
+def test_kerned_capital_is_not_split():
+    from services.extraction.rules import pdf_text
+    chars = [{"c": c, "bbox": (x0, 0, x1, 10)} for c, x0, x1 in
+             (("K", 0.0, 7.0), ("i", 7.4, 9.0), ("n", 9.0, 14.0), ("h", 14.0, 19.0))]
+    assert pdf_text._span_text({"chars": chars, "size": 11.25}) == "Kinh"
+
+
+# Mục còn ngoặc "(" chưa đóng: dòng sau dù trông như nhãn "Đức như:" vẫn nối vào mục đó
+def test_unclosed_parenthesis_continues_item():
+    from services.extraction.rules.content_base import logical_items
+    from services.extraction.rules.pdf_text import Line, Span
+    rows = ["• Quản lý khách hàng khu vực: ( Quận 3, 4, 5, Thủ", "Đức như: BV Bình Dân, BV Chợ Rẫy)", "• Phát triển 3 khách hàng mới"]
+    lines = []
+    for i, t in enumerate(rows):
+        ln = Line(t.lstrip("• "), [Span(t.lstrip("• "))], 40.0, 100.0 + i * 14, 300.0, 111.0 + i * 14, 0, 10.0)
+        ln.bullet = t.startswith("•")
+        lines.append(ln)
+    texts = [it.plain for it in logical_items(lines)]
+    assert texts[0] == "Quản lý khách hàng khu vực: ( Quận 3, 4, 5, Thủ Đức như: BV Bình Dân, BV Chợ Rẫy)"
+    assert len(texts) == 2
+
+
+# Tiếng Việt IN HOA / Hoa Đầu Từ đổi về viết thường kiểu câu trước khi dịch, giữ chữ viết tắt và thương hiệu
+def test_vietnamese_title_case_is_lowered_before_translation():
+    assert nmt._t5_case("Cử Nhân Kinh Doanh Xuất Bản Phẩm", "en") == "Cử nhân kinh doanh xuất bản phẩm"
+    assert nmt._t5_case("THÀNH TÍCH & KPI", "en") == "Thành tích và KPI"
+    assert nmt._t5_case("Hệ Thống Cho Thuê Phòng GOHOME", "en") == "Hệ thống cho thuê phòng GOHOME"
+    assert nmt._t5_case("Đại diện Kinh Doanh", "en") == "Đại diện Kinh Doanh"       # chưa đủ 3 từ hoa / không đều
+    assert nmt._t5_case("Dùng SQL hằng ngày", "en") == "Dùng SQL hằng ngày"
+
+
+# Gốc là chức danh viết HOA / Hoa Đầu Từ -> bản dịch ngắn cũng Hoa Đầu Từ (kể cả sau "/" và "-")
+def test_short_title_like_output_is_title_cased():
+    assert nmt._t5_clean("Talent acquisition lead", "Trưởng Nhóm Thu Hút Nhân Tài", "en") == "Talent Acquisition Lead"
+    assert nmt._t5_clean("senior recruiter/team leader", "CHUYÊN VIÊN TUYỂN DỤNG/TRƯỞNG NHÓM", "en") == \
+        "Senior Recruiter/Team Leader"
+    assert nmt._t5_clean("First-year student of business", "SINH VIÊN NĂM NHẤT", "en") == "First-Year Student of Business"
+    assert nmt._t5_clean("Seek work opportunities.", "Tìm kiếm cơ hội làm việc.", "en") == "Seek work opportunities."
+
+
+# Câu ngắn bị dịch ra chữ HOA vô nghĩa khi đi chung lô -> dịch lại riêng câu đó
+def test_shouting_output_is_retried_alone():
+    class FakeSp:
+        def encode(self, text, out_type=str):
+            return text.split()
+
+        def decode(self, tokens):
+            return " ".join(tokens)
+
+    class FakeTranslator:
+        def translate_batch(self, sources, **_kw):
+            alone = len(sources) == 1
+            return [type("R", (), {"hypotheses": [["en:", "First-Year", "Student"] if alone else ["en:", "FIRST-YEARS"]]})()
+                    if s[1:3] == ["Sinh", "viên"] else type("R", (), {"hypotheses": [["en:", "Other"]]})()
+                    for s in sources]
+
+    eng = nmt.T5Engine.__new__(nmt.T5Engine)
+    eng._sp, eng._translator = FakeSp(), FakeTranslator()
+    assert eng.translate(["Sinh viên giỏi", "Câu khác dài hơn"], target="en") == ["First-Year Student", "Other"]
+    assert nmt._shouting_output("en: FIRST-YEARS", "Sinh viên năm nhất")
+    assert not nmt._shouting_output("KPI", "KPI")

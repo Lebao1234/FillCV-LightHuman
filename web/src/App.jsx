@@ -51,6 +51,7 @@ export default function App() {
   const [violations, setViolations] = useState([])
   const [review, setReview] = useState(null)
   const [photoUrl, setPhotoUrl] = useState(null)
+  const [rawPhotoUrl, setRawPhotoUrl] = useState(null)
 
   // Xác nhận duyệt
   const [reviewed, setReviewed] = useState(false)
@@ -282,6 +283,7 @@ export default function App() {
         photoRef.current = data.photo_url || null
         photoB64Ref.current = data.photo_b64 || null
         setPhotoUrl(data.photo_url)
+        setRawPhotoUrl(data.raw_photo_b64 || data.raw_photo_url || data.photo_url || null)
         setOriginalName(data.original_filename)
         setProject(prj)
         setPosition(pos || data.cv.target_title || '')
@@ -440,6 +442,7 @@ export default function App() {
     photoRef.current = nextPhoto
     if (!nextPhoto) {
       photoB64Ref.current = null
+      setRawPhotoUrl(null)
     } else if (nextPhoto.startsWith('data:image/')) {
       photoB64Ref.current = nextPhoto
     }
@@ -502,6 +505,7 @@ export default function App() {
     photoRef.current = null
     photoB64Ref.current = null
     setPhotoUrl(null)
+    setRawPhotoUrl(null)
     setOriginalName('')
     setProject('')
     setPosition('')
@@ -553,7 +557,7 @@ export default function App() {
     structureErrors, violations, handleSubmitCv, handleReset, isBusy, activeTab, setActiveTab,
     handleTabKeyDown, pdfData, pdfStatus, handleBuildPdf, runId, keepContact, formatMode,
     reviewed, setReviewed, handleChangeLang, handleChangeKeepContact,
-    handleCvChange, handleSaveEdits, handleRevert, photoUrl, setPhotoUrl, handlePhotoChange, isDirty, savedAt,
+    handleCvChange, handleSaveEdits, handleRevert, photoUrl, rawPhotoUrl, setPhotoUrl, handlePhotoChange, isDirty, savedAt,
     translation: config?.translation, isTranslating, translateReport, translateError,
   }
 

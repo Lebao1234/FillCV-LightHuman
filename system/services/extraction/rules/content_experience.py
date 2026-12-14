@@ -54,6 +54,24 @@ def _is_anchor(it: Item) -> bool:
     return has_tab or looks_company or rest_reasonable
 
 
+# Ý items[b] nằm sát ý phía trên hơn hẳn ý ngay dưới (cùng trang): nó là dòng cuối của khối trên, không phải tiêu đề của
+# công việc bên dưới ("Phối hợp với frontend..." cách dòng trên 4pt, cách dòng "Công ty Tinasoft | 06/2024" 15pt)
+def _closer_to_previous(items: list, b: int) -> bool:
+    if b < 1 or b + 1 >= len(items):
+        return False
+    it, up, down = items[b], items[b - 1], items[b + 1]
+    if not (up.lines[-1].page == it.first.page == down.first.page):
+        return False
+    gap_up = it.first.y0 - up.lines[-1].y1
+    gap_down = down.first.y0 - it.lines[-1].y1
+    return gap_up >= 0 and gap_down > max(gap_up * 1.5, gap_up + 3)
+
+
+# Hai dòng cùng căn giữa (tâm ngang trùng nhau): CV thiết kế đặt chức danh căn giữa ngay trên dòng "Công ty | thời gian"
+def _centered_on(line: Line, anchor: Line) -> bool:
+    return abs((line.x0 + line.x1) / 2 - (anchor.x0 + anchor.x1) / 2) <= max(8.0, anchor.size * 1.5)
+
+
 # Một phần đầu công việc có vẻ là tên công ty không
 def _companyish(part: str, line: Line | None) -> bool:
     words = rulebook.rules()["experience"]["company_words"]
@@ -242,8 +260,8 @@ def build_experience(raw: RawSection, items: list[Item], today: date) -> Built |
             )
             if (
                 (it.bullet and not bullet_role) or long_name or label_of(it.plain)
-                or it.plain.endswith((":", ".", ";")) or b in used or _is_anchor(it)
-                or it.first.x0 > items[a].first.x0 + 8
+                or it.plain.endswith((":", ".", ";")) or b in used or _is_anchor(it) or _closer_to_previous(items, b)
+                or (it.first.x0 > items[a].first.x0 + 8 and not (is_role_line and _centered_on(it.first, items[a].first)))
                 or not (it.first.bold or it.first.upper or _companyish(it.plain, None) or is_role_line)
             ):
                 break

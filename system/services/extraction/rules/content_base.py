@@ -135,6 +135,10 @@ def logical_items(lines: list[Line], join_upper: bool = True) -> list[Item]:
                 if ln.bold or prev.bold
                 else full and close and not fresh and "\t" not in prev.text
             )
+            # Mục trước còn ngoặc "(" chưa đóng ("( Quận 3,4,5, Thủ" / "Đức như: BV ...") -> dòng sau vẫn thuộc mục đó
+            open_paren = items[-1].plain.count("(") > items[-1].plain.count(")")
+            if not cont and close and open_paren and not has_range(ln.text) and "\t" not in prev.text:
+                cont = True
             if not cont and close and not fresh and (lower_cont or quote_cont) and "\t" not in prev.text:
                 centered = abs((ln.x0 + ln.x1) - (prev.x0 + prev.x1)) <= 4 and abs(ln.x0 - prev.x0) > 2
                 cont = prev.text.rstrip().endswith(",") or centered or (items[-1].bullet and lower_cont and not prev_ends_punct)
