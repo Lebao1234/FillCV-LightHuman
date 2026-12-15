@@ -31,6 +31,9 @@ def rules() -> dict:
             for w in h.get(lang, []):
                 heading_index[norm(w)] = (key, h["type"], lang)
     data["_heading_index"] = heading_index
+    # Bảng tra bỏ hết dấu cách: tiêu đề chữ giãn cách bị tách lẻ từng chữ ("Kỹ n ă n g", "Cô n g V iệc")
+    data["_heading_compact"] = {k.replace(" ", ""): v for k, v in heading_index.items()}
+    data["_heading_spelled"] = {k.replace(" ", ""): k for k in heading_index}
     data["_removed_index"] = {norm(w): kind for kind, ws in data["removed_kind"].items() for w in ws}
     return data
 
@@ -61,10 +64,37 @@ def match_heading(text: str) -> tuple[str, str, str] | None:
     hit = _lookup(cleaned)
     if hit:
         return hit
+    # Chữ giãn cách bị tách/gộp sai dấu cách ("Kỹ n ă n g", "Cô n g V iệc", "Kỹnăng"): so khớp sau khi bỏ hết dấu
+    # cách — vẫn phải trùng NGUYÊN dòng với một tiêu đề nên không bắt nhầm câu thường
+    compact = norm(cleaned).replace(" ", "")
+    if compact and len(compact) <= 30:
+        hit = rules()["_heading_compact"].get(compact)
+        if hit:
+            return hit
     without_paren = re.sub(r"\s*\([^)]{1,30}\)\s*$", "", cleaned).strip()
     if without_paren and without_paren != cleaned:
         return _lookup(without_paren)
     return None
+
+
+# Đặt lại dấu cách cho tiêu đề chữ giãn cách theo từ khoá đã khớp: "Cô n g V iệc" -> "Công Việc", "Kỹnăng" -> "Kỹ năng"
+def respace_heading(text: str) -> str:
+    """Giữ nguyên chữ (dấu, hoa/thường), chỉ sửa dấu cách; không khớp từ khoá nào khi bỏ dấu cách thì trả nguyên."""
+    t = re.sub(r"\s+", " ", text or "").strip()
+    if not t or rules()["_heading_index"].get(norm(t)):
+        return t
+    spelled = rules()["_heading_spelled"].get(norm(t).replace(" ", ""))
+    if not spelled:
+        return t
+    out, pos = [], 0
+    for ch in t.replace(" ", ""):
+        base = norm(ch) if ch.isalnum() else ""
+        if base and pos < len(spelled) and spelled[pos] == " ":
+            out.append(" ")
+            pos += 1
+        out.append(ch)
+        pos += len(base)
+    return "".join(out)
 
 
 # Chữ chuẩn hoá có nằm trong danh sách từ khoá không (khớp nguyên cụm)

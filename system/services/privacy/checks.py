@@ -85,7 +85,8 @@ PATTERNS = {
     "Mạng xã hội": re.compile(
         rf"\b(?:{_SOCIAL_RE})(?:\s*[:：]|\s+[\-–]\s)\s*\S+",
         re.IGNORECASE),
-    "Ngày sinh đầy đủ": re.compile(r"\b\d{1,2}[/.\-]\d{1,2}[/.\-](?P<year>(?:19|20)\d{2})\b"),
+    # Cho phép MỘT dấu cách thừa trước dấu ngăn đầu ("28 -06-2003" của Canva); "01 - 03/2020" (khoảng thời gian) không khớp
+    "Ngày sinh đầy đủ": re.compile(r"\b\d{1,2} ?[/.\-]\d{1,2}[/.\-](?P<year>(?:19|20)\d{2})\b"),
 }
 
 # Đơn vị tiền/số lượng đứng ngay sau con số: "+12 345 678 VNĐ", "+2.000.000 USD", "+1 500 000 triệu".

@@ -6,7 +6,7 @@ import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import Field from '../Field.jsx'
 import { AddButton, AutoTextarea, IconButton, RowList } from './parts.jsx'
-import { focusAddedBlock } from './focusHelper.js'
+import { animateReorder, focusAddedBlock } from './focusHelper.js'
 
 // Các component chỉnh sửa tương ứng từng loại mục (EDITORS_BY_TYPE)
 
@@ -357,6 +357,7 @@ export function ExperienceSection({ section, onChange }) {
   const moveJob = (idx, direction) => {
     const targetIdx = idx + direction
     if (targetIdx < 0 || targetIdx >= jobs.length) return
+    animateReorder(jobsListRef.current, '.job-editor-card', idx, targetIdx)
     const newJobs = [...jobs]
     const [moved] = newJobs.splice(idx, 1)
     newJobs.splice(targetIdx, 0, moved)

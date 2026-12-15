@@ -2,7 +2,7 @@
 # Mọi từ khoá viết KHÔNG DẤU, chữ thường (bộ đọc bỏ dấu + hạ chữ trước khi so khớp). Không ghi dữ liệu ứng viên.
 # Đổi file này -> phiên bản bộ đọc (metadata PDF) đổi theo mã băm.
 
-version = "6"   # 6: tách "Giới thiệu" (summary) và "Mục tiêu nghề nghiệp" (objective) thành 2 mục riêng
+version = "7"   # 7: "Công việc" là tiêu đề mục kinh nghiệm; 6: tách "Giới thiệu" (summary) và "Mục tiêu nghề nghiệp" (objective)
                 # 5: mở rộng từ khoá đa ngành/đa mẫu (LinkedIn, TopCV, Canva), thêm non_company_words, dọn trùng lặp
 
 # ---------------------------------------------------------------------------
@@ -78,7 +78,7 @@ type = "experience"
 vi = ["kinh nghiem lam viec", "kinh nghiem cong viec", "kinh nghiem", "qua trinh lam viec", "qua trinh cong tac",
       "lich su lam viec", "kinh nghiem chuyen mon", "qua trinh cong viec", "kinh nghiem thuc te",
       "kinh nghiem thuc chien", "kinh nghiem nghe nghiep", "tom tat kinh nghiem lam viec", "tong quan kinh nghiem",
-      "kinh nghiem va du an", "qua trinh cong tac va lam viec"]
+      "kinh nghiem va du an", "qua trinh cong tac va lam viec", "cong viec"]
 en = ["work experience", "experience", "employment history", "professional experience", "working experience",
       "work history", "employment", "relevant experience", "career history", "professional background",
       "work background", "career experience", "experiences", "job history", "work experiences", "positions held",
@@ -290,7 +290,10 @@ company_words = ["cong ty", "cty", "cty tnhh", "cty cp", "ctcp", "tnhh", "tnhh m
                  "brand", "clinic", "hospital", "pharmacy", "center", "centre", "agency", "studio", "store",
                  "solutions", "solution", "technologies", "technology", "software", "systems", "system",
                  "services", "trading", "logistics", "manufacturing", "consulting", "consultancy", "ventures",
-                 "labs", "hospitality", "restaurant", "hotel", "real estate", "construction", "supermarket"]
+                 "labs", "hospitality", "restaurant", "hotel", "real estate", "construction", "supermarket", "spa", "salon"]
+# Viết tắt loại hình đứng ĐẦU tên nơi làm việc ("KS Tân Sơn Nhất" = khách sạn). Chỉ dùng khi tách dòng "chức danh +
+# nơi làm việc" không có dấu ngăn ("THU NGÂN KS TÂN SƠN NHẤT") — không thêm vào company_words vì "KS" còn là "kỹ sư"
+company_abbr = ["ks"]
 # Cụm chữ chỉ địa điểm/hình thức làm việc -> KHÔNG chọn làm tên công ty khi rơi vào nhánh đoán mặc định
 non_company_words = ["ha noi", "ho chi minh", "tp ho chi minh", "tp hcm", "tphcm", "hcm", "da nang", "hai phong",
                      "can tho", "binh duong", "dong nai", "bac ninh", "hung yen", "vung tau", "nha trang", "hue",

@@ -34,11 +34,15 @@
   line-height: 1.55;
 }
 
-/* Nút chỉ có biểu tượng: vuông 32px, nút xoá đổi màu đỏ khi rê chuột */
+/* Nút chỉ có biểu tượng: vuông 32px, chuyển màu/nhấn mượt, nút xoá đổi màu đỏ khi rê chuột */
 .icon-btn {
   padding: 0;
   width: 32px;
   color: var(--faint);
+}
+
+.icon-btn:hover:not(:disabled) {
+  color: var(--navy);
 }
 
 .icon-btn.danger:hover:not(:disabled) {
@@ -48,6 +52,48 @@
 
 .icon-btn:disabled {
   color: var(--line-strong);
+}
+
+/* Chuyển động mở/đóng mượt cho vùng nội dung Collapsible (shadcn/ui) */
+.collapsible-content {
+  overflow: hidden;
+}
+
+.collapsible-content[data-state='open'] {
+  animation: collapsible-down var(--dur-fast) var(--ease);
+}
+
+.collapsible-content[data-state='closed'] {
+  animation: collapsible-up var(--dur-fast) var(--ease);
+}
+
+@keyframes collapsible-down {
+  from {
+    height: 0;
+    opacity: 0;
+  }
+  to {
+    height: var(--radix-collapsible-content-height);
+    opacity: 1;
+  }
+}
+
+@keyframes collapsible-up {
+  from {
+    height: var(--radix-collapsible-content-height);
+    opacity: 1;
+  }
+  to {
+    height: 0;
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .collapsible-content[data-state='open'],
+  .collapsible-content[data-state='closed'] {
+    animation: none;
+  }
 }
 
 .add-btn {
@@ -127,18 +173,16 @@
   }
 }
 
-/* Một mục nội dung trong dàn ý: đóng khung thẻ rõ ràng để dễ phân biệt từng mục */
+/* Một mục nội dung trong dàn ý: không đóng khung, các mục nối tiếp nhau và tách bằng một đường kẻ mảnh,
+   chỉ các khối con bên trong (từng công việc, từng thẻ) mới có khung — tránh hộp lồng hộp */
 .section-item {
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  background: var(--white);
-  padding: var(--sp-3) var(--sp-4);
-  margin-bottom: var(--sp-3);
-  box-shadow: var(--shadow-card);
+  padding: var(--sp-3) 0;
+  border-top: 1px solid var(--line);
 }
 
-.section-item:last-of-type {
-  margin-bottom: 0;
+.section-item:first-of-type {
+  border-top: 0;
+  padding-top: 0;
 }
 
 .section-head {
@@ -192,10 +236,11 @@
   border-color: var(--line-input);
 }
 
+/* Nội dung mục thụt vào thẳng cột với tên mục; vạch dọc mảnh cho thấy nội dung thuộc mục nào */
 .section-body {
-  padding: var(--sp-3) 0 var(--sp-1);
-  margin-top: var(--sp-2);
-  border-top: 1px solid var(--line);
+  margin: var(--sp-2) 0 var(--sp-1) calc(16px - 1px);
+  padding: var(--sp-1) 0 var(--sp-1) calc(16px + var(--sp-2));
+  border-left: 1px solid var(--navy-100);
 }
 
 .section-add {
@@ -252,7 +297,8 @@
   }
 
   .section-body {
-    padding-left: 0;
+    margin-left: 0;
+    padding-left: var(--sp-3);
   }
 }
 

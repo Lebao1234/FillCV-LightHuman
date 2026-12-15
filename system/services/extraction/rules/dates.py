@@ -17,7 +17,7 @@ _DAY = r"\d{1,2}(?:st|nd|rd|th)?"
 # "16 June 2021", "May 8th, 2020"), "Jan 2019", hoặc chỉ năm. Dạng có ngày đứng TRƯỚC dạng "Jan 2019" để không bị cắt
 # mất phần "June 16" (trước đây chỉ bắt được "2021", phần "June 16" bị bỏ lại trong chữ)
 _POINT = (rf"(?:(?:ngày\s*)?\d{{1,2}}\s*[/.\-]\s*\d{{1,2}}\s*[/.\-]\s*{_YEAR}"
-          rf"|(?:tháng|thg|th|t)\s*\.?\s*\d{{1,2}}\s*(?:[/.\-]|\s*năm\s*|\s+)\s*{_YEAR}"
+          rf"|(?:(?:đầu|giữa|cuối|dau|giua|cuoi)\s+)?(?:tháng|thang|thg|th|t)\s*\.?\s*\d{{1,2}}\s*(?:[/.\-]|\s*năm\s*|\s+)\s*{_YEAR}"
           rf"|\d{{1,2}}\s*[/.\-]\s*{_YEAR}"
           rf"|(?:{_MON})\.?\s+{_DAY}\s*,?\s*{_YEAR}"
           rf"|{_DAY}\s+(?:of\s+)?(?:{_MON})\.?\s*,?\s*{_YEAR}"

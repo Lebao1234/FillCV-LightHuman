@@ -139,6 +139,27 @@ def logical_items(lines: list[Line], join_upper: bool = True) -> list[Item]:
             open_paren = items[-1].plain.count("(") > items[-1].plain.count(")")
             if not cont and close and open_paren and not has_range(ln.text) and "\t" not in prev.text:
                 cont = True
+            # Thụt lề treo: dòng KHÔNG có ký hiệu đầu dòng, thẳng hàng với chữ của gạch đầu dòng ngay trên (thụt hơn lề
+            # cột) -> phần xuống dòng của gạch đó dù chưa chạm lề phải ("Tin học: MS Word;" / "MS Excel; MS PowerPoint")
+            # Chỉ với chấm đầu dòng vẽ riêng (Canva): ký hiệu nằm ngoài dòng nên x0 của dòng đầu = lề chữ. Ký hiệu gõ
+            # trong dòng ("• Công ty ...") thì x0 là vị trí ký hiệu, dòng thẳng hàng với nó là ý/chức danh mới.
+            head = items[-1].lines[0]
+            hanging = (items[-1].bullet and getattr(head, "_vector_bullet", False) and abs(ln.x0 - head.x0) <= 2
+                       and head.x0 - lo >= 8 and not prev.text.rstrip().endswith((".", "!", "?", ":")))
+            if not cont and close and hanging and not has_label and not has_range(ln.text) and "\t" not in prev.text:
+                cont = True
+            # Tên công việc in đậm xuống dòng 1–2 từ cùng cỡ, cùng lề ("THU NGÂN KS TÂN SƠN" / "NHẤT"); dòng sau là
+            # chức danh/công ty riêng ("KẾ TOÁN", "CÔNG TY ABC") thì không nối
+            exp = rulebook.rules()["experience"]
+            title_wrap = (
+                prev.bold and ln.bold and not prev.bullet and abs(prev.size - ln.size) <= 0.5
+                and abs(ln.x0 - prev.x0) <= 2 and len(ln.text.split()) <= 2 and len(prev.text.split()) >= 3
+                and (ln.y0 - prev.y1) < ln.size * 0.6 and not prev_ends_punct and not has_label
+                and not has_range(ln.text) and "\t" not in prev.text + ln.text
+                and not rulebook.contains_any(ln.text, exp["role_words"] + exp["company_words"])
+            )
+            if not cont and title_wrap:
+                cont = True
             if not cont and close and not fresh and (lower_cont or quote_cont) and "\t" not in prev.text:
                 centered = abs((ln.x0 + ln.x1) - (prev.x0 + prev.x1)) <= 4 and abs(ln.x0 - prev.x0) > 2
                 cont = prev.text.rstrip().endswith(",") or centered or (items[-1].bullet and lower_cont and not prev_ends_punct)

@@ -79,7 +79,10 @@ def translate_term(text: str | None, lang: str) -> str | None:
         return hit
     m = _COUNT_UNIT.match(text.strip())
     if m and _term_key(m.group(2)) in table:
-        return f"{m.group(1)} {table[_term_key(m.group(2))]}"
+        unit = table[_term_key(m.group(2))]
+        if lang == "en" and m.group(1) == "1" and unit.endswith("s"):
+            unit = unit[:-1]                                   # "1 năm" -> "1 year", không phải "1 years"
+        return f"{m.group(1)} {unit}"
     return text
 
 

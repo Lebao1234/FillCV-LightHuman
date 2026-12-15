@@ -97,4 +97,55 @@ describe('ProfileForm — thanh lưu', () => {
       ],
     })
   })
+
+  // Thu gọn / mở rộng mục bằng Collapsible cập nhật aria-expanded và ẩn/hiện nội dung
+  it('thu gọn và mở rộng mục bằng nút chevron', () => {
+    const cvWithSection = {
+      ...CV,
+      sections: [
+        {
+          type: 'text',
+          title: 'Giới thiệu',
+          paragraphs: ['Kinh nghiệm 5 năm'],
+          bullets: [],
+          tags: [],
+          cards: [],
+          career_path: [],
+          education: [],
+          references: [],
+          jobs: [],
+        },
+      ],
+    }
+    setup({ cv: cvWithSection })
+    const toggleBtn = screen.getByRole('button', { name: /Thu gọn mục/i })
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(toggleBtn)
+    expect(screen.getByRole('button', { name: /Mở mục/i })).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  // Di chuyển mục lên giữ nguyên trạng thái đóng/mở theo đúng mục
+  it('di chuyển mục lên giữ đúng trạng thái đóng/mở của mục', () => {
+    const onChangeCv = vi.fn()
+    const cvTwoSections = {
+      ...CV,
+      sections: [
+        { type: 'text', title: 'Mục A', paragraphs: [], bullets: [], tags: [], cards: [], career_path: [], education: [], references: [], jobs: [] },
+        { type: 'text', title: 'Mục B', paragraphs: [], bullets: [], tags: [], cards: [], career_path: [], education: [], references: [], jobs: [] },
+      ],
+    }
+    setup({ cv: cvTwoSections, onChangeCv })
+    const toggleButtons = screen.getAllByRole('button', { name: /Thu gọn mục/i })
+    fireEvent.click(toggleButtons[1])
+    expect(screen.getByRole('button', { name: /Mở mục/i })).toHaveAttribute('aria-expanded', 'false')
+    const moveUpButtons = screen.getAllByRole('button', { name: /Di chuyển lên/i })
+    fireEvent.click(moveUpButtons[1])
+    expect(onChangeCv).toHaveBeenCalledWith({
+      ...cvTwoSections,
+      sections: [cvTwoSections.sections[1], cvTwoSections.sections[0]],
+    })
+    const updatedToggles = screen.getAllByRole('button', { name: /Thu gọn mục|Mở mục/i })
+    expect(updatedToggles[0]).toHaveAttribute('aria-expanded', 'false')
+    expect(updatedToggles[1]).toHaveAttribute('aria-expanded', 'true')
+  })
 })

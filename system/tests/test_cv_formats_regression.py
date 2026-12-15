@@ -13,7 +13,7 @@ def test_rulebook_new_headings_labels_and_keywords():
     rulebook.rules_hash.cache_clear()
 
     r = rulebook.rules()
-    assert r["version"] == "6"
+    assert r["version"] == "7"
 
     # Tiêu đề mục mới (gồm các mẫu CV sáng tạo/Canva)
     assert rulebook.match_heading("HỌC VẤN & CHỨNG CHỈ CHUYÊN MÔN")[0] == "education"
@@ -1528,3 +1528,67 @@ def test_summary_and_objective_stay_separate():
     assert labels.translate_title("GIỚI THIỆU", "vi") == "GIỚI THIỆU BẢN THÂN"
     assert labels.translate_title("Mục tiêu trong công việc", "en") == "Career Objective"
     assert labels.translate_title("About me", "vi") == "Giới thiệu bản thân"
+
+
+# CV Canva dạng cột mốc: ngày tháng xếp dọc ở cột hẹp bên trái nội dung công việc, tiêu đề chữ giãn cách
+# ("Co n g V iec"), "Ky n a n g", chấm đầu dòng vẽ riêng có dòng xuống thụt lề treo, chức danh in đậm xuống dòng
+def test_canva_timeline_dates_spaced_headings_and_hanging_bullets():
+    doc = fitz.open()
+    p = doc.new_page(width=595, height=842)
+
+    # Chữ giãn cách: mỗi mảnh một lần chèn, cách nhau rộng hơn khoảng chữ bình thường
+    def spaced(x, y, pieces, size):
+        for piece in pieces:
+            p.insert_text((x, y), piece, fontname="hebo", fontsize=size)
+            x += fitz.get_text_length(piece, fontname="hebo", fontsize=size) + size * 0.3
+
+    # Dòng có chấm đầu dòng vẽ bằng hình tròn (không phải ký tự)
+    def dot_line(x, y, text, bold=False):
+        p.draw_circle((x - 9, y - 3.5), 2, color=(0, 0, 0), fill=(0, 0, 0))
+        p.insert_text((x, y), text, fontname="hebo" if bold else "helv", fontsize=12)
+
+    spaced(25, 350, ["Hoc", "Van"], 20)
+    p.insert_text((27, 390), "DAI HOC KINH TE TP. HCM", fontname="hebo", fontsize=13)
+    p.insert_text((28, 410), "(2021 - 2025)", fontname="helv", fontsize=12)
+    spaced(26, 540, ["Ky", "n", "a", "n", "g"], 20)
+    dot_line(47, 575, "Tieng Anh: IELTS 5.5.")
+    dot_line(47, 597, "Tin hoc van phong: MS Word;")
+    p.insert_text((47, 619), "MS Excel; MS Powerpoint", fontname="helv", fontsize=12)
+    p.insert_text((47, 641), "(Passed IC3).", fontname="helv", fontsize=12)
+    dot_line(47, 663, "Tieng Han: So cap.")
+
+    p.insert_text((262, 80), "NGUYEN THI MAI", fontname="hebo", fontsize=24)
+    p.insert_text((296, 140), "mai.test@example.com", fontname="helv", fontsize=14)
+    spaced(297, 350, ["Co", "n", "g", "V", "iec"], 23)
+    p.insert_text((337, 400), "Le tan Rosa spa", fontname="hebo", fontsize=15)
+    for y, piece in ((420, "Thang 8"), (437, "2025 -"), (454, "Thang 11"), (471, "2025")):
+        p.insert_text((259, y), piece, fontname="helv", fontsize=10)
+    p.insert_text((337, 427), "Trach nhiem chinh:", fontname="hebo", fontsize=10)
+    p.insert_text((354, 444), "Tiep don va cham soc khach hang", fontname="helv", fontsize=10)
+    p.insert_text((354, 461), "Ho tro tu van dich vu cho khach hang", fontname="helv", fontsize=10)
+    p.insert_text((341, 672), "THU NGAN KS TAN SON", fontname="hebo", fontsize=15)
+    p.insert_text((341, 696), "NHAT", fontname="hebo", fontsize=15)
+    for y, piece in ((702, "Thang 7"), (722, "2026 -"), (742, "D a u"), (762, "Thang 9"), (782, "2026")):
+        p.insert_text((246, y), piece, fontname="helv", fontsize=12)
+    p.insert_text((338, 720), "Trach nhiem chinh:", fontname="hebo", fontsize=10)
+    p.insert_text((356, 738), "Doi soat giao dich chuyen khoan va the", fontname="helv", fontsize=10)
+    p.insert_text((356, 756), "Xuat hoa don VAT cho khach", fontname="helv", fontsize=10)
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    cv = extractor.RulesExtractor().extract(ext_base.SourceDoc(pdf_bytes, "canva.pdf"), None).cv
+    by_type = {s["type"]: s for s in cv["sections"]}
+    exp = by_type["experience"]
+    assert exp["title"] == "Cong Viec"
+    jobs = exp["jobs"]
+    assert len(jobs) == 2
+    assert jobs[0]["period"] == "Thang 8 2025 – Thang 11 2025"
+    assert (jobs[0]["role"], jobs[0]["company"]) == ("Le tan", "Rosa spa")
+    assert jobs[0]["groups"][0]["bullets"][0] == "Tiep don va cham soc khach hang"
+    assert jobs[1]["period"] == "Thang 7 2026 – Dau Thang 9 2026"
+    assert (jobs[1]["role"], jobs[1]["company"]) == ("THU NGAN", "KS TAN SON NHAT")
+    assert by_type["education"]["education"][0]["period"] == "2021 – 2025"
+    skills = next(s for s in cv["sections"] if s["title"] == "Ky nang")
+    items = skills.get("bullets") or skills.get("tags")
+    assert any("MS Word; MS Excel; MS Powerpoint (Passed IC3)." in t for t in items)
+    assert not any(t.startswith(("MS Excel", "(Passed")) for t in items)

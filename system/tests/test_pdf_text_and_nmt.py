@@ -4,7 +4,7 @@ import pymupdf as fitz
 from core import pipeline
 from services.extraction import base as ext_base
 from services.extraction.rules import extractor, pdf_text, sections
-from services.pdf import render
+from services.pdf import labels, render
 from services.translation import nmt
 
 
@@ -671,3 +671,47 @@ def test_shouting_output_is_retried_alone():
     assert eng.translate(["Sinh viên giỏi", "Câu khác dài hơn"], target="en") == ["First-Year Student", "Other"]
     assert nmt._shouting_output("en: FIRST-YEARS", "Sinh viên năm nhất")
     assert not nmt._shouting_output("KPI", "KPI")
+
+
+# Thời gian kiểu "Tháng 8 2025" sang dạng số khi dịch tiếng Anh; bảng thuật ngữ nhận "kĩ"/"kỹ", "A-B"/"A - B";
+# "Nhãn: giá trị" ghép từ bảng; tên chứng chỉ/phần mềm viết đúng chuẩn
+def test_vi_month_dates_glossary_variants_and_term_casing():
+    assert nmt._vi_dates_to_en("Tháng 7 2026 – Đầu Tháng 9 2026") == "07/2026 – Early 09/2026"
+    assert nmt._vi_dates_to_en("tháng 3/2020 – Present") == "03/2020 – Present"
+    assert nmt.glossary_lookup("Các kĩ năng khác") == "Other skills"
+    assert nmt.glossary_lookup("Tài chính-Ngân hàng") == "Finance - Banking"
+    assert nmt._labeled_terms("**Tiếng hàn**: Sơ cấp.", "en") == "**Korean**: Elementary."
+    assert nmt._labeled_terms("Tiếng hàn: một chút", "en") is None
+    assert nmt._fix_terms("English: Ielts 5.5, MS powerpoint (passed ic3)") == "English: IELTS 5.5, MS PowerPoint (passed IC3)"
+    assert nmt._is_acronym("IC3") and not nmt._is_acronym("B2")
+    cv = {"language": "vi", "full_name": "A", "sections": [{"type": "bullets", "title": "Kỹ năng",
+                                                             "bullets": ["**Tiếng hàn**: Sơ cấp."]}]}
+    assert nmt.translate_cv(cv, "en").cv["sections"][0]["bullets"] == ["**Korean**: Elementary."]
+
+
+# "Nhãn: phần sau": nhãn có trong bảng thuật ngữ được dịch riêng và giữ in đậm; mô hình làm mất "**" thì in đậm lại
+def test_known_label_split_and_bold_restore():
+    assert nmt._split_known_label("**Tin học văn phòng**: MS Word; MS Excel.", "en") == (
+        "**Office Computer Skills**: ", "MS Word; MS Excel", ".")
+    assert nmt._split_known_label("**Nhãn lạ**: abc", "en") == ("", "**Nhãn lạ**: abc", "")
+    assert nmt._restore_bold_label("**Kỹ năng mềm**: Làm việc nhóm", "Soft skills: Teamwork") == "**Soft skills**: Teamwork"
+    assert nmt._restore_bold_label("Kỹ năng mềm: Làm việc nhóm", "Soft skills: Teamwork") == "Soft skills: Teamwork"
+    cv = {"language": "vi", "full_name": "A", "sections": [{"type": "bullets", "title": "Kỹ năng", "bullets": [
+        "**Tin học văn phòng**: MS Word, MS Excel."]}]}
+    assert nmt.translate_cv(cv, "en").cv["sections"][0]["bullets"] == ["**Office Computer Skills**: MS Word, MS Excel."]
+
+
+# Tên trường: chỉ đổi theo bảng tên chính thức [schools] (nhiều cách viết), trường lạ giữ nguyên; "T8/2025" và
+# "1 năm" sang tiếng Anh
+def test_school_official_names_t_dates_and_singular_year():
+    assert nmt.school_lookup_to("ĐẠI HỌC KINH TẾ TP. HCM", "en") == "UNIVERSITY OF ECONOMICS HO CHI MINH CITY"
+    assert nmt.school_lookup_to("Trường ĐH Kinh tế TPHCM", "en") == "University of Economics Ho Chi Minh City"
+    assert nmt.school_lookup_to("Đại học ABC", "en") is None
+    assert nmt.school_lookup_to("University of Economics Ho Chi Minh City", "vi") == "Đại học Kinh tế TP.HCM"
+    cv = {"language": "vi", "full_name": "A", "sections": [{"type": "education", "title": "Học vấn", "education": [
+        {"title": "Cử nhân", "detail": "Đại học Kinh tế TP.HCM", "period": "2021 – 2025", "note": ""},
+        {"title": "Cử nhân", "detail": "Đại học ABC", "period": "2017 – 2021", "note": ""}]}]}
+    edu = nmt.translate_cv(cv, "en").cv["sections"][0]["education"]
+    assert [e["detail"] for e in edu] == ["University of Economics Ho Chi Minh City", "Đại học ABC"]
+    assert nmt._vi_dates_to_en("T7/2026 – Đầu T9/2026") == "07/2026 – Early 09/2026"
+    assert labels.translate_term("1 năm", "en") == "1 year" and labels.translate_term("3 năm", "en") == "3 years"

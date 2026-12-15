@@ -72,6 +72,23 @@ def _centered_on(line: Line, anchor: Line) -> bool:
     return abs((line.x0 + line.x1) / 2 - (anchor.x0 + anchor.x1) / 2) <= max(8.0, anchor.size * 1.5)
 
 
+# Một dòng đầu công việc ghép "chức danh + công ty" không có dấu ngăn ("Lễ tân Mocskincare spa"): tách khi phần đầu
+# TRÙNG một chức danh trong bảng từ khoá và phần còn lại có chữ chỉ công ty (hoặc mở đầu bằng viết tắt "KS") ->
+# (chức danh, công ty); không thì None
+def _split_role_company(text: str) -> tuple[str, str] | None:
+    exp = rulebook.rules()["experience"]
+    roles = {rulebook.norm(w) for w in exp["role_words"]}
+    words = text.split()
+    for n in range(len(words) - 1, 0, -1):
+        rest = " ".join(words[n:])
+        abbr = len(words) - n >= 2 and rulebook.norm(words[n]) in exp.get("company_abbr", [])
+        if (rulebook.norm(" ".join(words[:n])) in roles
+                and (abbr or rulebook.contains_any(rest, exp["company_words"]))
+                and not rulebook.contains_any(rest, exp["role_words"])):
+            return " ".join(words[:n]), rest
+    return None
+
+
 # Một phần đầu công việc có vẻ là tên công ty không
 def _companyish(part: str, line: Line | None) -> bool:
     words = rulebook.rules()["experience"]["company_words"]
@@ -84,6 +101,8 @@ def _companyish(part: str, line: Line | None) -> bool:
 # Chia các phần đầu công việc thành (công ty, chức danh, phần còn lại)
 def assign_head(parts: list[tuple[str, Line]]) -> tuple[str, str, list[str]]:
     exp = rulebook.rules()["experience"]
+    if len(parts) == 1 and (split := _split_role_company(parts[0][0])):
+        return split[1], split[0], []
     for k, (p, _ln) in enumerate(parts):
         lab = label_of(p)
         if lab and lab[1] and label_in(lab[0], exp["role_labels"]):

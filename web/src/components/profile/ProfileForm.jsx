@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import PortraitEditor from './PortraitEditor.jsx'
@@ -18,7 +19,7 @@ import {
 
 import Field from '../Field.jsx'
 import { IconButton } from './parts.jsx'
-import { focusAddedBlock } from './focusHelper.js'
+import { animateReorder, focusAddedBlock } from './focusHelper.js'
 import { formatStructureError, formatViolationLocation } from './fieldLabel.js'
 const EDITORS_MAP = {
   text: TextSection,
@@ -103,7 +104,7 @@ export default function ProfileForm({
   const sectionsContainerRef = useRef(null)
 
   const toggleSection = (idx) => {
-    setOpenSections((prev) => ({ ...prev, [idx]: !prev[idx] }))
+    setOpenSections((prev) => ({ ...prev, [idx]: prev[idx] === false }))
   }
 
   const sections = cv?.sections || []
@@ -122,9 +123,15 @@ export default function ProfileForm({
   const moveSection = (idx, direction) => {
     const targetIdx = idx + direction
     if (targetIdx < 0 || targetIdx >= sections.length) return
+    animateReorder(sectionsContainerRef.current, '.section-item', idx, targetIdx)
     const newSections = [...sections]
     const [moved] = newSections.splice(idx, 1)
     newSections.splice(targetIdx, 0, moved)
+    setOpenSections((prev) => ({
+      ...prev,
+      [targetIdx]: prev[idx] !== false,
+      [idx]: prev[targetIdx] !== false,
+    }))
     onChangeCv({ ...cv, sections: newSections })
   }
 
@@ -217,68 +224,77 @@ export default function ProfileForm({
       <StatsEditor cv={cv} onChange={onChangeCv} />
 
       {/* Danh sách các mục nội dung: mỗi mục là một dòng trong dàn ý, tiêu đề sửa ngay tại chỗ */}
-      <section ref={sectionsContainerRef} className="form-block">
+      <section className="form-block">
         <h3>Các mục nội dung</h3>
         <p className="form-hint">Thứ tự ở đây là thứ tự các mục trong bản PDF.</p>
 
-        {sections.map((sec, idx) => {
-          const isOpen = openSections[idx] !== false // Mặc định mở
-          const EditorComponent = EDITORS_MAP[sec.type] || TextSection
-          const convertible = CONVERTIBLE_TYPES.includes(sec.type)
-          return (
-            <div key={idx} className="section-item">
-              {/* Dòng tiêu đề của mục: mở/đóng, tên mục, kiểu trình bày, sắp xếp */}
-              <div className="section-head">
-                <IconButton
-                  icon={isOpen ? 'open' : 'closed'}
-                  label={isOpen ? 'Thu gọn mục' : 'Mở mục'}
-                  aria-expanded={isOpen}
-                  onClick={() => toggleSection(idx)}
-                />
-                <Input
-                  type="text"
-                  className="section-title border-transparent bg-transparent shadow-none"
-                  placeholder="Tên mục"
-                  aria-label="Tiêu đề mục"
-                  value={sec.title || ''}
-                  onChange={(e) => updateSection(idx, { ...sec, title: e.target.value })}
-                />
-                {convertible ? (
-                  <Select value={sec.type} onValueChange={(val) => updateSection(idx, convertSectionType(sec, val))}>
-                    <SelectTrigger size="sm" className="section-type bg-white" aria-label="Định dạng mục">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {CONVERTIBLE_TYPES.map((t) => (
-                        <SelectItem key={t} value={t}>
-                          {SECTION_TYPE_LABELS[t]}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ) : (
-                  <span className="section-type-fixed">{SECTION_TYPE_LABELS[sec.type] || sec.type}</span>
-                )}
-                <div className="flex">
-                  <IconButton icon="up" label="Di chuyển lên" onClick={() => moveSection(idx, -1)} disabled={idx === 0} />
-                  <IconButton
-                    icon="down"
-                    label="Di chuyển xuống"
-                    onClick={() => moveSection(idx, 1)}
-                    disabled={idx === sections.length - 1}
+        {/* Bọc riêng danh sách mục để ":last-of-type" trỏ đúng mục cuối (không lẫn khối "Thêm mục mới") */}
+        <div ref={sectionsContainerRef}>
+          {sections.map((sec, idx) => {
+            const isOpen = openSections[idx] !== false // Mặc định mở
+            const EditorComponent = EDITORS_MAP[sec.type] || TextSection
+            const convertible = CONVERTIBLE_TYPES.includes(sec.type)
+            return (
+              <Collapsible
+                key={idx}
+                open={isOpen}
+                onOpenChange={() => toggleSection(idx)}
+                className="section-item"
+              >
+                {/* Dòng tiêu đề của mục: mở/đóng, tên mục, kiểu trình bày, sắp xếp */}
+                <div className="section-head">
+                  <CollapsibleTrigger asChild>
+                    <IconButton
+                      icon="closed"
+                      label={isOpen ? 'Thu gọn mục' : 'Mở mục'}
+                      className="[&_svg]:transition-transform [&_svg]:duration-200 [&_svg]:ease-brand [&[aria-expanded=true]_svg]:rotate-90"
+                    />
+                  </CollapsibleTrigger>
+                  <Input
+                    type="text"
+                    className="section-title border-transparent bg-transparent shadow-none"
+                    placeholder="Tên mục"
+                    aria-label="Tiêu đề mục"
+                    value={sec.title || ''}
+                    onChange={(e) => updateSection(idx, { ...sec, title: e.target.value })}
                   />
-                  <IconButton icon="remove" label="Xoá mục này" danger onClick={() => removeSection(idx)} />
+                  {convertible ? (
+                    <Select value={sec.type} onValueChange={(val) => updateSection(idx, convertSectionType(sec, val))}>
+                      <SelectTrigger size="sm" className="section-type border-transparent bg-transparent shadow-none hover:border-line focus-visible:border-navy" aria-label="Định dạng mục">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {CONVERTIBLE_TYPES.map((t) => (
+                          <SelectItem key={t} value={t}>
+                            {SECTION_TYPE_LABELS[t]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    <span className="section-type-fixed">{SECTION_TYPE_LABELS[sec.type] || sec.type}</span>
+                  )}
+                  <div className="flex">
+                    <IconButton icon="up" label="Di chuyển lên" onClick={() => moveSection(idx, -1)} disabled={idx === 0} />
+                    <IconButton
+                      icon="down"
+                      label="Di chuyển xuống"
+                      onClick={() => moveSection(idx, 1)}
+                      disabled={idx === sections.length - 1}
+                    />
+                    <IconButton icon="remove" label="Xoá mục này" danger onClick={() => removeSection(idx)} />
+                  </div>
                 </div>
-              </div>
 
-              {isOpen && (
-                <div className="section-body">
-                  <EditorComponent section={sec} onChange={(updated) => updateSection(idx, updated)} />
-                </div>
-              )}
-            </div>
-          )
-        })}
+                <CollapsibleContent>
+                  <div className="section-body">
+                    <EditorComponent section={sec} onChange={(updated) => updateSection(idx, updated)} />
+                  </div>
+                </CollapsibleContent>
+              </Collapsible>
+            )
+          })}
+        </div>
 
         {/* Thêm mục mới: đặt cuối danh sách, đúng chỗ mục mới sẽ hiện ra */}
         <div className="section-add">

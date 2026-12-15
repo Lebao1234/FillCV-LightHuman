@@ -126,6 +126,8 @@ def build_tags(raw: RawSection, items: list[Item]) -> Built:
         body = (lab[1] if lab and lab[1] else it.plain.rstrip(":")).strip()
         if not body:
             continue
+        if it.plain.rstrip().endswith(":") and idx + 1 < len(items):
+            continue                       # nhãn nhóm "Các kĩ năng khác:" -> các ý bên dưới mới là thẻ
         parts = [p.strip() for p in re.split(r"\s*[,;|•·]\s*", body) if p.strip()]
         split_list = len(parts) > 1 and (len(body.split()) <= 6 or all(len(p.split()) <= 4 for p in parts))
         candidates = parts if split_list else [it.plain.rstrip(":").strip() if lab and lab[1] else body]

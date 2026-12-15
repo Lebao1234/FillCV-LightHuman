@@ -294,8 +294,8 @@ def _title_words(text: str) -> str:
 # Chữ viết tắt/thương hiệu cần giữ HOA: 2-8 chữ Latin không dấu, không phải âm tiết tiếng Việt ("KPI", "HCDC"; "BAN" thì không)
 def _is_acronym(word: str) -> bool:
     core = word.strip(".,;:()[]/")
-    return (2 <= len(core) <= 8 and core.isascii() and core.isalpha() and core.isupper()
-            and not _VI_SYLLABLE.fullmatch(core.lower()))
+    return (2 <= len(core) <= 8 and core.isascii() and core.isalnum() and core.isupper()
+            and sum(c.isalpha() for c in core) >= 2 and not _VI_SYLLABLE.fullmatch(core.lower()))
 
 
 # Làm sạch bản dịch EnViT5: bỏ tiền tố ngôn ngữ, bỏ dấu gạch đầu câu mô hình tự thêm, bỏ "Hãy" mô hình tự thêm khi câu nguồn không phải lời mời
@@ -442,7 +442,14 @@ def _get_engine() -> Engine:
 
 # Khoá tra bảng thuật ngữ: bỏ hoa/thường, khoảng trắng thừa, dấu ":" "." cuối; GIỮ dấu tiếng Việt
 def _gkey(text: str) -> str:
-    return term_key(text, ":.")
+    key = term_key(_GKEY_DASH.sub(" - ", text), ":.")
+    return _GKEY_IY.sub(lambda m: _GKEY_IY_MAP[m.group(0)], key)
+
+
+# Cách viết i/y cũ và mới là một ("kĩ năng" = "kỹ năng"); "Tài chính-Ngân hàng" = "Tài chính - Ngân hàng"
+_GKEY_IY_MAP = {"kĩ": "kỹ", "lí": "lý", "mĩ": "mỹ", "kí": "ký", "quí": "quý"}
+_GKEY_IY = re.compile(r"(?<!\w)(?:" + "|".join(_GKEY_IY_MAP) + r")(?!\w)")
+_GKEY_DASH = re.compile(r"(?<=\w)\s*-\s*(?=\w)")
 
 
 # Đọc bảng thuật ngữ cố định (cache; đổi file thì phải khởi động lại app)
@@ -482,6 +489,85 @@ def glossary_lookup_to(text: str, target: str) -> str | None:
     return hit.upper() if text.strip().isupper() else hit[:1].upper() + hit[1:]
 
 
+_CERTS = re.compile(r"(?<!\w)(ielts|toeic|toefl|ic3|vstep|jlpt|topik|hsk)(?!\w)", re.IGNORECASE)
+_MS_APPS = {"word": "Word", "excel": "Excel", "powerpoint": "PowerPoint", "access": "Access", "outlook": "Outlook",
+            "office": "Office", "project": "Project", "visio": "Visio", "teams": "Teams"}
+_MS_APP = re.compile(r"\bMS\s+(" + "|".join(_MS_APPS) + r")\b", re.IGNORECASE)
+_LABELED = re.compile(r"^(?P<b1>\*\*)?(?P<label>[^:*]{1,40}?)(?P<b2>\*\*)?\s*:\s*(?P<value>[^:]+?)(?P<end>[.;]?)$")
+
+
+# Tên chứng chỉ / phần mềm viết đúng chuẩn ("Ielts" -> "IELTS", "MS powerpoint" -> "MS PowerPoint"): mô hình đọc
+# "Ielts" như một từ lạ và dịch bừa ("ISP"), và hay hạ chữ thường tên phần mềm
+def _fix_terms(text: str) -> str:
+    text = _CERTS.sub(lambda m: m.group(1).upper(), text)
+    return _MS_APP.sub(lambda m: "MS " + _MS_APPS[m.group(1).lower()], text)
+
+
+# "Nhãn: giá trị" mà CẢ HAI vế đều có trong bảng thuật ngữ ("**Tiếng hàn**: Sơ cấp.") -> ghép bản dịch; không thì None
+def _labeled_terms(text: str, target: str) -> str | None:
+    m = _LABELED.match(text.strip())
+    if not m:
+        return None
+    label = glossary_lookup_to(m["label"], target) or labels.translate_term(m["label"], target)
+    value = glossary_lookup_to(m["value"], target)
+    if not value or not label or label == m["label"].strip():
+        return None
+    return f"{m['b1'] or ''}{label}{m['b2'] or ''}: {value}{m['end']}"
+
+
+# Tách "Nhãn: phần sau." khi nhãn có trong bảng thuật ngữ -> ("**Bản dịch nhãn**: ", "phần sau", "."); không thì
+# ("", text, "") — dấu câu cuối để riêng vì tra bảng thuật ngữ bỏ dấu "." cuối
+def _split_known_label(text: str, target: str) -> tuple[str, str, str]:
+    m = _LABELED.match(text.strip())
+    if not m:
+        return "", text, ""
+    label = glossary_lookup_to(m["label"], target)
+    if not label:
+        return "", text, ""
+    return f"{m['b1'] or ''}{label}{m['b2'] or ''}: ", m["value"], m["end"]
+
+
+_BOLD_LABEL = re.compile(r"^\*\*[^*:]+\*\*\s*:")
+
+
+# Mô hình làm mất dấu in đậm (đã bỏ "**" trước khi dịch): nguồn mở đầu "**Nhãn**:" -> in đậm lại phần trước ":" đầu tiên
+def _restore_bold_label(source: str, out: str) -> str:
+    if not _BOLD_LABEL.match(source.strip()) or "**" in out or ":" not in out:
+        return out
+    label, rest = out.split(":", 1)
+    return f"**{label.strip()}**:{rest}" if label.strip() else out
+
+
+_SCHOOL_CITY = re.compile(r"(?:tp\.?\s*hcm|tp\.?\s*hồ\s*chí\s*minh|thành\s*phố\s*hồ\s*chí\s*minh|hcmc)\b")
+
+
+# Khoá tra tên trường: hoa/thường, bỏ "Trường" đầu, "ĐH" = "Đại học", mọi cách viết TP.HCM là một, bỏ dấu câu/khoảng trắng thừa
+def _school_key(text: str) -> str:
+    t = _gkey(text)
+    t = re.sub(r"^trường\s+", "", t)
+    t = re.sub(r"^đh\.?\s+", "đại học ", t)
+    t = _SCHOOL_CITY.sub("tp.hcm", t)
+    t = re.sub(r"[\s,–-]+", " ", t)
+    return t.strip()
+
+
+# Bảng tên trường (vi -> en chính thức) và chiều ngược lại
+@lru_cache(maxsize=1)
+def _schools() -> tuple[dict[str, str], dict[str, str]]:
+    data = tomllib.loads(GLOSSARY_FILE.read_text(encoding="utf-8")).get("schools", {})
+    return {_school_key(k): v for k, v in data.items()}, {_school_key(v): k for k, v in data.items()}
+
+
+# Tên trường theo ngôn ngữ đích: chỉ tên chính thức trong bảng [schools]; không có -> None (giữ nguyên tên gốc)
+def school_lookup_to(text: str, target: str) -> str | None:
+    """'ĐẠI HỌC KINH TẾ TP. HCM' -> 'UNIVERSITY OF ECONOMICS HO CHI MINH CITY' (giữ kiểu viết HOA của bản gốc)."""
+    to_en, to_vi = _schools()
+    hit = (to_en if target == "en" else to_vi).get(_school_key(text))
+    if hit and text.strip().isupper():
+        return hit.upper()
+    return hit
+
+
 # Một đoạn chữ trong hồ sơ cần xét dịch: vị trí + nơi giữ giá trị
 @dataclass
 class Slot:
@@ -507,6 +593,17 @@ _MON_EN = r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
 _EN_MDY = re.compile(_MON_EN + r"\s+(\d{1,2})(?:st|nd|rd|th)?\s*,?\s*(\d{4})\b", re.IGNORECASE)              # June 16, 2021
 _EN_DMY = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?" + _MON_EN + r"\s*,?\s*(\d{4})\b", re.IGNORECASE)  # 16 June 2021
 _EN_MY = re.compile(_MON_EN + r"\s*,?\s*(\d{4})\b", re.IGNORECASE)                                            # Jan 2019
+
+
+_VI_MONTH_DATE = re.compile(r"(?:(đầu|giữa|cuối)\s+)?(?<!\w)(?:tháng|thg|t)\.?\s*(\d{1,2})(?:\s*(?:/|-|\.|năm)\s*|\s+)((?:19|20)\d{2})",
+                            re.IGNORECASE)
+_VI_DATE_QUAL = {"đầu": "Early ", "giữa": "Mid ", "cuối": "Late "}
+
+
+# Ngày tiếng Việt trong khoảng thời gian -> dạng số: "Tháng 8 2025" -> "08/2025", "Đầu tháng 9 2026" -> "Early 09/2026"
+def _vi_dates_to_en(text: str) -> str:
+    return _VI_MONTH_DATE.sub(lambda m: f"{_VI_DATE_QUAL.get((m.group(1) or '').lower(), '')}"
+                                        f"{int(m.group(2)):02d}/{m.group(3)}", text)
 
 
 # Ngày tiếng Anh trong khoảng thời gian -> dạng số kiểu Việt: "June 16, 2021" -> "16/06/2021", "Jan 2019" -> "01/2019"
@@ -641,6 +738,7 @@ def collect_slots(cv: dict) -> list[Slot]:
             slots += _field_slot(c, "period", f"{sp}.career_path[{ci}]", "period")
         for ei, e in enumerate(sec.get("education") or []):
             slots += _field_slot(e, "title", f"{sp}.education[{ei}]")
+            slots += _field_slot(e, "detail", f"{sp}.education[{ei}]", "school")
             slots += _field_slot(e, "period", f"{sp}.education[{ei}]", "period")
             slots += _field_slot(e, "note", f"{sp}.education[{ei}]")
         for ri, r in enumerate(sec.get("references") or []):
@@ -843,8 +941,10 @@ def _term_only(slot: Slot, text: str, target: str = "en") -> str | None:
         t = t.strip()
         if slot.kind == "company":    # chỉ đổi loại hình doanh nghiệp, tên riêng giữ nguyên
             return translate_company(t, target)
+        if slot.kind == "school":     # chỉ tên chính thức trong bảng [schools]; không có thì giữ nguyên
+            return school_lookup_to(t, target) or t
         if slot.kind == "period":     # chỉ đổi chữ chỉ "đến nay"; ngày tháng giữ nguyên
-            return _PERIOD_NOW.sub("Present", t) if target == "en" else _english_dates_to_vi(_PERIOD_PRESENT.sub("Nay", t))
+            return _vi_dates_to_en(_PERIOD_NOW.sub("Present", t)) if target == "en" else _english_dates_to_vi(_PERIOD_PRESENT.sub("Nay", t))
         if slot.kind == "title":
             translated_title = labels.translate_title(t, target)
             if translated_title != t:
@@ -914,6 +1014,8 @@ def _machine_ok(slot: Slot, text: str, target: str) -> bool:
     ("Python", "MS Office") giữ nguyên vì mô hình en-vi hay dịch sai hẳn nghĩa từ đơn lẻ."""
     if slot.kind == "company":
         return target == "en" and _descriptive_company(text)
+    if slot.kind == "school":
+        return False
     if slot.kind == "period" or _CONTACT.search(text) or _already_in(text, target):
         return False
     if slot.kind == "title" or target == "en":
@@ -1009,8 +1111,16 @@ def translate_cv(cv: dict, target: str = "en") -> TranslateResult:
     result = TranslateResult(cv=work, engine=engine_name())
     # "Tiếng Anh (3/5)" -> dịch "Tiếng Anh", giữ "(3/5)"; "03/2023 - 05/2026, THÀNH TÍCH" -> giữ mốc thời gian
     wrapped = []
+    originals: dict[str, str] = {}                       # đoạn đã tách nhãn: bản gốc để trả lại nếu phần sau không dịch được
     for slot in slots:
+        if target == "en" and slot.kind == "text":
+            slot.set(_fix_terms(slot.text))
         head, core, tail = _protect_edges(slot.text)
+        # "**Tin học văn phòng**: MS Word..." -> nhãn tra bảng thuật ngữ, chỉ phần sau đưa vào mô hình (giữ in đậm)
+        label_head, rest, end = _split_known_label(core, target) if slot.kind == "text" else ("", core, "")
+        if label_head:
+            originals[slot.path] = slot.text
+            head, core, tail = head + label_head, rest, end + tail
         if head or tail:
             wrapped.append((slot, head, tail))
             slot.set(core)
@@ -1053,7 +1163,9 @@ def translate_cv(cv: dict, target: str = "en") -> TranslateResult:
                       else "đã là tiếng Việt hoặc không có chữ để dịch")
             result.items.append({"path": slot.path, "status": "skipped", "reason": reason})
             continue
-        term = glossary_lookup_to(text, target) or labels.translate_term(text, target)
+        # labels.translate_term trả lại chính chữ khi không có trong bảng -> phải xét sau cùng
+        term = (glossary_lookup_to(text, target) or _labeled_terms(text, target)
+                or labels.translate_term(text, target))
         if term and term != text:
             slot.set(term)
             result.items.append({"path": slot.path, "status": "glossary", "reason": ""})
@@ -1094,7 +1206,8 @@ def translate_cv(cv: dict, target: str = "en") -> TranslateResult:
                 result.items.append({"path": slot.path, "status": "skipped", "reason": "giữ nguyên (tên riêng hoặc thuật ngữ)"})
                 continue
             if target == "en":
-                out = _digits_back(out, src)
+                out = _fix_terms(_digits_back(out, src))
+            out = _restore_bold_label(slot.text, out)
             ok, reason = check_translation(src, out, target)
             if ok and slot.kind == "company" and not all(b in out for b in _BRAND.findall(src)):
                 ok, reason = False, "mất tên thương hiệu"
@@ -1106,8 +1219,12 @@ def translate_cv(cv: dict, target: str = "en") -> TranslateResult:
             else:
                 result.items.append({"path": slot.path, "status": "kept", "reason": reason})
 
+    kept = {it["path"] for it in result.items if it["status"] == "kept"}
     for slot, head, tail in wrapped:
-        slot.set(f"{head}{slot.text}{tail}")
+        if slot.path in originals and slot.path in kept:
+            slot.set(originals[slot.path])               # nhãn đã dịch + phần sau còn tiếng gốc = PDF lẫn 2 thứ tiếng
+        else:
+            slot.set(f"{head}{slot.text}{tail}")
     _add_notes(work, result, target)
     log.info("Dịch máy xong (sang %s): %s", target, result.summary())
     return result

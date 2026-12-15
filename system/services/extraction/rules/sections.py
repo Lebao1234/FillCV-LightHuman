@@ -18,7 +18,8 @@ from services.extraction.rules.pdf_text import Line, _strip_bullet
 
 MAX_HEADING_WORDS = 8
 STANDOUT_SIZE = 1.15          # tiêu đề nổi bật: cỡ chữ >= 115% thân bài (hoặc in đậm / in hoa)
-UPPER_HEADINGS_MIN = 3        # từ 3 tiêu đề khớp từ khoá trở lên...
+AMBIGUOUS_BIG = 1.5           # tiêu đề nhập nhằng ("Công việc") khác cỡ tiêu đề khác vẫn được nhận nếu to >= 150% thân bài
+UPPER_HEADINGS_MIN = 3       # từ 3 tiêu đề khớp từ khoá trở lên...
 UPPER_HEADINGS_SHARE = 0.8    # ... và >= 80% viết HOA thì tiêu đề viết thường bị coi là ý trong mục
 SPLIT_HEADING_LOOKAHEAD = 4  # tìm nửa sau của tiêu đề bị ngắt dòng trong số dòng kế tiếp này
 SPLIT_HEADING_SIZE_RATIO = 0.15  # hai nửa in hoa được lệch cỡ chữ tới 15% (OCR đo cỡ chữ theo hộp, có dấu thì cao hơn)
@@ -215,8 +216,12 @@ def split_sections(lines: list[Line]) -> tuple[list[Line], list[RawSection]]:
     if len(heads) >= UPPER_HEADINGS_MIN and sum(l.upper for l in heads) >= UPPER_HEADINGS_SHARE * len(heads):
         hits = [None if h and not h[3] and not l.upper else h for l, h in zip(lines, hits)]
     styles = {_style(l) for l, h in zip(lines, hits) if h and not h[3] and not _ambiguous(l.text)}
-    # Tiêu đề "nhập nhằng" chỉ được nhận khi cùng kiểu chữ với các tiêu đề rõ ràng (không thì là nhãn trong công việc)
-    hits = [None if h and styles and _ambiguous(l.text) and _style(l) not in styles else h
+    # Tiêu đề "nhập nhằng" chỉ được nhận khi cùng kiểu chữ với các tiêu đề rõ ràng, hoặc in đậm và to không kém
+    # tiêu đề rõ ràng nhỏ nhất (Canva cho mỗi tiêu đề một cỡ hơi khác) — không thì là nhãn trong công việc
+    min_head = min((s[0] for s in styles), default=0)
+    hits = [None if h and styles and _ambiguous(l.text) and _style(l) not in styles
+            and not (l.bold and not l.text.rstrip().endswith(":") and round(l.size) >= min_head
+                     and l.size >= body * AMBIGUOUS_BIG) else h
             for l, h in zip(lines, hits)]
     # Kiểu chữ phổ biến nhất của tiêu đề: tiêu đề cùng loại với mục đang mở nhưng KHÁC kiểu này là tiêu đề phụ
     # ("Quá trình học tập" in đậm thường nằm trong mục "HỌC VẤN") -> bỏ dòng, không mở mục mới
@@ -292,4 +297,4 @@ def split_sections(lines: list[Line]) -> tuple[list[Line], list[RawSection]]:
 # Tiêu đề hiển thị: bỏ dấu ':' cuối, số thứ tự đầu dòng, khoảng trắng thừa
 def _clean_title(text: str) -> str:
     t = re.sub(r"^\s*(?:[0-9]{1,2}|[IVXivx]{1,4})[.)]\s+", "", text.replace("\t", " "))
-    return collapse_letter_spacing(re.sub(r"\s+", " ", t).strip(" :"))
+    return rulebook.respace_heading(collapse_letter_spacing(re.sub(r"\s+", " ", t).strip(" :")))

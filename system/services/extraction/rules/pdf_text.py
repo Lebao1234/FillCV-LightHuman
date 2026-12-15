@@ -287,6 +287,7 @@ def _raw_lines(page, page_no: int) -> list[Line]:
             if any(-2.0 <= ln.x0 - dx1 <= 22.0 and abs((dy0 + dy1) / 2 - ymid) <= max(ln.size * 0.55, 5.0)
                    for _, dy0, dx1, dy1 in dots):
                 ln.bullet = True
+                ln._vector_bullet = True                       # chấm vẽ riêng: chữ bắt đầu ngay ở x0 của dòng
     return out
 
 
@@ -607,6 +608,62 @@ def _split_cross_gutter_tabs(raw: list[Line], gutter: float | None, top: float) 
     return out
 
 
+# Mảnh ngày tháng của cột mốc thời gian ("Tháng 8", "2025 -", "Đ ầ u", "08/2025 –", "Nay")
+_DATE_PIECE = re.compile(r"^(?:(?:tháng|thang|thg|t)\s*\.?\s*\d{1,2}(?:\s*[/.\-]\s*(?:19|20)\d{2})?|(?:19|20)\d{2}"
+                         r"|\d{1,2}\s*/\s*(?:19|20)\d{2}|đầu|giữa|cuối|dau|giua|cuoi|nay|hiện\s*tại|present|now)?\s*[-–—]?$",
+                         re.IGNORECASE)
+
+
+# Một dòng có phải mảnh ngày tháng không (bỏ dấu cách để nhận cả chữ giãn cách "Đ ầ u")
+def _is_date_piece(text: str) -> bool:
+    t = text.strip()
+    return bool(t) and bool(_DATE_PIECE.match(t) or (len(t) <= 9 and _DATE_PIECE.match(t.replace(" ", ""))))
+
+
+# Cột mốc thời gian (Canva): ngày tháng xếp dọc thành cột hẹp BÊN TRÁI nội dung công việc, mỗi mảnh một dòng.
+# Gộp mỗi cụm mảnh thành một dòng ngày tháng đặt ngay trên tên công việc, không để dính "Tháng 8<Tab>Trách nhiệm".
+def _lift_timeline_dates(raw: list[Line]) -> list[Line]:
+    from services.extraction.rules import dates
+    out = list(raw)
+    for col in sorted({ln.col for ln in raw}):
+        col_lines = [ln for ln in out if ln.col == col]
+        pieces = sorted((ln for ln in col_lines if _is_date_piece(ln.text)), key=lambda ln: ln.y0)
+        others = [ln for ln in col_lines if not _is_date_piece(ln.text)]
+        if len(pieces) < 4 or not others:
+            continue
+        lo, hi = pieces[0].y0, pieces[-1].y1
+        beside = [ln for ln in others if lo - 40 <= ln.y0 <= hi + 40]
+        if not beside:
+            continue
+        content_x = median(ln.x0 for ln in beside)
+        if any(p.x1 > content_x - 8 for p in pieces):
+            continue                                   # mảnh không nằm hẳn bên trái nội dung -> không phải cột mốc
+        blocks: list[list[Line]] = [[pieces[0]]]
+        for p in pieces[1:]:
+            prev = blocks[-1][-1]
+            if p.y0 - prev.y1 > max(p.size, prev.size) * 1.5:
+                blocks.append([p])
+            else:
+                blocks[-1].append(p)
+        for block in blocks:
+            # "Đ ầ u" (giãn cách từng chữ) -> "Đầu"; "Hiện tại" giữ nguyên
+            text = " ".join(p.text.strip().replace(" ", "") if all(len(w) == 1 for w in p.text.split())
+                            else p.text.strip() for p in block)
+            if not dates.find_period(text):
+                continue
+            size = max(p.size for p in block)
+            top = block[0].y0
+            titles = [ln for ln in others if ln.bold and ln.size >= size * 1.2
+                      and top - ln.size * 3 <= ln.y0 <= top + size * 0.5 and ln.x0 >= block[0].x1]
+            anchor = min(titles, key=lambda ln: ln.y0) if titles else None
+            x0 = anchor.x0 if anchor else content_x
+            y1 = (anchor.y0 if anchor else top) - 1
+            out = [ln for ln in out if not any(ln is p for p in block)]
+            out.append(Line(text, [Span(text, False, False, x0, x0 + 1)], x0, y1 - size, x0 + 1, y1, block[0].page,
+                            size, col))
+    return out
+
+
 # Xếp các dòng thô của MỘT trang theo thứ tự đọc: bỏ dòng bản quyền, nhận 2 cột, gộp mảnh cùng hàng, bỏ số trang
 def layout_page(raw: list[Line], width: float, height: float, info: dict, gutter: float | None = None) -> list[Line]:
     """Dùng chung cho PDF (dòng từ lớp chữ) và OCR (dòng từ Tesseract). `info["two_columns"]` được cập nhật.
@@ -625,6 +682,7 @@ def layout_page(raw: list[Line], width: float, height: float, info: dict, gutter
     info["two_columns"] |= gutter is not None
     raw = _split_cross_gutter_tabs(raw, gutter, top)
     _assign_cols(raw, gutter, top)
+    raw = _lift_timeline_dates(raw)
     raw = _split_subcolumns(raw, width, info)
     out = []
     for l in _reading_order(_merge_same_row(raw)):

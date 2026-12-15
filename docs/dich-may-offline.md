@@ -88,6 +88,8 @@ Code: `system/services/translation/nmt.py`, endpoint `POST /api/cv/translate` (x
 
 **Tên công ty** chỉ đổi loại hình doanh nghiệp theo luật cố định (`translate_company`): "CÔNG TY CỔ PHẦN MISA" → "MISA JOINT STOCK COMPANY", "Công ty TNHH X" → "X Co., Ltd." và ngược lại; tên riêng giữ nguyên.
 **Không đưa vào dịch máy:** họ tên, tên công ty, tên trường, người tham chiếu (tên/công ty), thời gian, thông tin liên hệ (email, đường link, số điện thoại), tên công cụ/viết tắt kỹ thuật ("Excel", "MS Office", "SQL").
+**Tên trường** không bao giờ dịch máy: chỉ đổi sang tên tiếng Anh **chính thức** trong bảng `[schools]` của `config/translation_glossary.toml` ("ĐẠI HỌC KINH TẾ TP. HCM" → "UNIVERSITY OF ECONOMICS HO CHI MINH CITY"; nhận cả "Trường ĐH …", "TPHCM", "Thành phố Hồ Chí Minh"). Trường chưa có trong bảng giữ nguyên tên tiếng Việt — muốn thêm trường thì thêm một dòng tên chính thức (lấy từ website của trường, không tự dịch).
+**Nhãn "Nhãn: nội dung"** có trong bảng thuật ngữ được dịch riêng và giữ in đậm, chỉ phần nội dung đưa vào dịch máy; phần nội dung không dịch được thì trả lại nguyên dòng gốc (không để nhãn tiếng Anh + nội dung tiếng Việt).
 **Tra bảng thuật ngữ trước, không có mới dịch máy** (`config/translation_glossary.toml` + `pdf_labels.toml`; luật ở `nmt._machine_ok`): giới tính, nhãn và giá trị dòng thông tin ("Mong muốn"), giá trị ô số liệu, thẻ kỹ năng, tiêu đề mục. Đoạn không có trong bảng mà vẫn ở ngôn ngữ nguồn thì đưa vào dịch máy để PDF không lẫn hai thứ tiếng. Dòng thông tin "a · b" và tiêu đề ghép "A & B" được xét từng vế. Chiều Anh → Việt: thẻ 1 từ giữ nguyên (mô hình en-vi dịch sai từ đơn lẻ). Nhãn ô số liệu (câu ngắn) được dịch máy.
 Dấu in đậm `**...**` trong đoạn đã dịch máy bị mất (mô hình làm hỏng ký hiệu này).
 
