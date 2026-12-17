@@ -112,30 +112,35 @@
 .row-list-head,
 .row-list-row {
   display: grid;
-  grid-template-columns: 1fr 1fr 32px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 32px;
   gap: var(--sp-2);
   align-items: center;
 }
 
+.row-list-head > *,
+.row-list-row > * {
+  min-width: 0;
+}
+
 /* Tỉ lệ cột của từng kiểu bảng dòng (cột cuối 32px là nút xoá) */
 .row-list-pair :is(.row-list-head, .row-list-row) {
-  grid-template-columns: 1fr 2fr 32px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) 32px;
 }
 
 .row-list-stat :is(.row-list-head, .row-list-row) {
-  grid-template-columns: 1fr 2.5fr 32px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.5fr) 32px;
 }
 
 .row-list-edu :is(.row-list-head, .row-list-row) {
-  grid-template-columns: 2fr 3fr 1.4fr 32px;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) minmax(0, 1.4fr) 32px;
 }
 
 .row-list-triple :is(.row-list-head, .row-list-row) {
-  grid-template-columns: 1fr 1fr 1fr 32px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 32px;
 }
 
 .row-list-path :is(.row-list-head, .row-list-row) {
-  grid-template-columns: 1.4fr 2fr 2fr 84px 32px;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 2fr) minmax(0, 2fr) 84px 32px;
 }
 
 .row-list-head {
@@ -176,6 +181,8 @@
 /* Một mục nội dung trong dàn ý: không đóng khung, các mục nối tiếp nhau và tách bằng một đường kẻ mảnh,
    chỉ các khối con bên trong (từng công việc, từng thẻ) mới có khung — tránh hộp lồng hộp */
 .section-item {
+  min-width: 0;
+  max-width: 100%;
   padding: var(--sp-3) 0;
   border-top: 1px solid var(--line);
 }
@@ -187,9 +194,10 @@
 
 .section-head {
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) auto auto;
+  grid-template-columns: 32px minmax(0, 1fr) minmax(0, auto) auto;
   gap: var(--sp-2);
   align-items: center;
+  min-width: 0;
 }
 
 /* Tên mục sửa ngay tại chỗ: trông như tiêu đề, hiện viền khi rê chuột hoặc đang gõ */
@@ -224,6 +232,8 @@
 
 .section-type {
   min-height: 32px;
+  min-width: 0;
+  max-width: 100%;
   padding: 0 var(--sp-1);
   border: 1px solid transparent;
   border-radius: var(--r-md);
@@ -238,6 +248,8 @@
 
 /* Nội dung mục thụt vào thẳng cột với tên mục; vạch dọc mảnh cho thấy nội dung thuộc mục nào */
 .section-body {
+  min-width: 0;
+  max-width: 100%;
   margin: var(--sp-2) 0 var(--sp-1) calc(16px - 1px);
   padding: var(--sp-1) 0 var(--sp-1) calc(16px + var(--sp-2));
   border-left: 1px solid var(--navy-100);

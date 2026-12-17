@@ -139,6 +139,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: var(--sp-1);
+  min-width: 0;
 }
 
 .form-label {
@@ -150,6 +151,8 @@ body {
 .form-input,
 .form-textarea {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   padding: var(--sp-2) var(--sp-3);
   border: 1px solid var(--line-input);
   border-radius: var(--r-md);
@@ -167,7 +170,7 @@ body {
 
 .form-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--sp-3);
 }
 

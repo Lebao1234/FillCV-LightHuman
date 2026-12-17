@@ -3,6 +3,7 @@
 Không tự OCR: PDF không có lớp chữ (bản scan) hoặc chữ lỗi mã hoá -> TextQualityError; extractor.py bắt lỗi này và thử
 OCR (ocr.py) nếu máy chủ có Tesseract, không thì chuyển nhập tay. `layout_page` / `finalize_lines` dùng chung với OCR.
 """
+import itertools
 import logging
 import re
 import unicodedata
@@ -98,6 +99,21 @@ def _style(span: dict) -> tuple[bool, bool]:
     return bold, italic
 
 
+# Khoảng giãn chữ đều của một span (trung vị khoảng cách giữa 2 chữ liền nhau), None nếu khoảng cách không đều
+def _uniform_tracking(chars: list[dict]) -> float | None:
+    gaps = [
+        cur["bbox"][0] - prev["bbox"][2]
+        for prev, cur in itertools.pairwise(chars)
+        if not prev["c"].isspace() and not cur["c"].isspace() and unicodedata.category(cur["c"]) != "Mn"
+    ]
+    gaps = [g for g in gaps if g > 0]
+    if len(gaps) < 4:
+        return None
+    mid = median(gaps)
+    near = sum(1 for g in gaps if abs(g - mid) <= max(0.08, mid * 0.15))
+    return mid if near >= len(gaps) * 0.8 else None
+
+
 # Dựng lại chữ của một span từ rawdict (chèn dấu cách khi khoảng cách giữa 2 từ bị co sát dưới ngưỡng mặc định của PyMuPDF)
 def _span_text(span: dict) -> str:
     chars = span.get("chars")
@@ -164,6 +180,11 @@ def _span_text(span: dict) -> str:
             space_thresh = max(size * 0.115, base_gap + size * 0.12)
     else:
         space_thresh = size * (0.025 if has_lower else 0.115)
+    # Giãn chữ đều (tracking, Canva hay dùng ~5% cỡ chữ): mọi ký tự cách nhau gần như bằng nhau và
+    # dấu cách giữa từ là ký tự thật — khoảng đều đó là giãn chữ, chỉ tách từ khi khoảng lớn hẳn lên
+    tracked = _uniform_tracking(analysis_chars)
+    if tracked is not None and tracked > space_thresh:
+        space_thresh = tracked + size * 0.12
 
     # Xây dựng text kết quả từ analysis_chars (đã bỏ synthetic spaces)
     out = [analysis_chars[0]["c"]]

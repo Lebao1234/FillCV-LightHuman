@@ -262,6 +262,10 @@ def find_name_and_title(lines: list[Line], body: float, ident: Identity) -> None
         if (nxt.bullet or content.label_of(t) or len(t.split()) > 20
                 or checks.scan_text(t) or dates.find_period(t) or ADDRESS.search(t)):
             continue
+        # Không để find_name_and_title ăn mất dòng đầu đoạn văn giới thiệu (Mục tiêu nghề nghiệp):
+        # kiểm tra trước khi đánh dấu dòng đã dùng, nếu không dòng đó biến mất khỏi CV
+        if _looks_like_prose_start(lines, idx, nxt, t, body):
+            break
         title_parts = [t]
         _consume_left_segment(nxt, ident)
         # Chức danh bị ngắt 2 dòng cùng cột/cỡ chữ (vd: "Nhân Viên Chăm Sóc Khách" / "Hàng", hoặc nhiều vai trò ngăn bằng '/')
@@ -282,9 +286,6 @@ def find_name_and_title(lines: list[Line], body: float, ident: Identity) -> None
                 nxt_upper = nxt_upper and upper2
                 _consume_left_segment(nxt2, ident)
 
-        # Không để find_name_and_title ăn mất dòng đầu đoạn văn giới thiệu (Mục tiêu nghề nghiệp)
-        if _looks_like_prose_start(lines, idx, nxt, t, body):
-            break
         full_t = collapse_letter_spacing(" ".join(title_parts))
         ident.target_title = full_t.title() if nxt_upper and len(full_t) > 3 else full_t
         ident.title_conf = 0.75
@@ -438,6 +439,15 @@ def _looks_like_prose_start(lines: list[Line], idx: int, line: Line, text: str, 
     return ends_connector
 
 
+# Dòng văn xuôi nhắc tên thành phố ("TP.HCM, có trải nghiệm thực tế trong lĩnh vực kinh"): không có số nhà,
+# dài và phần lớn các từ viết thường — không phải địa chỉ
+def _prose_not_address(text: str) -> bool:
+    words = text.split()
+    if re.search(r"\d", text) or len(words) < 8:
+        return False
+    return sum(1 for w in words if w[:1].islower()) >= len(words) * 0.7
+
+
 # Kiểm tra một dòng ở khối đầu CV có thuộc đoạn văn giới thiệu (kể cả các dòng ngắt hàng < 12 từ bên dưới) không
 def _is_intro_line(expanded: list[tuple[Line, bool, bool]], idx: int, line: Line, text: str, ident: Identity) -> bool:
     if line.bullet:
@@ -447,9 +457,14 @@ def _is_intro_line(expanded: list[tuple[Line, bool, bool]], idx: int, line: Line
         return True
     if ident.intro:
         prev = ident.intro[-1]
-        if (line.page == prev.page and line.col == prev.col
+        # Dòng cuối đoạn văn rộng cả trang có thể bị xếp vào cột trái (col -1 = toàn trang): vẫn là cùng đoạn
+        same_col = line.col == prev.col or -1 in (line.col, prev.col)
+        if (line.page == prev.page and same_col
                 and -prev.size * 0.4 <= line.y0 - prev.y1 <= max(prev.size * 1.8, 24)
-                and abs(line.x0 - prev.x0) <= 35 and not line.bold and len(words) >= 2):
+                and abs(line.x0 - prev.x0) <= 35 and not line.bold
+                # 1 từ kết câu ("nghiệp.") vẫn là dòng cuối của đoạn nếu dòng trên chưa hết câu
+                and (len(words) >= 2 or (text.endswith((".", "!", "?"))
+                                         and not prev.text.rstrip().endswith((".", "!", "?", ":"))))):
             return True
     if len(words) >= 6 and any(w[:1].islower() for w in words[1:]):
         total_words = len(words)
@@ -464,7 +479,7 @@ def _is_intro_line(expanded: list[tuple[Line, bool, bool]], idx: int, line: Line
                     or abs(nxt_l.x0 - line.x0) > 35):
                 break
             nxt_t = nxt_l.text.replace("\t", " ").strip()
-            if _found(nxt_t) or ADDRESS.search(nxt_t) or content.label_of(nxt_t) or rulebook.match_heading(nxt_t):
+            if (_found(nxt_t) or (ADDRESS.search(nxt_t) and not _prose_not_address(nxt_t)) or content.label_of(nxt_t) or rulebook.match_heading(nxt_t)):
                 break
             total_words += len(nxt_t.split())
             anchor = nxt_l
@@ -570,7 +585,7 @@ def strip_personal(lines: list[Line], personal_ids: set[int], ident: Identity,
                     _capture(ident.contacts, "address", cleaned)
                     _maybe_add_city_fact(cleaned, ident)
                 continue                                          # dòng có SĐT/email/link/ngày sinh (và địa chỉ nếu dính chung)
-            if ADDRESS.search(text) and (re.search(r"\d", text) or "," in text):
+            if ADDRESS.search(text) and (re.search(r"\d", text) or "," in text) and not _prose_not_address(text):
                 ident.removed.add("address")
                 _capture(ident.contacts, "address", text)
                 _maybe_add_city_fact(text, ident)

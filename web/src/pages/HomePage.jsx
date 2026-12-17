@@ -37,7 +37,7 @@ export default function HomePage() {
   return (
     <main className="app-grid grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8 items-start">
       {/* Cột trái: Đọc CV ứng viên (Stateful Pipeline & Dashboard) */}
-      <section className="col-left min-w-0 flex flex-col">
+      <section className="col-left min-w-0 flex flex-col overflow-x-clip">
         <ExtractionPanel
           isExtracting={isExtracting}
           isBuildingPdf={isBuildingPdf}

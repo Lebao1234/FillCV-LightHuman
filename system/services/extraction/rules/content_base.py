@@ -145,7 +145,8 @@ def logical_items(lines: list[Line], join_upper: bool = True) -> list[Item]:
             # trong dòng ("• Công ty ...") thì x0 là vị trí ký hiệu, dòng thẳng hàng với nó là ý/chức danh mới.
             head = items[-1].lines[0]
             hanging = (items[-1].bullet and getattr(head, "_vector_bullet", False) and abs(ln.x0 - head.x0) <= 2
-                       and head.x0 - lo >= 8 and not prev.text.rstrip().endswith((".", "!", "?", ":")))
+                       # chấm vẽ nằm bên trái chữ nên chữ thụt khỏi lề cột ít nhất cỡ một chấm (Canva cột hẹp: ~5pt)
+                       and head.x0 - lo >= 4 and not prev.text.rstrip().endswith((".", "!", "?", ":")))
             if not cont and close and hanging and not has_label and not has_range(ln.text) and "\t" not in prev.text:
                 cont = True
             # Tên công việc in đậm xuống dòng 1–2 từ cùng cỡ, cùng lề ("THU NGÂN KS TÂN SƠN" / "NHẤT"); dòng sau là

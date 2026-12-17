@@ -320,8 +320,10 @@ def build_experience(raw: RawSection, items: list[Item], today: date) -> Built |
             head_x = min(items[h].first.x0 for h in head)
             max_indent = 28 if (len(head) == 1 and company_or_bold) else 8
             same_row_right = abs(it.first.y0 - items[a].first.y0) <= max(items[a].first.size * 0.7, 5.0) and it.first.x0 > items[a].first.x0
+            # Tên công ty đầy đủ có thể dài ("Công ty Cổ Phần Phát triển Dịch vụ - Du lịch Bình An" = 13 từ)
+            max_words = 16 if it_is_company else 12
             if (
-                it.bullet or it.words > 12 or label_of(it.plain) or it.plain.endswith((":", ".", ";"))
+                it.bullet or it.words > max_words or label_of(it.plain) or it.plain.endswith((":", ".", ";"))
                 or (not has_dates and (it.words > 12 or it.plain[:1].islower()))
                 or (not same_row_right and it.first.x0 > head_x + max_indent)
                 or group_break
@@ -380,7 +382,10 @@ def build_experience(raw: RawSection, items: list[Item], today: date) -> Built |
             and not rulebook.contains_any(others[0], rulebook.rules()["experience"]["role_words"])
             and any(i == a + 1 for i in head)
         ):
-            comp = f"{comp} {others.pop(0)}"
+            # Nối lại 2 nửa tên công ty bị tách tại dấu "-"; giữ dấu "-" nếu bản gốc có ("Dịch vụ - Du lịch")
+            tail = others.pop(0)
+            head_text = " ".join(items[h].plain for h in head)
+            comp = f"{comp} - {tail}" if f"{comp} - {tail}" in re.sub(r"\s+", " ", head_text) else f"{comp} {tail}"
         head_x = min(items[h].first.x0 for h in head)
         indented = job is not None and head_x > built_anchor_x + 8
         marked = items[a].plain.startswith(GROUP_MARKS)

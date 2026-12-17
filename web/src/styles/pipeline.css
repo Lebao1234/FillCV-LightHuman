@@ -5,12 +5,15 @@
 .stateful-panel {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .stateful-body {
   display: flex;
   flex-direction: column;
   gap: var(--sp-4);
+  min-width: 0;
 }
 
 /* Thẻ form nạp CV */

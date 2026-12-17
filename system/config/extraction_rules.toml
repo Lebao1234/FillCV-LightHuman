@@ -112,7 +112,9 @@ en = ["education", "academic background", "education and training", "education &
 [headings.activities]
 type = "bullets"
 vi = ["hoat dong", "hoat dong ngoai khoa", "hoat dong xa hoi", "hoat dong tinh nguyen", "hoat dong cong dong",
-      "hoat dong tinh nguyen & xa hoi", "hoat dong phong trao", "hoat dong va so thich", "hoat dong & so thich"]
+      "hoat dong tinh nguyen & xa hoi", "hoat dong phong trao", "hoat dong va so thich", "hoat dong & so thich",
+      "hoat dong hoc tap", "hoat dong hoc tap va thuc hanh chuyen nganh", "thuc hanh chuyen nganh",
+      "hoat dong thuc hanh", "hoat dong thuc te"]
 en = ["activities", "extracurricular activities", "volunteer", "volunteering", "volunteer experience",
       "volunteering & activities", "extracurricular", "community involvement", "community activities",
       "leadership and activities"]
@@ -356,6 +358,9 @@ degree_levels = [
   ["Thạc sĩ", ["thac si", "thac sy", "master", "master of", "mba", "msc", "postgraduate"], "Master"],
   ["Tiến sĩ", ["tien si", "tien sy", "phd", "ph.d", "doctor", "doctorate", "doctoral"], "PhD"],
 ]
+# Dấu hiệu CHƯA tốt nghiệp trong mục học vấn (không có kỳ học "– nay"): không lập ô "Trình độ học vấn" từ mục đó
+studying_words = ["sinh vien nam", "dang hoc", "dang theo hoc", "chua tot nghiep", "du kien tot nghiep",
+                  "final year student", "final-year student", "currently studying", "expected graduation", "undergraduate student"]
 chief_accountant_cert = ["chung chi ke toan truong", "boi duong ke toan truong", "ke toan truong"]
 # Tên VĂN BẰNG (để chọn phần làm tên bằng) và tên TRƯỜNG (để đưa sang phần chi tiết) trong một dòng học vấn
 degree_words = ["cu nhan", "ky su", "thac si", "thac sy", "tien si", "tien sy", "bang", "van bang", "van bang 2",

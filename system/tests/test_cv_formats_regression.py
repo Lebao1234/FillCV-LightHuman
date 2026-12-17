@@ -1592,3 +1592,61 @@ def test_canva_timeline_dates_spaced_headings_and_hanging_bullets():
     items = skills.get("bullets") or skills.get("tags")
     assert any("MS Word; MS Excel; MS Powerpoint (Passed IC3)." in t for t in items)
     assert not any(t.startswith(("MS Excel", "(Passed")) for t in items)
+
+
+# CV Canva giãn chữ đều (~5% cỡ chữ) cả trong đoạn văn: không chèn dấu cách giữa từng chữ; đoạn mục tiêu có "TP.HCM,"
+# không bị coi là địa chỉ; tên công ty dài có " - " không bị hạ thành vai trò phụ; tiêu đề hoạt động xuống 2 dòng;
+# sinh viên năm cuối không được lập ô "Trình độ học vấn: Cử nhân"
+def test_canva_letter_tracking_prose_objective_long_company_and_student_degree():
+    doc = fitz.open()
+    p = doc.new_page(width=595, height=842)
+
+    # Chèn từng chữ với khoảng giãn đều như Canva
+    def tracked(x, y, text, size=11, font="helv", track=0.55):
+        for ch in text:
+            p.insert_text((x, y), ch, fontname=font, fontsize=size)
+            x += fitz.get_text_length(ch, fontname=font, fontsize=size) + track
+
+    # Dòng có chấm đầu dòng vẽ bằng hình tròn
+    def dot(x, y, text):
+        p.draw_circle((x - 8, y - 3.5), 1.8, color=(0, 0, 0), fill=(0, 0, 0))
+        p.insert_text((x, y), text, fontname="helv", fontsize=10)
+
+    p.insert_text((40, 60), "TRAN THI LAN", fontname="hebo", fontsize=24)
+    p.insert_text((40, 110), "lan.test@example.com", fontname="helv", fontsize=10)
+    tracked(40, 150, "MUC TIEU NGHE NGHIEP", 13, "hebo")
+    tracked(40, 172, "La sinh vien nam cuoi nganh du lich tai TP.HCM, mong muon duoc lam viec")
+    tracked(40, 188, "trong moi truong nang dong de phat trien ky nang chuyen mon va hoc hoi them.")
+    tracked(40, 230, "KINH NGHIEM LAM VIEC", 13, "hebo")
+    p.insert_text((40, 252), "Thang 6/2025 - Thang 8/2025", fontname="hebo", fontsize=11)
+    p.insert_text((40, 270), "Cong ty Co phan Su kien Va Du lich META", fontname="hebo", fontsize=10)
+    p.insert_text((40, 286), "Thuc tap sinh - Bo phan kinh doanh", fontname="helv", fontsize=10)
+    dot(60, 302, "Tim hieu san pham va chuong trinh tour du lich.")
+    p.insert_text((40, 326), "Thang 9/2025 - Thang 12/2025", fontname="hebo", fontsize=11)
+    p.insert_text((40, 344), "Cong ty Co Phan Phat trien Dich vu - Du lich Binh An", fontname="hebo", fontsize=10)
+    p.insert_text((40, 360), "Thuc tap sinh - Bo phan Marketing", fontname="helv", fontsize=10)
+    dot(60, 376, "Viet noi dung bai dang cho fanpage cong ty.")
+    tracked(40, 410, "HOAT DONG HOC TAP VA", 13, "hebo")
+    tracked(40, 428, "THUC HANH CHUYEN NGANH", 13, "hebo")
+    p.insert_text((40, 450), "- Tham gia du an khao sat diem den du lich cua khoa.", fontname="helv", fontsize=10)
+    tracked(40, 490, "HOC VAN", 13, "hebo")
+    p.insert_text((40, 512), "Truong Dai hoc Cong nghiep TP.HCM", fontname="hebo", fontsize=10)
+    p.insert_text((40, 528), "Chuyen nganh: Quan tri du lich - Trinh do: Sinh vien nam cuoi", fontname="helv", fontsize=10)
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    cv = extractor.RulesExtractor().extract(ext_base.SourceDoc(pdf_bytes, "canva_tracking.pdf"), None).cv
+    objective = cv["sections"][0]
+    assert " ".join(objective.get("paragraphs") or objective.get("bullets") or []) == (
+        "La sinh vien nam cuoi nganh du lich tai TP.HCM, mong muon duoc lam viec "
+        "trong moi truong nang dong de phat trien ky nang chuyen mon va hoc hoi them.")
+    by_type = {s["type"]: s for s in cv["sections"]}
+    jobs = by_type["experience"]["jobs"]
+    assert [(j["company"], j["role"]) for j in jobs] == [
+        ("Cong ty Co phan Su kien Va Du lich META", "Thuc tap sinh - Bo phan kinh doanh"),
+        ("Cong ty Co Phan Phat trien Dich vu - Du lich Binh An", "Thuc tap sinh - Bo phan Marketing"),
+    ]
+    assert all(not j.get("sub_roles") for j in jobs)
+    activities = next(s for s in cv["sections"] if s["title"] == "HOAT DONG HOC TAP VA THUC HANH CHUYEN NGANH")
+    assert activities["bullets"] == ["Tham gia du an khao sat diem den du lich cua khoa."]
+    assert not any(s["label"] in ("Education", "Trình độ học vấn") for s in cv["stats"])

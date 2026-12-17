@@ -81,6 +81,8 @@ def highest_degree(cv: dict, lang: str = "vi") -> str | None:
             if _still_studying(e.get("period") or ""):
                 continue                                            # "2025 – nay": chưa có bằng, không lập ô "Cử nhân"
             text = f"{e.get('title') or ''} {e.get('detail') or ''}"
+            if rulebook.contains_any(text, rulebook.rules()["education"]["studying_words"]):
+                continue                                            # "Sinh viên năm cuối": chưa có bằng
             for i, (_, kws, _en) in enumerate(levels):
                 if i > 0 and rulebook.contains_any(text, kws):         # bậc 0 = "chứng chỉ" không tính là trình độ
                     best = max(best, i)
