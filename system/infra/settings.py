@@ -226,6 +226,13 @@ def ocr_timeout() -> int:
     return _env_int("OCR_TIMEOUT", 60)
 
 
+# Thời gian tối đa VietOCR đọc lại một trang (riêng, không chung với Tesseract)
+def ocr_line_timeout() -> int:
+    """Số giây tối đa cho VietOCR đọc lại chữ MỘT trang, tính từ lúc Tesseract xong — quá hạn thì các đoạn còn lại
+    giữ chữ của Tesseract. OCR_LINE_TIMEOUT; mặc định 60."""
+    return _env_int("OCR_LINE_TIMEOUT", 60)
+
+
 # Độ tin cậy trung bình tối thiểu để nhận kết quả OCR
 def ocr_min_confidence() -> int:
     """Độ tin cậy trung bình của Tesseract (0-100) thấp hơn mức này -> coi ảnh quá khó đọc, chuyển nhập tay.

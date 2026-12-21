@@ -23,7 +23,7 @@
 2. **Core / Services**: Implement domain logic in `core/` or `services/`, keeping `api/routes/` thin.
 3. **Logging & Privacy**: Wrap `except` blocks with `logging_setup.log_error(log, "MÃ_LỖI", ...)` (`exc_info=False` if PII/paths possible); mask filenames with `mask_filename()`.
 4. **Tokens / Labels**: If changing UI/PDF tokens, edit `system/infra/tokens.py` and run `python -B -m infra.tokens --write`. If changing PDF text, sync `[text.vi]`/`[text.en]` in `pdf_labels.toml` with `template.html`.
-5. **Tests**: Add/update tests in `system/tests/` using `system/tests/fixtures/fake_candidate.json` (never real candidate data).
+5. **Tests**: Add/update tests in `system/tests/` with synthetic data built inline (e.g. PyMuPDF PDFs as in `tests/test_cv_formats_regression.py`; never real candidate data).
 
 ### Frontend Feature (`web/`)
 1. **API Client**: Add/update functions in `web/src/api/client.js` matching `docs/api.md`.

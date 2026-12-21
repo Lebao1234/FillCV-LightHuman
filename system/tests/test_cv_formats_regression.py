@@ -13,7 +13,7 @@ def test_rulebook_new_headings_labels_and_keywords():
     rulebook.rules_hash.cache_clear()
 
     r = rulebook.rules()
-    assert r["version"] == "7"
+    assert r["version"] == "8"
 
     # Tiêu đề mục mới (gồm các mẫu CV sáng tạo/Canva)
     assert rulebook.match_heading("HỌC VẤN & CHỨNG CHỈ CHUYÊN MÔN")[0] == "education"
@@ -222,9 +222,23 @@ def test_canva_background_image_pdf_is_not_ocr():
         fontname="helv",
         fontsize=10,
     )
+    for i in range(8):                                   # CV thật: hàng trăm chữ vector mỗi trang
+        page.insert_text((240, 160 + 20 * i), f"Line {i}: handled customer requests, reports and daily operations "
+                         "for the sales team.", fontname="helv", fontsize=9)
     canva_bytes = doc_canva.tobytes()
     doc_canva.close()
     assert ocr.pdf_is_picture(canva_bytes) is False
+
+    # 1b. Word dán ảnh thiết kế phủ kín trang, chỉ vài ô chữ rời (~300 ký tự): nội dung thật nằm trong ảnh -> OCR
+    doc_word = fitz.open()
+    wp = doc_word.new_page(width=595, height=842)
+    wp.insert_image(fitz.Rect(0, 0, 595, 842), stream=img_bytes)
+    wp.insert_text((40, 60), "Nguyen Van A", fontname="hebo", fontsize=30)
+    wp.insert_text((240, 360), "Technical Support 2024 - 2026 Ravo Pos (All-In-one Point Of Sale)", fontname="helv", fontsize=9)
+    wp.insert_text((240, 700), "Technical Support - Call Center 2021-2023 GBG Group Services", fontname="helv", fontsize=9)
+    word_bytes = doc_word.tobytes()
+    doc_word.close()
+    assert ocr.pdf_is_picture(word_bytes) is True
 
     # 2. Scan PDF: ảnh phủ kín trang và chỉ có text ẩn 3 Tr
     doc_scan = fitz.open()
@@ -1519,7 +1533,7 @@ def test_summary_and_objective_stay_separate():
     cv = extractor.RulesExtractor().extract(ext_base.SourceDoc(pdf_bytes, "two_intro.pdf", "", "", keep_contact=False),
                                             None).cv
     titles = [s["title"] for s in cv["sections"]]
-    assert titles[:2] == ["Summary", "Career Objective"]
+    assert titles[:2] == ["SUMMARY", "CAREER OBJECTIVE"]
     summary, objective = cv["sections"][0], cv["sections"][1]
     assert "teamwork" in " ".join(summary.get("paragraphs") or summary.get("bullets") or [])
     objective_text = " ".join(objective.get("bullets") or objective.get("paragraphs") or [])
@@ -1650,3 +1664,969 @@ def test_canva_letter_tracking_prose_objective_long_company_and_student_degree()
     activities = next(s for s in cv["sections"] if s["title"] == "HOAT DONG HOC TAP VA THUC HANH CHUYEN NGANH")
     assert activities["bullets"] == ["Tham gia du an khao sat diem den du lich cua khoa."]
     assert not any(s["label"] in ("Education", "Trình độ học vấn") for s in cv["stats"])
+
+
+# Bóc đơn giản: mục Kinh nghiệm tách không chắc (rơi chữ, vai trò con không tên, tên công ty lẫn trong gạch đầu dòng)
+# thì giữ nguyên các dòng như CV gốc; kết quả tách bình thường thì không bị hạ
+def test_experience_simple_mode_when_split_is_unreliable():
+    from services.extraction.rules import content
+    from services.extraction.rules.content_base import Item
+
+    lines = ["Thang 6/2025 - Thang 8/2025", "Cong ty Co phan Su kien META", "Thuc tap sinh kinh doanh",
+             "Tim hieu san pham va chuong trinh tour du lich.", "Thang 9/2025 - Thang 12/2025",
+             "Cong ty Co Phan Du lich Binh An", "Thuc tap sinh Marketing", "Viet noi dung bai dang cho fanpage."]
+    items = [Item(t, t) for t in lines]
+    good = [
+        {"company": "Cong ty Co phan Su kien META", "period": "Thang 6/2025 – Thang 8/2025",
+         "role": "Thuc tap sinh kinh doanh", "groups": [{"bullets": [lines[3]]}]},
+        {"company": "Cong ty Co Phan Du lich Binh An", "period": "Thang 9/2025 – Thang 12/2025",
+         "role": "Thuc tap sinh Marketing", "groups": [{"bullets": [lines[7]]}]},
+    ]
+    assert content._experience_unreliable(good, items) == ""
+    # Việc chỉ ghi vị trí, không có tên công ty (việc tự do, CV sinh viên) vẫn là tách đúng
+    solo = ["Feb 2026 - Present | Kitchen Crew", "Ensured accuracy and quality in daily operations.",
+            "2023-2025 | Freelance English Tutor", "Managed appointments and client schedules."]
+    solo_jobs = [{"company": "", "period": "Feb 2026 – Present", "role": "Kitchen Crew", "groups": [{"bullets": [solo[1]]}]},
+                 {"company": "", "period": "2023 – 2025", "role": "Freelance English Tutor",
+                  "groups": [{"bullets": [solo[3]]}]}]
+    assert content._experience_unreliable(solo_jobs, [Item(t, t) for t in solo]) == ""
+    swallowed = [{**good[0], "sub_roles": [{"name": "", "period": good[1]["period"],
+                                            "groups": [{"bullets": lines[5:]}]}]}]
+    assert "vai trò con không tên" in content._experience_unreliable(swallowed, items)
+    company_in_bullets = [{**good[0], "groups": [{"bullets": [lines[3], *lines[5:]]}]}]
+    assert "tên công ty" in content._experience_unreliable(company_in_bullets, items)
+    dropped = [good[0]]
+    assert "chưa xếp được" in content._experience_unreliable(dropped, items)
+    # Câu mô tả có dấu chấm cuối mở đầu bằng "Cong ty" không phải tên công ty bị rơi
+    assert not content._starts_with_company("Cong ty to chuc su kien cuoi nam cho 200 khach.", ["cong ty"])
+
+
+# Ô số liệu: chứng chỉ trùng tên bậc học ("Scrum Master", "Intermediate", "Doctor of Pharmacy online") không lập ô
+# "Trình độ học vấn"; bệnh viện, trung tâm, công ty viễn thông vẫn được đếm là doanh nghiệp (chỉ bỏ trường học)
+def test_degree_stat_ignores_certificates_and_company_count_keeps_hospitals():
+    from datetime import date
+
+    from services.extraction.rules import analysis
+
+    def edu(*titles):
+        return {"sections": [{"type": "education",
+                              "education": [{"title": t, "detail": None, "period": None} for t in titles]}]}
+
+    for cert in ("Professional Scrum Master (PSM I)", "Tieng Anh trinh do Intermediate",
+                 "Chung chi Doctor of Pharmacy online", "AWS Certified Solutions Architect - Associate",
+                 "Chung chi Machine Learning - Stanford University"):
+        assert analysis.highest_degree(edu(cert)) is None, cert
+    assert analysis.highest_degree(edu("Thac si Quan tri Kinh doanh")) == "Thạc sĩ"
+    assert analysis.highest_degree(edu("Master of Business Administration"), "en") == "Master"
+    assert analysis.highest_degree(edu("Cu nhan Ke toan", "Chung chi IELTS 7.0")) == "Cử nhân"
+
+    jobs = [{"company": c, "role": "Nhan vien", "_range": ((y, 1), (y + 1, 12))} for c, y in (
+        ("Benh vien Da khoa X", 2018), ("Trung tam Anh ngu Y", 2020),
+        ("Cong ty Vien thong Z", 2022), ("Truong Dai hoc W", 2024))]
+    cv = {"language": "vi", "sections": [{"type": "experience", "title": "Kinh nghiem", "jobs": jobs}]}
+    stats, _ = analysis.build_stats(cv, date(2026, 12, 17), "vi")
+    assert {"value": "3", "label": "Doanh nghiệp đã làm việc", "source": "generated"} in stats
+
+
+# Định dạng do nhân viên đánh dấu trong ô soạn thảo: **đậm**, *nghiêng*, ++gạch chân++ ra thẻ đúng trên PDF; "C++",
+# "5*" và thẻ HTML gõ tay không bị hiểu nhầm; dịch máy nhận chữ đã bỏ dấu
+def test_rich_text_marks_render_and_strip():
+    from infra.text_utils import strip_marks
+    from services.pdf.render import bold_filter
+
+    html = str(bold_filter("**Đậm** và *nghiêng* và ++gạch++, ***cả hai***"))
+    assert html == ('<span class="k">Đậm</span> và <span class="i">nghiêng</span> và <span class="u">gạch</span>, '
+                    '<span class="k"><span class="i">cả hai</span></span>')
+    assert str(bold_filter("Lập trình C++ và C#, khách sạn 5* <b>")) == "Lập trình C++ và C#, khách sạn 5* &lt;b&gt;"
+    assert strip_marks("**Nhãn:** *nội dung* ++chính++ C++") == "Nhãn: nội dung chính C++"
+
+
+# Tiêu đề chữ giãn cách đọc từ ảnh: biểu tượng mũ tốt nghiệp dính thành chữ "F", chữ "O" thành số "0" -> vẫn là mục
+# Học vấn và hiện đúng tên; số đứng riêng trước tiêu đề ("GPA: 3.3/4" + "Kỹ n ă n g" bị ghép nhầm) thì không bỏ
+def test_ocr_spaced_heading_with_icon_letter_and_zero():
+    from infra.text_utils import collapse_letter_spacing
+    from services.extraction.rules import rulebook
+
+    for raw in ("FE D U C ATI 0 N", "E D U C A T I 0 N"):
+        text = collapse_letter_spacing(raw)
+        assert rulebook.match_heading(text)[0] == "education"
+        assert rulebook.respace_heading(text) == "EDUCATION"
+    for raw in ("4 Kỹ n ă n g", "GPA: 3.3/4 Kỹ n ă n g", "X S K I L L S"):
+        assert rulebook.match_heading(collapse_letter_spacing(raw)) is None
+
+
+# Học vấn "ngày trước, nội dung sau": tên trường xuống dòng sau từ nối "and" được nối liền; gạch đầu dòng dưới văn bằng
+# có dòng đầu không gạch là thành tích (ghi chú) của văn bằng đó, không phải văn bằng mới
+def test_education_date_first_wrapped_school_and_bullet_awards():
+    from datetime import date
+
+    from services.extraction.rules.content_base import Item
+    from services.extraction.rules.content_education import build_education
+    from services.extraction.rules.pdf_text import Line
+    from services.extraction.rules.sections import RawSection
+
+    def item(text, bullet=False):
+        return Item(text, text, [Line(text)], bullet)
+
+    items = [item("2024 - Present"), item("2nd Year"), item("Saigon College of Medicine and"), item("Pharmacy"),
+             item("2021 - 2024"), item("Graduated"), item("Thanh Loc High School"),
+             item("First place - English competition 11 (2022)", True), item("Art club member", True)]
+    raw = RawSection("EDUCATION", "education", "education", "en")
+    got = build_education(raw, items, date(2026, 12, 17)).section["education"]
+    assert [(e["title"], e["detail"], e["period"], e["note"]) for e in got] == [
+        ("2nd Year", "Saigon College of Medicine and Pharmacy", "2024 – Present", None),
+        ("Graduated", "Thanh Loc High School", "2021 – 2024", "First place - English competition 11 (2022); Art club member"),
+    ]
+
+
+# Mục kỹ năng có nhóm con: tiêu đề phụ khác kiểu chữ ("KỸ NĂNG MỀM") và dòng thường là tên loại kỹ năng
+# ("kỹ năng chuyên môn") thành tên thẻ; dòng "…:" ngay sau tên nhóm (OCR đọc "." thành ":") là ý của nhóm đó;
+# nhóm để trống ("kĩ năng phần mềm") bị bỏ
+def test_skill_subgroups_become_cards():
+    from datetime import date
+
+    from services.extraction.rules import content, sections
+
+    def ln(text, y, size=10, bold=False):
+        return pdf_text.Line(text, [pdf_text.Span(text, bold, False)], 40, y, 40 + 6 * len(text), y + size + 2, 0,
+                             size, -1, left=40, right=400)
+
+    lines = [ln("KỸ NĂNG", 40, 14, True), ln("kĩ năng phần mềm", 54), ln("KỸ NĂNG MỀM", 62, 10, True),
+             ln("Giao tiếp tốt.", 76),
+             ln("Làm việc nhóm.", 90), ln("kỹ năng chuyên môn", 108), ln("Đọc bản vẽ kỹ thuật:", 122),
+             ln("Đo kiểm sản phẩm.", 136), ln("HỌC VẤN", 170, 14, True), ln("Cao đẳng Kỹ thuật", 192),
+             ln("2023 - 2026", 206)]
+    _, raws = sections.split_sections(lines)
+    assert [r.key for r in raws] == ["skills", "education"]
+    sec = content.build_section(raws[0], date(2026, 12, 18), set()).section
+    assert sec["type"] == "cards"
+    assert [(c["title"], c["items"]) for c in sec["cards"]] == [
+        ("KỸ NĂNG MỀM", ["Giao tiếp tốt.", "Làm việc nhóm."]),
+        ("kỹ năng chuyên môn", ["Đọc bản vẽ kỹ thuật", "Đo kiểm sản phẩm."]),
+    ]
+
+
+# Đuôi ngắn toàn chữ HOA của gạch đầu dòng ("… phục vụ gia công" / "CNC.") có khung OCR thấp hơn -> vẫn nối,
+# kể cả trong danh sách kỹ năng (nơi dòng mới viết HOA thường là ý mới)
+def test_short_caps_tail_joins_bullet():
+    from services.extraction.rules.content_base import logical_items
+
+    def ln(text, y, size, x0=225, x1=566, bullet=False):
+        return pdf_text.Line(text, [pdf_text.Span(text, False, False)], x0, y, x1, y + size, 0, size, 1,
+                             bullet=bullet, left=219, right=577)
+
+    lines = [ln("Đọc bản vẽ: hiểu kích thước và yêu cầu gia công.", 100, 7.5, bullet=True),
+             ln("CAD/CAM: có kiến thức về phần mềm phục vụ gia công", 114, 7.1, bullet=True),
+             ln("CNC.", 128.2, 5.8, x0=232, x1=250), ln("Tác phong: cẩn thận.", 140, 7.5, bullet=True)]
+    for join_upper in (True, False):
+        got = [it.plain for it in logical_items(lines, join_upper=join_upper)]
+        assert got[1] == "CAD/CAM: có kiến thức về phần mềm phục vụ gia công CNC.", join_upper
+        assert len(got) == 3
+
+
+# OCR: tháng hai chữ số không hợp lệ do nét thừa ("21/2026") bỏ chữ số đầu; ngày đủ "20/10/2025" giữ nguyên
+def test_ocr_fix_invalid_two_digit_month():
+    assert ocr._fix_date_token("21/2026-3/2026") == "1/2026-3/2026"
+    assert ocr._fix_date_token("13/2024") == "3/2024"
+    assert ocr._fix_date_token("12/2024") == "12/2024"
+    assert ocr._fix_date_token("20/10/2025") == "20/10/2025"
+    assert ocr._fix_date_token("10/2025") == "10/2025"
+
+
+# OCR: dải đầu trang màu trung bình (chữ trắng) chạm thanh bên tối vẫn được nhận là mảng nền cần đảo màu
+def test_mid_tone_header_band_next_to_dark_sidebar():
+    import cv2
+    import numpy as np
+
+    gray = np.full((2200, 1600), 235, np.uint8)
+    gray[:, :530] = 40                        # thanh bên tối cả chiều cao
+    gray[70:320, :1060] = 140                 # dải đầu trang xanh xám đè lên thanh bên
+    cv2.putText(gray, "NGUYEN VAN A", (60, 200), cv2.FONT_HERSHEY_SIMPLEX, 3, 250, 6)
+    boxes = ocr._dark_panels(gray)
+    assert any(x0 <= 60 and y0 <= 140 and x1 >= 700 and y1 >= 200 and y1 < 600 for x0, y0, x1, y1 in boxes)
+
+
+# Ô ngày canh phải chữ nhỏ hơn, canh theo đỉnh tiêu đề công việc (OCR: tâm lệch ~6pt) vẫn ghép cùng hàng "tên\tngày"
+def test_top_aligned_date_cell_joins_title_row():
+    def ln(text, x0, y0, x1, y1, size):
+        return pdf_text.Line(text, [pdf_text.Span(text, False, False)], x0, y0, x1, y1, 0, size, 1)
+
+    rows = pdf_text._merge_same_row([
+        ln("tại khu vực sản xuất.", 263.6, 607.8, 354.6, 617.8, 6.8),
+        ln("4/2023-8/2023", 489.7, 621.9, 564.7, 630.1, 7.1),
+        ln("Kinh doanh quần áo nhỏ lẻ", 243.6, 625.6, 388.7, 637.9, 8.2),
+    ])
+    assert [r.text for r in rows] == ["tại khu vực sản xuất.", "Kinh doanh quần áo nhỏ lẻ\t4/2023-8/2023"]
+
+
+# Tên trường viết HOA xuống dòng ngay sau loại trường ("TRƯỜNG CAO ĐẲNG" / "KINH TẾ ĐỐI NGOẠI") -> một tên trường
+def test_school_name_wrapped_after_school_type():
+    from datetime import date
+
+    from services.extraction.rules import content, sections
+
+    def ln(text, y, size=10, bold=False):
+        return pdf_text.Line(text, [pdf_text.Span(text, bold, False)], 40, y, 40 + 6 * len(text), y + size + 2, 0,
+                             size, -1, left=40, right=400)
+
+    lines = [ln("HỌC VẤN", 40, 14, True), ln("2024-2027", 62), ln("TRƯỜNG CAO ĐẲNG", 80),
+             ln("KINH TẾ ĐỐI NGOẠI", 96), ln("Khoá 28 chuyên ngành Thu Mua", 116)]
+    _, raws = sections.split_sections(lines)
+    sec = content.build_section(raws[0], date(2026, 12, 18), set()).section
+    assert [(e["title"], e["detail"], e["period"]) for e in sec["education"]] == [
+        ("TRƯỜNG CAO ĐẲNG KINH TẾ ĐỐI NGOẠI", "Khoá 28 chuyên ngành Thu Mua", "2024 – 2027")]
+
+
+# "… | since 2025" cuối dòng = từ mốc đó đến nay; "từ 2020" giữa câu thì không phải mốc làm việc
+def test_since_year_is_open_period():
+    from datetime import date
+
+    from services.extraction.rules import dates
+
+    today = date(2026, 12, 18)
+    p = dates.find_period("Internship Delegations | since 2025", today)
+    assert (p.text, p.start, p.end, p.present) == ("2025 – Present", (2025, 1), None, True)
+    assert dates.find_period("Công ty A\ttừ 03/2024", today).text == "03/2024 – Nay"
+    assert dates.find_period("tăng doanh thu từ 2020.", today) is None
+    assert dates.find_period("Từ 03/2024 công tác", today) is None
+
+
+# Ảnh OCR (không có chữ đậm): tiêu đề công việc xếp 2–3 dòng sát nhau trên dòng có ngày, "Role at Company" xuống dòng,
+# tên đơn vị tách hai dòng quanh dấu " - "; thẻ kỹ năng không nhận chấm đầu dòng lẻ
+def test_stacked_job_titles_without_bold():
+    from datetime import date
+
+    from services.extraction.rules import content, sections
+
+    def ln(text, y, x=260, size=7.0, bullet=False):
+        return pdf_text.Line(text, [pdf_text.Span(text, False, False)], x, y, x + 5 * len(text), y + size + 2, 0,
+                             size, 1, bullet=bullet, left=255, right=580)
+
+    lines = [ln("EXPERIENCE", 240, size=11),
+             ln("Tour Guide and Tour Leader at XO tours- Voted 1 of the", 271),
+             ln("Top 9 food tours in the world by Forbes | 10/2024-2026", 283.5),
+             ln("Delivered high-quality customer experiences.", 309, x=280, bullet=True),
+             ln("International Program Coordinator - Canadian", 340),
+             ln("Internship Delegations | since 2025", 353),
+             ln("Served as a key point of contact for students.", 379, x=280, bullet=True),
+             ln("Facilitated cross-cultural communication.", 392, x=280, bullet=True),
+             ln("English Teacher & Tutor:", 426),
+             ln("International and Public School", 440),
+             ln("Students | 2023-2024", 453),
+             ln("Contributed to curriculum design.", 487, x=280, bullet=True),
+             ln("EXPERTISE", 520, size=11), ln("Creativity", 545, x=270), ln("•", 558, x=300),
+             ln("Negotiation", 566, x=270)]
+    _, raws = sections.split_sections(lines)
+    today = date(2026, 12, 18)
+    jobs = content.build_section(raws[0], today, set()).section["jobs"]
+    assert [(j["company"], j["role"], j["period"], sum(len(g["bullets"]) for g in j["groups"])) for j in jobs] == [
+        ("XO tours- Voted 1 of the Top 9 food tours in the world by Forbes", "Tour Guide and Tour Leader",
+         "10/2024 – 2026", 1),
+        ("Canadian Internship Delegations", "International Program Coordinator", "2025 – Present", 2),
+        ("International and Public School Students", "English Teacher & Tutor", "2023 – 2024", 1),
+    ]
+    assert content.build_section(raws[1], today, set()).section["tags"] == ["Creativity", "Negotiation"]
+
+
+# Dải tiêu đề tối hẹp (đọc riêng) sau khi đảo màu còn nền xám + mép đen: nhị phân hoá thì Tesseract mới đọc ra chữ
+def test_binarize_banner_crop():
+    import numpy as np
+    from PIL import Image
+
+    band = np.full((60, 500), 165, np.uint8)
+    band[:, :4] = band[:, -4:] = 0
+    band[20:40, 200:300] = 10
+    out = np.asarray(ocr._binarize(Image.fromarray(band)))
+    assert out[5, 100] == 255 and out[30, 250] == 0
+
+
+# Học vấn "tên trường / ngành / năm" nhiều mục liền nhau: dòng chữ sau dòng chỉ-có-ngày mở mục mới;
+# người tham chiếu xếp 2 cột cạnh nhau tách thành 2 người
+def test_content_led_education_and_two_column_references():
+    from datetime import date
+
+    from services.extraction.rules import content, sections
+
+    def ln(text, y, x=40, size=8.0, x1=None):
+        return pdf_text.Line(text, [pdf_text.Span(text, False, False)], x, y, x1 or x + 5 * len(text), y + size + 2, 0,
+                             size, -1, left=40, right=400)
+
+    lines = [ln("EDUCATION", 370, size=11), ln("Van Ngoc High School", 395), ln("Main", 411), ln("2017-2019", 426),
+             ln("Holmesglen Institute", 450), ln("2020-2021", 465), ln("Hilton Academy", 484), ln("2020-2023", 497),
+             ln("REFERENCES", 700, size=11), ln("Anil Upreti\tMaki Kubozono", 735, x1=330),
+             ln("Oriental Teahouse. / head chef\tRoots Plant-Based cafe./ Manager", 750, x1=390)]
+    _, raws = sections.split_sections(lines)
+    today = date(2026, 12, 18)
+    edu = content.build_section(raws[0], today, set()).section["education"]
+    assert [(e["title"], e["detail"], e["period"]) for e in edu] == [
+        ("Main", "Van Ngoc High School", "2017 – 2019"), ("Holmesglen Institute", None, "2020 – 2021"),
+        ("Hilton Academy", None, "2020 – 2023")]
+    refs = content.build_section(raws[1], today, set()).section["references"]
+    assert [(r["name"], r["title"]) for r in refs] == [
+        ("Anil Upreti", "Oriental Teahouse. / head chef"), ("Maki Kubozono", "Roots Plant-Based cafe./ Manager")]
+
+
+# Dòng neo "Công ty  Tháng – Tháng" bị gộp với dòng chức danh bên dưới thành một ý: công ty và chức danh vẫn tách riêng
+def test_multiline_anchor_keeps_role_separate():
+    from datetime import date
+
+    from services.extraction.rules import content_experience
+    from services.extraction.rules.content_base import Item
+
+    def ln(text, y):
+        return pdf_text.Line(text, [pdf_text.Span(text, False, False)], 246, y, 246 + 5 * len(text), y + 9, 0, 7.0, 1)
+
+    head = Item("", "", [ln("Roots Plant-Based Cafe May 2026- September 2026", 400), ln("Service Sub-leader", 418)])
+    head.plain = head.text = "Roots Plant-Based Cafe May 2026- September 2026 Service Sub-leader"
+    comp, role, _, period = content_experience._split_head([head], 0, [0], True, date(2026, 12, 18))
+    assert (comp, role, period.text) == ("Roots Plant-Based Cafe", "Service Sub-leader", "May 2026 – September 2026")
+
+
+# Ô ngày canh giữa khối tên công ty 2 dòng ("Beauty Shop, New" / "2023 - 2025" / "Zealand"): ghép vào dòng trên;
+# đuôi "Zealand" nối vào tên công ty; học vấn "Completed: 2020" + gạch đầu dòng mô tả; tham chiếu "Available Upon Request"
+def test_centered_date_wrapped_company_and_education_notes():
+    from datetime import date
+
+    from services.extraction.rules import content, sections
+
+    def ln(text, x0, y0, x1, y1, size, bullet=False):
+        return pdf_text.Line(text, [pdf_text.Span(text, False, False)], x0, y0, x1, y1, 0, size, 1, bullet=bullet,
+                             left=270, right=580)
+
+    rows = pdf_text._merge_same_row([ln("Beauty Shop, New", 287.2, 506.5, 369.2, 514.3, 5.5),
+                                     ln("2023 - 2025", 518.0, 513.2, 561.4, 519.1, 5.2),
+                                     ln("Zealand", 286.8, 518.4, 324.3, 525.0, 5.8)])
+    assert [r.text for r in rows] == ["Beauty Shop, New\t2023 - 2025", "Zealand"]
+
+    lines = [ln("EDUCATION", 280, 100, 380, 112, 11),
+             ln("Year 12 -WestLake Girl High School,", 290, 120, 450, 128, 6.5),
+             ln("Auckland New Zealand", 290, 133, 400, 141, 6.1), ln("Completed: 2020", 290, 159, 370, 168, 7.3),
+             ln("Studied in an English-speaking academic environment", 295, 185, 500, 193, 6.5, True),
+             ln("EXPERIENCE", 280, 360, 380, 372, 11), ln("Customer Service", 285, 391, 371, 399, 6.6),
+             ln("Beauty Shop, New\t2023 - 2025", 287, 406.5, 561, 414.3, 5.5), ln("Zealand", 287, 418.4, 324, 425, 5.8),
+             ln("Managed customer concerns and resolved issues promptly.", 287, 433, 560, 441, 4.8),
+             ln("REFERENCES", 360, 700, 460, 712, 11), ln("Available Upon Request", 367, 730, 470, 738, 6.5),
+             ln("Professional Reference", 363, 746, 470, 754, 6.5)]
+    _, raws = sections.split_sections(lines)
+    today = date(2026, 12, 18)
+    built = {r.key: content.build_section(r, today, set()).section for r in raws}
+    assert built["education"]["education"] == [{
+        "title": "Year 12 -WestLake Girl High School, Auckland New Zealand", "detail": None, "period": "2020",
+        "note": "Studied in an English-speaking academic environment"}]
+    jobs = built["experience"]["jobs"]
+    assert [(j["company"], j["role"], j["period"]) for j in jobs] == [
+        ("Beauty Shop, New Zealand", "Customer Service", "2023 – 2025")]
+    assert built["references"]["references"] == []
+
+
+# Chấm tròn của đường thời gian bị OCR đọc thành "@" đứng đầu dòng -> bỏ; "@" giữa dòng (email) giữ nguyên
+def test_ocr_drops_leading_timeline_at_sign():
+    def w(text, x, line):
+        return {"text": text, "x": x, "y": 100 * line, "w": 12 * len(text), "h": 20, "conf": 90.0,
+                "block": 1, "par": 1, "line": line, "word": 0}
+
+    out = ocr.clean_words([w("@", 10, 1), w("Assistant", 40, 1), w("Manager", 160, 1),
+                           w("name", 10, 2), w("@", 60, 2), w("mail.com", 80, 2)])
+    assert [x["text"] for x in out] == ["Assistant", "Manager", "name", "@", "mail.com"]
+
+
+# CV thiết kế 3 cột có mã QR (dữ liệu giả): dòng Tesseract gom ngang nhiều cột kèm rác không được làm mất dòng kề bên,
+# nét gạch chân link không thành dấu đầu dòng, hoạ tiết cao + đọc không chắc bị bỏ, mỗi ô giữ cỡ chữ riêng
+def test_ocr_three_column_junk_and_qr():
+    import cv2
+    import numpy as np
+
+    def w(text, x, y, line, h=20, ww=None, conf=90.0):
+        return {"text": text, "x": x, "y": y, "w": ww or 12 * len(text), "h": h, "conf": conf,
+                "block": 1, "par": 1, "line": line, "word": 0}
+
+    # 1. Khung dòng 1 cao (rác mã QR) đè lên khung dòng 2, nhưng chữ hai dòng không chồng nhau -> giữ cả hai
+    rows = [w("BIP", 10, 100, 1, h=120), w("Cac", 300, 180, 1), w("cong", 360, 180, 1), w("cu", 430, 180, 1),
+            w("Semrush", 300, 210, 2), w("De", 700, 210, 2), w("quen", 740, 210, 2)]
+    kept = {x["text"] for x in ocr._drop_overlapping_lines(rows)}
+    assert {"Cac", "Semrush", "quen"} <= kept
+    # bản đọc trùng thật (từ đè lên từ) vẫn bị khử
+    dup = [w("Nha", 100, 200, 1), w("sang", 160, 200, 1), w("song", 162, 203, 2)]
+    assert [x["text"] for x in ocr._drop_overlapping_lines(dup)] == ["Nha", "sang"]
+
+    # 2. "•" không đứng trước chữ (gạch chân link: chuỗi "•" liền nhau / cuối dòng) bị bỏ; "•" ngay trước chữ giữ
+    out = ocr.clean_words([w("•", 100, 100, 1, h=6, ww=90), w("•", 300, 100, 1, h=6, ww=90),
+                           w("2023", 500, 92, 1), w("-", 560, 100, 1, h=4), w("2026", 580, 92, 1),
+                           w("0327", 10, 200, 2), w("•", 400, 208, 2, h=6), w("•", 600, 208, 2, h=6)])
+    assert [x["text"] for x in out] == ["•", "2023", "-", "2026", "0327"]
+    # 3. Từ cao gấp mấy lần chữ cùng dòng + độ tin cậy thấp (hoa, cây trang trí) -> bỏ
+    out = ocr.clean_words([w("Nghien", 10, 100, 1), w("cuu", 100, 100, 1), w("tu", 160, 100, 1),
+                           w("khoa", 200, 100, 1), w("NEN", 500, 60, 1, h=120, conf=33.0)])
+    assert [x["text"] for x in out] == ["Nghien", "cuu", "tu", "khoa"]
+
+    # 4. Ô cùng dòng Tesseract giữ cỡ chữ riêng: tiêu đề cột giữa to, tên trường cột phải nhỏ
+    lines = ocr.words_to_lines([w("MUC", 100, 100, 1, h=40), w("TIEU", 170, 100, 1, h=40),
+                                w("FPT", 600, 110, 1, h=24), w("POLY", 660, 110, 1, h=24)], 0.5)
+    parts = pdf_text._split_tabs(lines[0])
+    assert [p.text for p in parts] == ["MUC TIEU", "FPT POLY"] and parts[0].size > parts[1].size * 1.5
+
+    # 5. Mã QR bị xoá trắng trước khi OCR (Tesseract đọc ô vuông của mã thành chữ rác)
+    qr = cv2.QRCodeEncoder.create().encode("https://example.com/profile")
+    qr = cv2.resize(qr, (qr.shape[1] * 8, qr.shape[0] * 8), interpolation=cv2.INTER_NEAREST)
+    page = np.full((600, 600), 255, np.uint8)
+    page[100:100 + qr.shape[0], 100:100 + qr.shape[1]] = qr
+    assert ocr._mask_qr(page).min() == 255
+    blank = np.full((200, 200), 255, np.uint8)
+    assert ocr._mask_qr(blank) is blank
+
+
+# Học vấn căn giữa (tên trường rồi chuyên ngành lệch lề trái), "Education" (logo) dưới "HỌC VẤN", chức danh nằm dưới
+# họ tên khi cột trái đứng trước trong danh sách dòng, hàng số liệu phải nằm sát hàng chú thích
+def test_centered_education_repeated_heading_title_below_name():
+    from datetime import date
+
+    from services.extraction.rules import content, personal, sections
+
+    def ln(text, x0, y0, x1, y1, size, col=1):
+        return pdf_text.Line(text, [pdf_text.Span(text, False, False)], x0, y0, x1, y1, 0, size, col,
+                             left=415, right=595)
+
+    lines = [ln("HỌC VẤN", 451, 87, 517, 105, 12.4), ln("Education", 497, 118, 525, 124, 5.1),
+             ln("FPT POLYTECHNIC", 443, 137, 544, 145, 6.5), ln("CHUYÊN NGÀNH DIGITAL MARKETING", 420, 157, 583, 163, 5.7),
+             ln("2023 - 2026", 427, 179, 491, 187, 6.4)]
+    _, raws = sections.split_sections(lines)
+    built = content.build_section(raws[0], date(2026, 12, 18), set()).section
+    assert built["education"] == [{"title": "CHUYÊN NGÀNH DIGITAL MARKETING", "detail": "FPT POLYTECHNIC",
+                                   "period": "2023 – 2026", "note": None}]
+
+    head = [ln("NGUYEN THI AN", 180, 53, 472, 76, 15.7, -1), ln("Thông tin liên hệ", 28, 169, 152, 184, 7.4, 0),
+            ln("0900000000", 44, 216, 91, 226, 5.4, 0), ln("DIGITAL MARKETING", 184, 85, 310, 94, 8.0, 1)]
+    ident = personal.Identity()
+    personal.find_name_and_title(head, 6.5, ident)
+    assert ident.target_title == "Digital Marketing"
+
+    ident = personal.Identity()
+    personal.find_original_stats([ln("56 Tô\tTân Phú", 42, 248, 120, 254, 5.7, 0),
+                                  ln("FACE BOOK\tZALO", 34, 344, 140, 353, 5.4, 0)], ident)
+    assert ident.stats == []
+    personal.find_original_stats([ln("14 năm\t6+ năm", 40, 100, 200, 112, 10, 0),
+                                  ln("Kinh nghiệm\tQuản lý", 40, 116, 200, 124, 7, 0)], ident)
+    assert [s["value"] for s in ident.stats] == ["14 năm", "6+ năm"]
+
+
+# CV dạng đơn (dữ liệu giả): tiêu đề viết HOA, riêng "Kinh nghiệm làm việc" viết thường không nổi bật vẫn mở mục;
+# khối chữ ký "Ứng viên" + họ tên cuối CV bị bỏ khỏi mục cuối
+def test_lowercase_major_heading_and_signature_block():
+    from services.extraction.rules import personal, sections
+
+    def ln(text, y, size=12.5, x0=56):
+        return pdf_text.Line(text, [pdf_text.Span(text, False, False)], x0, y, x0 + 8 * len(text), y + size, 0, size,
+                             -1)
+
+    lines = [ln("THÔNG TIN CÁ NHÂN", 97, 15.8), ln("Học vấn: Đã tốt nghiệp THPT", 245),
+             ln("Kinh nghiệm làm việc", 270, 12.7, 97), ln("Bán nước takeaway", 293), ln("Phụ bếp nhà hàng", 315),
+             ln("MỤC TIÊU NGHỀ NGHIỆP", 365, 12.9), ln("Tôi mong muốn được làm việc lâu dài.", 389),
+             ln("KỸ NĂNG", 420, 15.8), ln("Giao tiếp tốt", 445), ln("Ứng viên", 600, 16, 300),
+             ln("Trần Thị Mai", 625, 16, 280)]
+    _, raws = sections.split_sections(lines)
+    assert [r.key for r in raws] == ["personal", "education", "experience", "objective", "skills"]
+    skills = personal.strip_signature(raws[-1].lines, "Trần Thị Mai")
+    assert [x.text for x in skills] == ["Giao tiếp tốt"]
+    assert personal.strip_signature(raws[1].lines, "Trần Thị Mai") == raws[1].lines
+
+
+# "<Chức danh> - <Đơn vị>" rồi "<năm>  <Công ty>": đơn vị trực thuộc giữ dấu ngăn khi ghép vào tên công ty
+def test_role_line_unit_joins_company_with_dash():
+    from datetime import date
+
+    from services.extraction.rules import content_base, content_experience
+
+    def ln(text, y, bullet=False):
+        return pdf_text.Line(text, [pdf_text.Span(text, False, False)], 308, y, 540, y + 10, 0, 9.7, 1,
+                             bullet=bullet, left=300, right=580)
+
+    # dòng chức danh có ký hiệu đầu dòng (như bản gốc) -> vế "Công ty ..." ở dòng năm mới là công ty
+    items = content_base.logical_items([ln("Quản lý Cơ sở - Trung tâm Tiếng Anh", 515, True),
+                                        ln("2015 - 2021\tCông ty TNHH Tương Lai Việt Ấn", 532)])
+    comp, role, _, period = content_experience._split_head(items, 1, [0, 1], True, date(2026, 12, 18))
+    assert (comp, role, period.text) == ("Công ty TNHH Tương Lai Việt Ấn - Trung tâm Tiếng Anh", "Quản lý Cơ sở",
+                                         "2015 – 2021")
+
+
+# Dấu đường thời gian OCR đọc thành chữ ("Ở", "[I") đầu >= 3 dòng thẳng cột bị bỏ; chữ thật đầu dòng ("Ở Hà Nội") giữ
+def test_ocr_timeline_marks_dropped():
+    from services.extraction.rules import ocr
+
+    def w(text, x, line, h=20):
+        return {"text": text, "x": x, "y": line * 40, "w": 12 * len(text), "h": h, "conf": 90,
+                "block": 1, "par": 1, "line": line}
+
+    words = []
+    for i, mark in enumerate(["Ở", "[I", "D"], start=1):
+        words += [w(mark, 50, i), w("Công", 110, i), w("ty", 170, i)]
+    words += [w("Ở", 50, 4), w("Hà", 66, 4), w("Nội", 100, 4)]
+    kept = [x["text"] for x in ocr._drop_timeline_marks(words)]
+    assert kept == ["Công", "ty"] * 3 + ["Ở", "Hà", "Nội"]
+
+
+# "Thực tập sinh tại <Công ty>" tách chức danh/công ty; "dự kiến" sau dấu ngăn vẫn là khoảng thời gian
+def test_role_at_company_and_expected_end_date():
+    from datetime import date
+
+    from services.extraction.rules import content_experience, dates
+
+    line = pdf_text.Line("x", [], 0, 0, 1, 1, 0, 10, -1)
+    parts = content_experience._split_role_at("Thực tập sinh tại Ngân hàng ABC", line)
+    assert [p for p, _ in parts] == ["Thực tập sinh", "Ngân hàng ABC"]
+    assert content_experience._split_role_at("Khách sạn tại Đà Nẵng", line) == [("Khách sạn tại Đà Nẵng", line)]
+    p = dates.find_period("2022 - dự kiến tốt nghiệp 2026", date(2026, 12, 18))
+    assert (p.start, p.end) == ((2022, 1), (2026, 12))
+
+
+# Vùng "mặt" màu phẳng (chữ in đậm "CV XIN VIỆC", biểu tượng hình người trong vòng tròn) không phải ảnh chân dung
+def test_face_box_needs_photo_tones():
+    import numpy as np
+
+    from services import portrait
+
+    text_like = np.full((100, 100), 255, np.uint8)
+    text_like[20:80, 30:45] = 0
+    icon_like = np.full((100, 100), 230, np.uint8)
+    icon_like[10:90, 10:90] = 100
+    icon_like[30:60, 40:60] = 250
+    photo_like = np.tile(np.linspace(60, 200, 100, dtype=np.uint8), (100, 1))
+    assert not portrait._photo_like(text_like, (0, 0, 100, 100))
+    assert not portrait._photo_like(icon_like, (0, 0, 100, 100))
+    assert portrait._photo_like(photo_like, (0, 0, 100, 100))
+
+
+# Kinh nghiệm 2 cột con (OCR): trái "thời gian / công ty", phải "chức danh / gạch đầu dòng" -> đọc từng công việc
+def test_experience_sub_columns_left_date_company_right_role_bullets():
+    from datetime import date
+
+    from services.extraction.rules import content, sections
+
+    def ln(y, *cells, bullet=False):
+        xs = {0: (300, 420), 1: (470, 760)}
+        if len(cells) == 1:
+            k, text = cells[0]
+            x0, x1 = xs[k]
+            return pdf_text.Line(text, [pdf_text.Span(text, False, False)], x0, y, x1, y + 12, 0, 11, 1,
+                                 bullet=bullet, left=290, right=780)
+        text = "\t".join(t for _, t in cells)
+        line = pdf_text.Line(text, [pdf_text.Span(text, False, False)], 300, y, 760, y + 12, 0, 11, 1,
+                             left=290, right=780)
+        line._tab_xs = [(xs[k][0], xs[k][1], 11, y, y + 12) for k, _ in cells]
+        return line
+
+    lines = [ln(100, (0, "T6/2025 - T6/2026"), (1, "Nhân viên thu ngân")),
+             ln(120, (0, "Nhà hàng Hoa Mai"), (1, "• Thực hiện thanh toán bằng tiền mặt, thẻ ngân")),
+             ln(140, (1, "hàng và ví điện tử với độ chính xác cao.")),
+             ln(160, (1, "• Hỗ trợ tư vấn thực đơn, tiếp nhận và xử lý yêu cầu"), bullet=True),
+             ln(180, (1, "của khách hàng.")),
+             ln(200, (0, "T9/2025 -"), (1, "Thành viên dự án phụ trách kinh doanh –")),
+             ln(220, (0, "T12/2025"), (1, "marketing")),
+             ln(240, (0, "Dự án sản xuất và"), (1, "• Tham gia xây dựng ý tưởng, kế hoạch kinh")),
+             ln(260, (0, "kinh doanh Nước"), (1, "doanh và quảng bá sản phẩm.")),
+             ln(280, (0, "Mắm"), (1, "• Tư vấn, giới thiệu sản phẩm cho khách hàng."))]
+    raw = sections.RawSection("KINH NGHIỆM LÀM VIỆC", "experience", "experience", "vi", lines)
+    jobs = content.build_section(raw, date(2026, 12, 19), set()).section["jobs"]
+    got = [(j["company"], j["role"], j["period"]) for j in jobs]
+    assert got == [("Nhà hàng Hoa Mai", "Nhân viên thu ngân", "T6/2025 – T6/2026"),
+                   ("Dự án sản xuất và kinh doanh Nước Mắm", "Thành viên dự án phụ trách kinh doanh – marketing",
+                    "T9/2025 – T12/2025")]
+    bullets = [b for j in jobs for g in j["groups"] for b in g["bullets"]]
+    assert bullets[0] == "Thực hiện thanh toán bằng tiền mặt, thẻ ngân hàng và ví điện tử với độ chính xác cao."
+    assert bullets[-1] == "Tư vấn, giới thiệu sản phẩm cho khách hàng."
+
+
+# Khoảng thời gian bị ngắt dòng / mất dấu gạch trong Kinh nghiệm được nối lại; hai năm rời nhau không bị ghép
+def test_experience_split_and_glued_ranges():
+    from services.extraction.rules import content_experience
+
+    def ln(text, y):
+        return pdf_text.Line(text, [pdf_text.Span(text, False, False)], 10, y, 300, y + 10, 0, 10)
+
+    out = content_experience.join_split_ranges([ln("Công ty Cổ phần ABC | 07/2021- -", 0), ln("12/2021 Marketing Ads", 12),
+                                                ln("Công ty XYZ", 30), ln("20242026", 42), ln("07/2025 05/2026", 54)])
+    assert [x.text for x in out] == ["Công ty Cổ phần ABC | 07/2021 - 12/2021", "Marketing Ads", "Công ty XYZ",
+                                     "2024 - 2026", "07/2025 - 05/2026"]
+    assert content_experience._unglue_range("Năm 2024 2026") == "Năm 2024 2026"
+    assert content_experience._unglue_range("0912345678") == "0912345678"
+
+
+# Tiêu đề có ký hiệu rác OCR đầu/cuối dòng ("fỂÖ._ KINH NGHIỆM LÀM VIỆC", "Kinh nghiệm làm việc ˆ") vẫn khớp;
+# "LIÊN LẠC" là mục thông tin cá nhân (địa chỉ trong đó bị bỏ, không thành một mục riêng)
+def test_heading_ocr_junk_and_contact_heading():
+    from services.extraction.rules import rulebook
+
+    assert rulebook.match_heading("fỂÖ._ KINH NGHIỆM LÀM VIỆC")[0] == "experience"
+    assert rulebook.match_heading("Kinh nghiệm làm việc ˆ")[0] == "experience"
+    assert rulebook.match_heading("ABC KINH NGHIỆM LÀM VIỆC") is None
+    from services.extraction.rules import sections
+
+    assert sections._clean_title("fỂÖ._ KINH NGHIỆM LÀM VIỆC") == "KINH NGHIỆM LÀM VIỆC"
+    assert sections._clean_title("Kinh nghiệm làm việc ˆ") == "Kinh nghiệm làm việc"
+    assert rulebook.match_heading("LIÊN LẠC")[0] == "personal"
+    assert rulebook.match_heading("ACHIEVEMENTS IN ACADEMICS")[0] == "highlights"
+    assert rulebook.match_heading("EXTRACURRICULAR EXPERIENCES")[0] == "activities"
+
+
+# Khối tiêu đề xếp chồng "CÔNG TY X / Vị trí: <9 từ> / Thời gian: ..." ngay đầu mục: công ty và chức danh vẫn nhận đủ
+def test_stacked_head_with_long_labelled_role():
+    from datetime import date
+
+    from services.extraction.rules import content, sections
+
+    def ln(text, y, bullet=False):
+        return pdf_text.Line(text, [pdf_text.Span(text, False, False)], 237 + (12 if bullet else 0), y, 520, y + 9, 0,
+                             8, 1, bullet=bullet, left=230, right=580)
+
+    lines = [ln("CÔNG TY CANIFA", 130), ln("Vị trí: Nhân viên bán hàng & Thu ngân", 148),
+             ln("Thời gian: 06/2024 - 05/2025", 166), ln("Tư vấn, giới thiệu sản phẩm cho khách.", 186, True),
+             ln("PARIS BAGUETTE", 400), ln("Vị trí: Phụ bếp bánh", 418), ln("Thời gian: 07/2025 - 07/2026", 436),
+             ln("Hỗ trợ cán bột, tạo hình các loại bánh.", 456, True)]
+    raw = sections.RawSection("KINH NGHIỆM LÀM VIỆC", "experience", "experience", "vi", lines)
+    jobs = content.build_section(raw, date(2026, 12, 19), set()).section["jobs"]
+    assert [(j["company"], j["role"]) for j in jobs] == [("CÔNG TY CANIFA", "Nhân viên bán hàng & Thu ngân"),
+                                                         ("PARIS BAGUETTE", "Phụ bếp bánh")]
+
+
+# Chữ OCR nằm gọn trong khoảng tab của dòng cùng hàng ("KINH\tLÀM VIỆC" + "NGHIỆM") được chèn vào đúng chỗ
+def test_fill_tab_gap_word_on_same_row():
+    head = pdf_text.Line("KINH\tLÀM VIỆC", [], 267, 381, 408, 396, 0, 15.4)
+    head._tab_xs = [(267, 298, 15.4, 381, 396), (350, 408, 15.4, 381, 396)]
+    mid = pdf_text.Line("NGHIỆM", [], 301, 381, 347, 399, 0, 18.1)
+    out = pdf_text._fill_tab_gaps([head, mid])
+    assert [x.text for x in out] == ["KINH NGHIỆM LÀM VIỆC"]
+
+
+# Kinh nghiệm: "2024" (chỉ một mốc, cùng lề dòng khoảng thời gian) cũng là mốc công việc; dòng công ty ngắn ngay trước
+# gạch đầu dòng thuộc phần đầu; "1. Tiệm bánh X" (số thứ tự đọc thành dấu đầu dòng) + "Vịtrí: ..." -> công ty + chức danh
+def test_experience_lone_year_anchor_and_numbered_company():
+    from datetime import date
+
+    from services.extraction.rules import content, sections
+
+    def ln(text, y, bullet=False, x=253):
+        x0 = x + (12 if bullet else 0)
+        return pdf_text.Line(text, [pdf_text.Span(text, False, False)], x0, y, x0 + 5 * len(text), y + 8, 0, 7.5, 1,
+                             bullet=bullet, left=240, right=560)
+
+    def jobs_of(lines):
+        raw = sections.RawSection("KINH NGHIỆM", "experience", "experience", "vi", lines)
+        return [(j["company"], j["role"], j["period"]) for j in
+                content.build_section(raw, date(2026, 12, 19), set()).section["jobs"]]
+
+    lines = [ln("2024", 453), ln("Nhân viên Sale & CSKH", 471), ln("Thời trang mỹ phẩm Hoa Mai", 486),
+             ln("Tư vấn sản phẩm, giải đáp thắc mắc của khách hàng.", 505, True),
+             ln("Báo cáo doanh số theo ngày/tuần.", 521, True), ln("07/2025 05/2026", 600),
+             ln("Nhân viên Sale & CSKH", 617), ln("Tài chính FE CREDIT", 632),
+             ln("Tư vấn các sản phẩm vay tiêu dùng.", 647, True)]
+    assert jobs_of(lines) == [("Thời trang mỹ phẩm Hoa Mai", "Nhân viên Sale & CSKH", "2024"),
+                              ("Tài chính FE CREDIT", "Nhân viên Sale & CSKH", "07/2025 – 05/2026")]
+    lines = [ln("01/2024-07/2025", 326), ln("Tiệm bánh Hoa Mai", 342, True), ln("Vịtrí: Content, nhân viên bán hàng", 357),
+             ln("Lên ý tưởng, viết bài sản phẩm và ưu đãi.", 372, True), ln("10/2025-05/2026", 450),
+             ln("Tiệm bánh Ngọc Lan", 466, True), ln("Vị trí: Sale Admin", 481),
+             ln("Tư vấn cho khách mua trực tiếp và online.", 496, True)]
+    assert jobs_of(lines) == [("Tiệm bánh Hoa Mai", "Content, nhân viên bán hàng", "01/2024 – 07/2025"),
+                              ("Tiệm bánh Ngọc Lan", "Sale Admin", "10/2025 – 05/2026")]
+
+
+# Tên công ty bỏ nhãn "Công ty:" và số La Mã đầu dòng; chức danh bỏ "//" thừa cuối dòng
+def test_company_label_and_role_trailing_slashes_cleaned():
+    from services.extraction.rules.content_experience import _tidy_head
+    assert _tidy_head("Công ty: ABC Xây Dựng", "Kế toán //") == ("ABC Xây Dựng", "Kế toán")
+    assert _tidy_head("II. CÔNG TY TNHH MẪU", "Kỹ sư") == ("CÔNG TY TNHH MẪU", "Kỹ sư")
+    assert _tidy_head("Công ty TNHH Mẫu", "") == ("Công ty TNHH Mẫu", "")
+
+
+# Tiêu đề kèm chữ Hán ("工作经验 (KINH NGHIỆM)") và tên mục mới trong rulebook vẫn nhận đúng loại
+def test_cjk_and_new_headings_matched():
+    from services.extraction.rules import rulebook
+    assert rulebook.match_heading("工作经验 (KINH NGHIỆM LÀM VIỆC)")[0] == "experience"
+    assert rulebook.match_heading("GIÁO DỤC")[0] == "education"
+    assert rulebook.match_heading("Thông tin học vấn")[0] == "education"
+    assert rulebook.match_heading("Kinh nghiệm việc làm")[0] == "experience"
+    assert rulebook.match_heading("4.WORK EXPERIENCE")[0] == "experience"
+
+
+# Mốc "YYYY/MM" đọc ra năm + tháng; số điện thoại / GPA không bị nhận nhầm
+def test_year_slash_month_dates():
+    from datetime import date
+
+    from services.extraction.rules import dates
+    p = dates.find_period("2023/09 - 2025/07", date(2026, 12, 18))
+    assert (p.start, p.end) == ((2023, 9), (2025, 7))
+    assert dates.find_period("Tel 2023/1234", date(2026, 12, 18)) is None
+    p = dates.find_period("Công ty Mẫu ((02/01/2025 > 20/08/2026))", date(2026, 12, 18))
+    assert (p.start, p.end) == ((2025, 1), (2026, 8))
+
+
+# "CHỨC DANH NHÀ HÀNG | THƯƠNG HIỆU" -> phần HOA không có từ chức danh là công ty; ô nhãn bảng "Position (s)" là nhãn
+def test_assign_head_brand_company_and_table_role_label():
+    from services.extraction.rules.content_experience import assign_head
+    from services.extraction.rules.pdf_text import Line, Span
+
+    def ln(t):
+        return Line(t, spans=[Span(t)])
+
+    parts = [(t, ln(t)) for t in ("GIÁM SÁT NHÀ HÀNG", "THƯƠNG HIỆU MẪU QUẬN 1")]
+    assert assign_head(parts)[:2] == ("THƯƠNG HIỆU MẪU QUẬN 1", "GIÁM SÁT NHÀ HÀNG")
+    parts = [(t, ln(t)) for t in ("Technical Support", "Mau Pos (All-In-one Point Of Sale)")]
+    assert assign_head(parts)[:2] == ("Mau Pos (All-In-one Point Of Sale)", "Technical Support")
+    parts = [(t, ln(t)) for t in ("Position (s)", "Data Engineer")]
+    assert assign_head(parts)[:2] == ("", "Data Engineer")
+
+
+# Công việc chỉ ghi "TÊN CÔNG TY (2024)"; tên công ty có " – " giữa 2 nửa HOA; chức danh và công ty ở 2 dòng đậm liền nhau
+def test_paren_year_job_dash_company_and_role_line_above_company():
+    doc = fitz.open()
+    p = doc.new_page(width=595, height=842)
+    p.insert_text((60, 60), "NGUYEN VAN MAU", fontname="hebo", fontsize=20)
+    p.insert_text((60, 120), "KINH NGHIEM LAM VIEC", fontname="hebo", fontsize=13)
+    p.insert_text((60, 145), "I. CONG TY CP MAU SO 5 - ALPHAX (2020 - 2023)", fontname="hebo", fontsize=11)
+    p.insert_text((70, 162), "• Lap ke hoach thi cong cong trinh.", fontname="helv", fontsize=10)
+    p.insert_text((60, 190), "II. TONG CONG TY MAU HA (2024)", fontname="hebo", fontsize=11)
+    p.insert_text((60, 206), "Truong phong Ke hoach", fontname="hebo", fontsize=11)
+    p.insert_text((70, 222), "• Quan ly tien do du an.", fontname="helv", fontsize=10)
+    p.insert_text((60, 250), "Nhan vien Tu van Ban hang", fontname="hebo", fontsize=11)
+    p.insert_text((60, 264), "Salon Mau Binh Dinh", fontname="hebo", fontsize=11)
+    p.insert_text((60, 280), "10/2024 - 03/2025", fontname="helv", fontsize=10)
+    p.insert_text((70, 296), "• Tu van dich vu cho khach hang.", fontname="helv", fontsize=10)
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    res = extractor.RulesExtractor().extract(ext_base.SourceDoc(pdf_bytes, "mau.pdf", "", "", keep_contact=False), None)
+    jobs = next(s for s in res.cv["sections"] if s["type"] == "experience")["jobs"]
+    got = [(j["company"], j.get("role") or "", j["period"]) for j in jobs]
+    assert got[0][:2] == ("CONG TY CP MAU SO 5 – ALPHAX", "")
+    assert got[1] == ("TONG CONG TY MAU HA", "Truong phong Ke hoach", "2024")
+    assert got[2][:2] == ("Salon Mau Binh Dinh", "Nhan vien Tu van Ban hang")
+
+
+# Văn bằng ghi ngày căn phải ("Master of X ⇥ 2025 - Present") + dòng trường bên dưới: không ghép theo bảng 2 cột
+def test_education_right_aligned_dates_keep_school_under_its_degree():
+    doc = fitz.open()
+    p = doc.new_page(width=595, height=842)
+    p.insert_text((36, 60), "NGUYEN VAN MAU", fontname="hebo", fontsize=20)
+    p.insert_text((36, 120), "EDUCATION", fontname="hebo", fontsize=13)
+    p.insert_text((36, 140), "Master of Science in Computer Science", fontname="hebo", fontsize=9)
+    p.insert_text((480, 140), "2025 - Present", fontname="helv", fontsize=9)
+    p.insert_text((36, 151), "Mau University | Hanoi, Vietnam", fontname="helv", fontsize=8.5)
+    p.insert_text((36, 164), "Bachelor's Degree in Computer Science", fontname="hebo", fontsize=9)
+    p.insert_text((480, 164), "2015 - 2019", fontname="helv", fontsize=9)
+    p.insert_text((36, 175), "Mau University | Degree classification: Good", fontname="helv", fontsize=8.5)
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    res = extractor.RulesExtractor().extract(ext_base.SourceDoc(pdf_bytes, "edu.pdf", "", "", keep_contact=False), None)
+    edu = next(s for s in res.cv["sections"] if s["type"] == "education")["education"]
+    assert [e["period"] for e in edu] == ["2025 – Present", "2015 – 2019"]
+    assert edu[0]["detail"].startswith("Mau University") and "Hanoi" in edu[0]["detail"]
+    assert "Hanoi" not in (edu[1]["detail"] or "")
+
+
+# Tên trường đậm 2 dòng / "(2009 - 2012)" / chuyên ngành chữ thường / xếp loại: vẫn là MỘT văn bằng
+def test_education_plain_major_after_date_line_stays_in_entry():
+    doc = fitz.open()
+    p = doc.new_page(width=595, height=842)
+    p.insert_text((300, 60), "NGUYEN VAN MAU", fontname="hebo", fontsize=20)
+    p.insert_text((15, 290), "HOC VAN", fontname="hebo", fontsize=13)
+    p.insert_text((15, 315), "Truong Hoc Vien Buu Chinh Vien", fontname="hebo", fontsize=9)
+    p.insert_text((15, 330), "Thong Mau", fontname="hebo", fontsize=9)
+    p.insert_text((12, 349), "(2009 - 2012)", fontname="helv", fontsize=9)
+    p.insert_text((15, 369), "Dien Tu Vien Thong", fontname="helv", fontsize=9)
+    p.insert_text((15, 384), "Xep loai: Kha", fontname="helv", fontsize=9)
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    res = extractor.RulesExtractor().extract(ext_base.SourceDoc(pdf_bytes, "edu2.pdf", "", "", keep_contact=False), None)
+    edu = next(s for s in res.cv["sections"] if s["type"] == "education")["education"]
+    assert len(edu) == 1
+    assert (edu[0]["period"], edu[0]["detail"]) == ("2009 – 2012", "Dien Tu Vien Thong")
+
+
+# Span ngắn trong dòng giãn chữ đều (" th" kẹp giữa dấu tiếng Việt của phông dự phòng): không chèn dấu cách giữa chữ
+def test_short_span_uses_line_tracking():
+    def span(text, x=100.0, w=5.0, gap=0.52):
+        chars, cx = [], x
+        for ch in text:
+            chars.append({"c": ch, "bbox": (cx, 0, cx + w, 11), "origin": (cx, 10)})
+            cx += w + gap
+        return {"chars": chars, "size": 11.0, "text": text}
+
+    assert pdf_text._span_text(span(" th"), line_tracking=0.52) == " th"
+    assert pdf_text._span_text(span("ng Qu"), line_tracking=0.52) == "ng Qu"
+
+
+# "CHỨC DANH - BỘ PHẬN X | NHÀ HÀNG Y" / "Z (01/2023 - 09/2025)": phòng ban theo chức danh, đuôi "Z" nối vào tên công ty
+def test_department_part_follows_role_and_wrapped_company_tail():
+    doc = fitz.open()
+    p = doc.new_page(width=595, height=842)
+    p.insert_text((72, 60), "NGUYEN VAN MAU", fontname="hebo", fontsize=20)
+    p.insert_text((72, 120), "KINH NGHIEM LAM VIEC", fontname="hebo", fontsize=13)
+    p.insert_text((72, 145), "GIAM SAT NHA HANG - BO PHAN DICH VU KHACH HANG | NHA HANG MAU", fontname="hebo", fontsize=11)
+    p.insert_text((72, 160), "SUKI (01/2023 - 09/2025)", fontname="helv", fontsize=11)
+    p.insert_text((80, 178), "• Giam sat ca lam viec.", fontname="helv", fontsize=10)
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    res = extractor.RulesExtractor().extract(ext_base.SourceDoc(pdf_bytes, "dept.pdf", "", "", keep_contact=False), None)
+    job = next(s for s in res.cv["sections"] if s["type"] == "experience")["jobs"][0]
+    assert (job["company"], job["role"]) == ("NHA HANG MAU SUKI", "GIAM SAT NHA HANG - BO PHAN DICH VU KHACH HANG")
+
+
+# "(Thời gian: 2024 - 2025)": cắt mốc xong không còn sót nhãn "(Thời gian:)"; "part time" không bị cắt
+def test_cut_period_drops_empty_time_label():
+    from datetime import date
+
+    from services.extraction.rules.content_base import cut_period
+    assert cut_period("(Thời gian: 2024 - 2025)", date(2026, 12, 18))[0] == ""
+    assert cut_period("Nhân viên part time 2020 - 2022", date(2026, 12, 18))[0] == "Nhân viên part time"
+
+
+# Ô ngày ghi 2 lần ("July 2022 – April 2023 - 07.2022 - 04.2023"): lấy khoảng số, phủ cả ô; 2 khoảng khác năm thì giữ khoảng đầu
+def test_duplicated_date_cell_takes_numeric_range():
+    from datetime import date
+
+    from services.extraction.rules import dates
+    today = date(2026, 12, 18)
+    for text, shown in (("ANABUKI July 2022 – April 2023 - 07.2022 - 04.2023", "07.2022 – 04.2023"),
+                        ("KHAI LAND\tMay - 2018 - November 2019 - 05 .2018 - 11.2019", "05.2018 – 11.2019"),
+                        ("GATE CENTER January - December 2020 - 01.2020 - 12.2020", "01.2020 – 12.2020")):
+        p = dates.find_period(text, today)
+        assert p.text == shown and not text[p.span[1]:].strip()
+        assert text[:p.span[0]].strip() in ("ANABUKI", "KHAI LAND", "GATE CENTER")
+    p = dates.find_period("Cty A\t01/2020 - 03/2021, 05/2021 - Nay", today)
+    assert p.text == "01/2020 – 03/2021"
+    assert dates.find_period("1 2 3 4 5 6 7 8 9 " * 20 + "y", today) is None      # không quay lui mũ
+
+
+# Tiêu đề song ngữ "A/ B" ở cột trái, icon font trước tiêu đề không làm nó thành gạch đầu dòng
+def test_bilingual_heading_and_icon_before_heading():
+    assert rulebook.match_heading("Employment history/ Kinh nghiệm làm việc")[0] == "experience"
+    assert rulebook.match_heading("Career Objective /Mục tiêu nghề nghiệp")[0] == "objective"
+    assert rulebook.match_heading("PERSONAL SKILLS")[0] == "skills"
+    ln = pdf_text.Line("\uf0c0 Employment history/ Kinh nghiệm làm việc", [pdf_text.Span("\uf0c0 Employment history/ Kinh nghiệm làm việc")],
+                       20, 400, 300, 412, 0, 12.0)
+    pdf_text._strip_bullet(ln)
+    assert not ln.bullet and ln.text.startswith("Employment")
+    ln = pdf_text.Line("• Kế toán", [pdf_text.Span("• Kế toán")], 20, 400, 300, 412, 0, 10.0)
+    pdf_text._strip_bullet(ln)
+    assert ln.bullet
+
+
+# CV dịch theo dòng: mục chỉ có tiếng Anh vẫn giữ; tên công ty viết HOA cạnh ngày giữ; dòng Việt nhận dấu gạch đầu dòng
+# của dòng tiếng Anh vừa bỏ
+def test_translation_keeps_english_only_section_and_caps_company():
+    from services.extraction.rules import translation
+    y = [0]
+
+    def ln(text, bullet=False):
+        y[0] += 14
+        return pdf_text.Line(text, [pdf_text.Span(text)], 30, y[0], 300, y[0] + 10, 0, 10.0, 0, bullet)
+
+    lines = [ln("Career Objective / Mục tiêu nghề nghiệp"),
+             ln("Continuously enhance legal knowledge and skills for clients", True),
+             ln("Aspire to develop expertise in cross-border legal matters", True),
+             ln("Education / Học vấn"),
+             ln("Mau high school for the gifted/", True),
+             ln("Trường trung học phổ thông chuyên Mẫu"),
+             ln("Work experience / Kinh nghiệm làm việc"),
+             ln("Kết nối người mua với chủ nhà và hỗ trợ giao dịch."),
+             ln("GATE ENGLISH CENTER\tJanuary 2020 - December 2020"),
+             ln("Connecting buyers with the owners and facilitate", True),
+             ln("transactions./Kết nối người mua với chủ nhà và hỗ trợ giao dịch"),
+             *[ln(f"Kỹ năng số {k} tốt / Good skill number {k} for the team") for k in range(8)]]
+    out, translated, _ = translation.clean_lines(lines)
+    texts = [o.text for o in out]
+    assert translated
+    assert any(t.startswith("Continuously") for t in texts) and any(t.startswith("Aspire") for t in texts)
+    assert not any(t.startswith("Mau high school") for t in texts)
+    assert next(o for o in out if o.text.startswith("Trường")).bullet
+    assert any(t.startswith("GATE ENGLISH CENTER") for t in texts)
+    assert any(t.startswith("Connecting buyers") for t in texts)          # nửa đầu câu "Anh/ Việt" xuống dòng: giữ
+
+
+# Gạch đầu dòng dừng ở từ nối ("... information on") nối với dòng sau dù dòng sau viết hoa
+def test_bullet_wrap_after_connector_word():
+    from services.extraction.rules.content_base import logical_items
+    a = pdf_text.Line("Providing the director with data and information on", [pdf_text.Span("x")], 30, 100, 400, 110, 0, 10.0,
+                      0, True)
+    b = pdf_text.Line("Vietnamese market to support decisions.", [pdf_text.Span("x")], 36, 113, 250, 123, 0, 10.0, 0)
+    c = pdf_text.Line("Arranging schedules for the team.", [pdf_text.Span("x")], 30, 126, 250, 136, 0, 10.0, 0, True)
+    assert [len(it.lines) for it in logical_items([a, b, c])] == [2, 1]
+
+
+# Đầu việc: "Korean - Owned" không bị tách; "tại văn phòng Vitaxel" nhắc lại tên "VITAXEL OFFICE" thì giữ nguyên chức danh
+def test_head_parts_compound_and_repeated_brand():
+    from services.extraction.rules.content_experience import _exp_parts, _names_same_brand
+    assert _exp_parts("Manager of Korean - Owned English Language Center") == [
+        "Manager of Korean - Owned English Language Center"]
+    assert _names_same_brand("văn phòng Vitaxel", ["VITAXEL OFFICE"])
+    assert not _names_same_brand("Công ty TNHH Mẫu", ["CÔNG TY KHÁC"])
+
+
+# Dòng công ty "Mau Co., Ltd." dưới chức danh vẫn là tên công ty; khối bảng "Position (s) ⇥ ... ⇥ ngày" trùng thời gian
+# là công việc riêng, dòng "Project description ⇥ ..." không thành tên công ty
+def test_legal_abbr_company_line_and_position_table_blocks():
+    doc = fitz.open()
+    p = doc.new_page(width=595, height=842)
+    p.insert_text((72, 60), "NGUYEN VAN MAU", fontname="hebo", fontsize=20)
+    p.insert_text((72, 110), "WORK EXPERIENCE", fontname="hebo", fontsize=13)
+    p.insert_text((72, 135), "Mar 2025 - Sep 2026 Content Moderator", fontname="helv", fontsize=11)
+    p.insert_text((72, 150), "Mau Co., Ltd.", fontname="hebo", fontsize=11)
+    p.insert_text((80, 168), "• Reviewed image content on the platform.", fontname="helv", fontsize=10)
+    p.insert_text((72, 210), "PROFESSIONAL EXPERIENCE", fontname="hebo", fontsize=13)
+    y = 235
+    for role, period, desc in (("Data Analyst", "Jun 2023 - Nov 2026", "The project builds a reporting system"),
+                               ("Data Engineer", "Oct 2025 - Nov 2026", "Process data and build pipelines")):
+        p.insert_text((72, y), "Position (s)", fontname="hebo", fontsize=10)
+        p.insert_text((180, y), role, fontname="hebo", fontsize=10)
+        p.insert_text((400, y), period, fontname="hebo", fontsize=10)
+        p.insert_text((72, y + 16), "Project description", fontname="helv", fontsize=10)
+        p.insert_text((180, y + 16), desc + " and inventory data for the store chain,", fontname="helv", fontsize=10)
+        p.insert_text((180, y + 29), "and sales data.", fontname="helv", fontsize=10)    # xuống hàng trong ô giá trị
+        p.insert_text((72, y + 45), "Team size", fontname="helv", fontsize=10)
+        p.insert_text((180, y + 45), "6 members", fontname="helv", fontsize=10)
+        y += 80
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    res = extractor.RulesExtractor().extract(ext_base.SourceDoc(pdf_bytes, "abbr.pdf", "", "", keep_contact=False), None)
+    exps = [s for s in res.cv["sections"] if s["type"] == "experience"]
+    assert (exps[0]["jobs"][0]["company"], exps[0]["jobs"][0]["role"]) == ("Mau Co., Ltd.", "Content Moderator")
+    jobs = exps[1]["jobs"]
+    assert [j["role"] for j in jobs] == ["Data Analyst", "Data Engineer"]
+    assert not any(j["company"] and "project" in j["company"].lower() for j in jobs)
+    bullets = [b for g in jobs[0]["groups"] for b in g["bullets"]]
+    assert any(b.endswith("store chain, and sales data.") for b in bullets)
+
+
+# Họ tên song ngữ kèm chữ Hán ("BÙI VĂN A / 裴文胜"): bỏ nửa chữ Hán; nửa Latin sau "/" giữ nguyên
+def test_name_drops_cjk_half():
+    from services.extraction.rules.personal import _drop_cjk_half
+    assert _drop_cjk_half("NGUYỄN VĂN MẪU / 阮文") == "NGUYỄN VĂN MẪU"
+    assert _drop_cjk_half("Giáo viên Tiếng Trung / 中文教师") == "Giáo viên Tiếng Trung"
+    assert _drop_cjk_half("Kế toán / Accountant") == "Kế toán / Accountant"
+
+
+# Thẻ kỹ năng "A, B, and C": bỏ "and" thừa; mục Chứng chỉ mỗi dòng ghi năm cuối là một chứng chỉ;
+# bản dịch EnViT5 dính chữ rác ("Du lịchName") được dọn
+def test_tags_and_cert_rows_and_t5_glued_word():
+    from datetime import date
+
+    from services.extraction.rules import content, content_education
+    from services.extraction.rules.content_base import logical_items
+    from services.extraction.rules.sections import RawSection
+    from services.translation.nmt import _t5_clean
+
+    def lines(*texts):
+        return [pdf_text.Line(t, [pdf_text.Span(t)], 30, 100 + 30 * k, 30 + 6 * len(t), 110 + 30 * k, 0, 10.0, 0,
+                              False, 30, 500) for k, t in enumerate(texts)]
+
+    raw = RawSection("SKILLS", "skills", "tags", "en")
+    built = content.build_tags(raw, logical_items(lines("Careful, detail-oriented, and highly focused")))
+    assert built.section["tags"] == ["Careful", "detail-oriented", "highly focused"]
+    raw = RawSection("CERTIFICATIONS", "certificates", "education", "en")
+    built = content_education.build_education(raw, logical_items(lines("TOEIC 660 - 2024", "MOS Specialist 2024")),
+                                              date(2026, 12, 18))
+    assert len(built.section["education"]) == 2
+    assert _t5_clean("Du lịchName", "Traveling", "vi") == "Du lịch"
+    assert _t5_clean("Dùng JavaScript", "Use JavaScript", "vi") == "Dùng JavaScript"

@@ -8,7 +8,6 @@ Hàm chính: build_pdf(cv, project, position, photo_bytes, out_dir, lang='vi') -
 import base64
 import json
 import logging
-import re
 import subprocess
 import sys
 import tempfile
@@ -23,7 +22,7 @@ from PIL import Image
 
 from infra.logging_setup import get_run_id, log_error
 from infra.settings import PROJECT_ROOT, company, logo_pdf, render_timeout
-from infra.text_utils import sanitize_filename_part, strip_accents  # noqa: F401
+from infra.text_utils import BOLD_RE, ITALIC_RE, UNDERLINE_RE, sanitize_filename_part, strip_accents  # noqa: F401
 from infra.tokens import FONT, PDF_MARGIN_MM, css_vars
 from services.extraction import base as extraction
 from services.pdf import labels
@@ -78,11 +77,13 @@ def prepare_logo(src: Path, dst: Path | None = None) -> None:
     crop_logo(src, 1200).save(dst or logo_pdf(), optimize=True)
 
 
-# Filter Jinja: **chữ** -> in đậm
+# Filter Jinja: **đậm**, *nghiêng*, ++gạch chân++ -> thẻ span tương ứng
 def bold_filter(text) -> Markup:
-    """Đổi **cụm từ** thành <span class="k">cụm từ</span>. Escape trước để an toàn."""
+    """Escape trước để an toàn rồi mới đổi dấu thành <span class="k|i|u">."""
     safe = str(escape(text or ""))
-    return Markup(re.sub(r"\*\*(.+?)\*\*", r'<span class="k">\1</span>', safe))
+    safe = BOLD_RE.sub(r'<span class="k">\1</span>', safe)
+    safe = UNDERLINE_RE.sub(r'<span class="u">\1</span>', safe)
+    return Markup(ITALIC_RE.sub(r'<span class="i">\1</span>', safe))
 
 
 _env = Environment(loader=FileSystemLoader(str(TEMPLATE_DIR)), autoescape=select_autoescape(["html"]))

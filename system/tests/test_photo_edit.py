@@ -232,3 +232,21 @@ def test_extract_photo_with_raw_preserves_full_embedded_image():
         assert abs(crop_im.width / crop_im.height - portrait.PHOTO_ASPECT) < 0.02
 
 
+
+
+# Avatar tròn trên trang CV dựng thành ảnh: bộ dò mặt chỉ bắt được vùng miệng-cằm (mặt nghiêng, tóc che) -> khung cắt
+# lấy theo mép trong của viền tròn chứa "mặt" đó, không cắt quanh vùng miệng
+def test_round_frame_around_partial_face():
+    import cv2
+    import numpy as np
+
+    from services import portrait
+
+    page = np.zeros((1200, 900, 3), np.uint8)
+    page[:] = (40, 80, 50)                                           # nền xanh rêu
+    cv2.circle(page, (450, 500), 240, (200, 200, 200), -1)           # viền tròn sáng
+    cv2.circle(page, (450, 500), 210, (90, 60, 50), -1)              # ảnh bên trong viền
+    cv2.circle(page, (450, 470), 90, (180, 150, 140), -1)            # gương mặt
+    cx, cy, r = portrait._round_frame_around(Image.fromarray(page), (420, 560, 80, 80))
+    assert abs(cx - 450) < 6 and abs(cy - 500) < 6 and 205 <= r <= 216
+    assert portrait._round_frame_around(Image.fromarray(page), (20, 20, 60, 60)) is None   # "mặt" ngoài khung tròn

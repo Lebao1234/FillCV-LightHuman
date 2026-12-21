@@ -28,6 +28,7 @@ SUBCOLUMN_MIN_REGION = 0.08    # vùng 2 cột con trong một cột (Học vấ
 SUBCOLUMN_MIN_SIDE = 0.03      # ... và một bên được ngắn (Học vấn 3 dòng cạnh Thành tích dài): đã bắt buộc mỗi bên có tiêu đề
 HEADING_MAX_WORDS = 8          # dòng dài hơn thì không xét là tiêu đề mục khi kiểm tra 2 cột
 REGION_MAX_CROSSING = 1        # ... và gần như không dòng nào cắt ngang khe (lưới thẻ 2 cột giữa CV 1 cột thì có)
+REGION_MIN_SIDE = 0.06         # ... và sidebar hẹp ít chữ (liên hệ + sở thích) vẫn được: đã bắt buộc mỗi bên có tiêu đề
 LONE_EDGE_REACH = 0.03         # dòng cách mép phải của cột không quá tỉ lệ này thì tính là chạm mép
 LONE_EDGE_SLACK = 0.15         # chỉ một dòng chạm mép: nới mép phải ra tỉ lệ này (xem finalize_lines)
 MIN_CHARS = 80                 # ít hơn số ký tự này trên cả file -> coi như không có lớp chữ
@@ -70,6 +71,7 @@ class Line:
     left: float = 0.0          # lề trái/phải của cột chứa dòng (tính trên cả trang) — để biết dòng có bị ngắt không
     right: float = 0.0
     cell: bool = False         # một ô tách ra từ bố cục dạng lưới (không bao giờ gộp với dòng khác)
+    accent: bool = False       # OCR: chữ có màu nổi bật so với thân bài (tiêu đề màu của CV thiết kế) — như chữ đậm
 
     @property
     def bold(self) -> bool:
@@ -115,7 +117,9 @@ def _uniform_tracking(chars: list[dict]) -> float | None:
 
 
 # Dựng lại chữ của một span từ rawdict (chèn dấu cách khi khoảng cách giữa 2 từ bị co sát dưới ngưỡng mặc định của PyMuPDF)
-def _span_text(span: dict) -> str:
+def _span_text(span: dict, line_tracking: float | None = None) -> str:
+    """line_tracking: khoảng giãn chữ đều đo trên CẢ dòng — span ngắn (" th", "ng Qu" kẹp giữa chữ phông dự phòng) tự
+    nó quá ít ký tự để đo."""
     chars = span.get("chars")
     if not chars:
         return span.get("text") or ""
@@ -182,7 +186,7 @@ def _span_text(span: dict) -> str:
         space_thresh = size * (0.025 if has_lower else 0.115)
     # Giãn chữ đều (tracking, Canva hay dùng ~5% cỡ chữ): mọi ký tự cách nhau gần như bằng nhau và
     # dấu cách giữa từ là ký tự thật — khoảng đều đó là giãn chữ, chỉ tách từ khi khoảng lớn hẳn lên
-    tracked = _uniform_tracking(analysis_chars)
+    tracked = _uniform_tracking(analysis_chars) or line_tracking
     if tracked is not None and tracked > space_thresh:
         space_thresh = tracked + size * 0.12
 
@@ -260,7 +264,8 @@ def _raw_lines(page, page_no: int) -> list[Line]:
         if block.get("type", 0) != 0:
             continue
         for ln in block["lines"]:
-            spans = [(s, _span_text(s)) for s in ln["spans"]]
+            line_tracking = _uniform_tracking([c for s in ln["spans"] for c in s.get("chars") or []])
+            spans = [(s, _span_text(s, line_tracking)) for s in ln["spans"]]
             spans = [(s, st) for s, st in spans if st]
             if not "".join(st for _, st in spans).strip():
                 continue
@@ -302,7 +307,8 @@ def _raw_lines(page, page_no: int) -> list[Line]:
     dots = _vector_bullets(page)
     if dots:
         for ln in out:
-            if _BULLET.match(ln.text) or rulebook.match_heading(ln.text):
+            # icon tròn trước tiêu đề không phải chấm đầu dòng (xét cả phần trước tab: tiêu đề 2 cột gộp chung dòng)
+            if _BULLET.match(ln.text) or rulebook.match_heading(ln.text) or rulebook.match_heading(ln.text.split("\t")[0]):
                 continue
             ymid = (ln.y0 + ln.y1) / 2
             if any(-2.0 <= ln.x0 - dx1 <= 22.0 and abs((dy0 + dy1) / 2 - ymid) <= max(ln.size * 0.55, 5.0)
@@ -322,7 +328,70 @@ def _is_bullet_only(text: str) -> bool:
     return bool(text.strip()) and all(c in BULLET_CHARS or _PUA.match(c) or c.isspace() for c in text)
 
 
+_DATE_RANGE = re.compile(r"^\s*(?:\d{1,2}\s*[/.]\s*)?(?:19|20)\d{2}\s*[-–—]\s*"
+                         r"(?:(?:\d{1,2}\s*[/.]\s*)?(?:19|20)\d{2}|nay|hiện\s*tại|present|now)\s*$", re.IGNORECASE)
+
+
+# Ô "4/2023 - 8/2023" canh phải, chữ nhỏ hơn và canh theo đỉnh tiêu đề (tâm lệch quá ngưỡng): cùng hàng khi 2 hộp chồng dọc >= 40%
+def _date_cell_row(a: Line, b: Line) -> bool:
+    if not (_DATE_RANGE.match(a.text) or _DATE_RANGE.match(b.text)):
+        return False
+    overlap = min(a.y1, b.y1) - max(a.y0, b.y0)
+    if overlap >= 0.4 * min(a.y1 - a.y0, b.y1 - b.y0):
+        return True
+    # Ô ngày canh giữa khối tên công ty 2 dòng ("Beauty Shop, New" / "Zealand"): tâm cách dòng chữ <= 1.1 cỡ chữ
+    return abs((a.y0 + a.y1) / 2 - (b.y0 + b.y1) / 2) <= 1.1 * max(a.size, b.size)
+
+
+# Ô ngày ghép được vào dải đang gom: mỗi hàng một ô ngày; ô ngày nằm giữa hai dòng thì về dòng có tâm gần hơn
+# (ngang nhau -> dòng trên)
+def _date_joins_band(band: list[Line], ln: Line, nxt: Line | None) -> bool:
+    band_dates = [b for b in band if _DATE_RANGE.match(b.text)]
+    if _DATE_RANGE.match(ln.text):
+        if band_dates or not any(_date_cell_row(b, ln) for b in band):
+            return False
+        mid = (ln.y0 + ln.y1) / 2
+        near = min(abs((b.y0 + b.y1) / 2 - mid) for b in band)
+        return not (nxt is not None and _col_key(nxt) == _col_key(ln) and _date_cell_row(ln, nxt)
+                    and abs((nxt.y0 + nxt.y1) / 2 - mid) < near - 0.5)
+    return len(band_dates) == len(band) and any(_date_cell_row(b, ln) for b in band)
+
+
 # Gộp các dòng nằm cùng hàng TRONG CÙNG CỘT (PyMuPDF hay tách "Công ty ...   01/2019 - Nay" thành 2 khối)
+# Chữ OCR đọc ở lượt khác/cỡ khác nằm gọn trong khoảng tab của một dòng cùng hàng ("KINH\tLÀM VIỆC" + "NGHIỆM"):
+# chèn vào đúng khoảng đó; không có thì giữ nguyên
+def _fill_tab_gaps(lines: list[Line]) -> list[Line]:
+    out = list(lines)
+    used: set[int] = set()
+    for i, ln in enumerate(out):
+        xs = getattr(ln, "_tab_xs", None)
+        if "\t" not in ln.text or not xs or len(xs) != ln.text.count("\t") + 1:
+            continue
+        for j, m in enumerate(out):
+            if j == i or j in used or m.page != ln.page or "\t" in m.text:
+                continue
+            if abs((m.y0 + m.y1) / 2 - (ln.y0 + ln.y1) / 2) > min(m.size, ln.size) * 0.6:
+                continue
+            k = next((k for k in range(len(xs) - 1) if xs[k][1] <= m.x0 and m.x1 <= xs[k + 1][0]), None)
+            if k is None:
+                continue
+            parts = ln.text.split("\t")
+            parts[k:k + 2] = [f"{parts[k].strip()} {m.text.strip()} {parts[k + 1].strip()}"]
+            new_xs = [*xs[:k], (xs[k][0], xs[k + 1][1], *xs[k][2:]), *xs[k + 2:]]
+            new = Line("\t".join(parts), ln.spans, ln.x0, ln.y0, ln.x1, ln.y1, ln.page, ln.size, ln.col, ln.bullet,
+                       ln.left, ln.right, ln.cell, ln.accent)
+            new._tab_xs = new_xs
+            acc = getattr(ln, "_tab_accent", None)
+            if acc and len(acc) == len(xs):
+                new._tab_accent = [*acc[:k], acc[k] and acc[k + 1], *acc[k + 2:]]
+            out[i] = ln = new
+            xs = new_xs
+            used.add(j)
+            if "\t" not in ln.text:
+                break
+    return [ln for j, ln in enumerate(out) if j not in used]
+
+
 def _merge_same_row(lines: list[Line]) -> list[Line]:
     # Gom các mảnh theo dải tung độ trước khi sắp xếp trái -> phải để lệch ~1pt giữa hai ô vẫn ghép đúng hàng
     by_col = sorted(lines, key=lambda ln: (*_col_key(ln), (ln.y0 + ln.y1) / 2, ln.x0))
@@ -330,12 +399,14 @@ def _merge_same_row(lines: list[Line]) -> list[Line]:
     band: list[Line] = []
     band_col: tuple[int, int] | None = None
     band_y, band_sz, band_x0, band_x1 = 0.0, 0.0, 0.0, 0.0
-    for ln in by_col:
+    for n, ln in enumerate(by_col):
         ymid = (ln.y0 + ln.y1) / 2
         key = _col_key(ln)
         disjoint_x = ln.x0 > band_x1 - min(band_sz, ln.size) * 0.2 or ln.x1 < band_x0 + min(band_sz, ln.size) * 0.2
         tol = max(band_sz, ln.size) * 0.65 if disjoint_x else min(band_sz, ln.size) * 0.45
-        if band and key == band_col and abs(ymid - band_y) < tol:
+        nxt = by_col[n + 1] if n + 1 < len(by_col) else None
+        if band and key == band_col and (abs(ymid - band_y) < tol
+                                         or (disjoint_x and _date_joins_band(band, ln, nxt))):
             band.append(ln)
             band_x0, band_x1 = min(band_x0, ln.x0), max(band_x1, ln.x1)
         else:
@@ -353,7 +424,8 @@ def _merge_same_row(lines: list[Line]) -> list[Line]:
         wide_pair = prev is not None and ln.x0 - prev.x1 > 12
         y_tol = max(prev.size, ln.size) * 0.65 if (bullet_pair or wide_pair) else (min(prev.size, ln.size) * 0.45 if prev else 0.0)
         same_row = (prev is not None and _col_key(prev) == _col_key(ln)
-                    and abs((prev.y0 + prev.y1) / 2 - (ln.y0 + ln.y1) / 2) < y_tol)
+                    and (abs((prev.y0 + prev.y1) / 2 - (ln.y0 + ln.y1) / 2) < y_tol
+                         or (wide_pair and _date_cell_row(prev, ln))))
         if same_row and ln.x0 >= prev.x1 - min(prev.size, ln.size) * 0.2:
             letter_spaced = (
                 len(ln.text.strip()) == 1
@@ -368,6 +440,8 @@ def _merge_same_row(lines: list[Line]) -> list[Line]:
             )
             if bullet_pair:
                 sep = " "                                          # "•" tách riêng một khối với nội dung
+            if sep == "\t":
+                prev._cell_x = ln.x0                               # lề trái ô sau tab (nối dòng xuống hàng trong ô)
             prev.text += sep + ln.text
             prev.spans += ([Span(sep)] if sep else []) + ln.spans
             prev.x1, prev.y0, prev.y1 = ln.x1, min(prev.y0, ln.y0), max(prev.y1, ln.y1)
@@ -428,7 +502,8 @@ def _find_columns(lines: list[Line], width: float, min_region: float = MIN_COLUM
         gutter = _find_gutter(region, width, REGION_MAX_CROSSING, min_side)   # vùng nhỏ: 2 cột thật không có đoạn trải ngang
         if gutter is None and any("\t" in ln.text for ln in region):
             gutter = _find_gutter([p for ln in region for p in _split_tabs(ln)], width, REGION_MAX_CROSSING, min_side)
-        if gutter is not None and _both_columns_have_heading(region, gutter):
+        # tiêu đề 2 cột cùng hàng bị gộp bằng tab ("Kinh nghiệm ⇥ Sở thích"): xét từng mảnh
+        if gutter is not None and _both_columns_have_heading([p for ln in region for p in _split_tabs(ln)], gutter):
             return gutter, y - 1
     return None, float("-inf")
 
@@ -497,7 +572,8 @@ def _strip_bullet(ln: Line) -> None:
         return                                                     # "- 2019" không phải gạch đầu dòng
     if lead == "+" and re.match(r"\s*\+\d[\d\s.\-]{5,}", ln.text):
         return                                                     # "+84 912...", "+945 033 001": SĐT; "+ 3 năm..." vẫn là gạch đầu dòng
-    ln.bullet = True
+    # icon font (PUA) đứng trước tiêu đề mục ("\uf0c0 Employment history/ ..."): chỉ bỏ icon, không phải gạch đầu dòng
+    ln.bullet = not (_PUA.match(lead) and rulebook.match_heading(ln.text[m.end():].split("\t")[0]))
     cut = m.end()
     ln.text = ln.text[cut:]
     rest = []
@@ -540,8 +616,12 @@ def _split_tabs(ln: Line) -> list[Line]:
         return [ln]
     tab_xs = getattr(ln, "_tab_xs", None)
     if tab_xs and len(tab_xs) == len(parts):
-        return [Line(p, [Span(p, ln.bold, ln.italic, x0, x1)], x0, ln.y0, x1, ln.y1, ln.page, ln.size, ln.col, ln.bullet)
-                for p, (x0, x1) in zip(parts, tab_xs)]
+        # ô từ OCR mang (x0, x1[, cỡ chữ, y0, y1]) riêng; thiếu thì lấy của cả dòng
+        accents = getattr(ln, "_tab_accent", None) or [ln.accent] * len(parts)
+        return [Line(p, [Span(p, ln.bold, ln.italic, t[0], t[1])], t[0], t[3] if len(t) > 3 else ln.y0, t[1],
+                     t[4] if len(t) > 3 else ln.y1, ln.page, t[2] if len(t) > 3 else ln.size, ln.col, ln.bullet,
+                     accent=acc)
+                for p, t, acc in zip(parts, tab_xs, accents)]
     groups: list[list[Span]] = [[]]
     for sp in ln.spans:
         if sp.text == "\t":
@@ -629,68 +709,15 @@ def _split_cross_gutter_tabs(raw: list[Line], gutter: float | None, top: float) 
     return out
 
 
-# Mảnh ngày tháng của cột mốc thời gian ("Tháng 8", "2025 -", "Đ ầ u", "08/2025 –", "Nay")
-_DATE_PIECE = re.compile(r"^(?:(?:tháng|thang|thg|t)\s*\.?\s*\d{1,2}(?:\s*[/.\-]\s*(?:19|20)\d{2})?|(?:19|20)\d{2}"
-                         r"|\d{1,2}\s*/\s*(?:19|20)\d{2}|đầu|giữa|cuối|dau|giua|cuoi|nay|hiện\s*tại|present|now)?\s*[-–—]?$",
-                         re.IGNORECASE)
-
-
-# Một dòng có phải mảnh ngày tháng không (bỏ dấu cách để nhận cả chữ giãn cách "Đ ầ u")
-def _is_date_piece(text: str) -> bool:
-    t = text.strip()
-    return bool(t) and bool(_DATE_PIECE.match(t) or (len(t) <= 9 and _DATE_PIECE.match(t.replace(" ", ""))))
-
-
-# Cột mốc thời gian (Canva): ngày tháng xếp dọc thành cột hẹp BÊN TRÁI nội dung công việc, mỗi mảnh một dòng.
-# Gộp mỗi cụm mảnh thành một dòng ngày tháng đặt ngay trên tên công việc, không để dính "Tháng 8<Tab>Trách nhiệm".
-def _lift_timeline_dates(raw: list[Line]) -> list[Line]:
-    from services.extraction.rules import dates
-    out = list(raw)
-    for col in sorted({ln.col for ln in raw}):
-        col_lines = [ln for ln in out if ln.col == col]
-        pieces = sorted((ln for ln in col_lines if _is_date_piece(ln.text)), key=lambda ln: ln.y0)
-        others = [ln for ln in col_lines if not _is_date_piece(ln.text)]
-        if len(pieces) < 4 or not others:
-            continue
-        lo, hi = pieces[0].y0, pieces[-1].y1
-        beside = [ln for ln in others if lo - 40 <= ln.y0 <= hi + 40]
-        if not beside:
-            continue
-        content_x = median(ln.x0 for ln in beside)
-        if any(p.x1 > content_x - 8 for p in pieces):
-            continue                                   # mảnh không nằm hẳn bên trái nội dung -> không phải cột mốc
-        blocks: list[list[Line]] = [[pieces[0]]]
-        for p in pieces[1:]:
-            prev = blocks[-1][-1]
-            if p.y0 - prev.y1 > max(p.size, prev.size) * 1.5:
-                blocks.append([p])
-            else:
-                blocks[-1].append(p)
-        for block in blocks:
-            # "Đ ầ u" (giãn cách từng chữ) -> "Đầu"; "Hiện tại" giữ nguyên
-            text = " ".join(p.text.strip().replace(" ", "") if all(len(w) == 1 for w in p.text.split())
-                            else p.text.strip() for p in block)
-            if not dates.find_period(text):
-                continue
-            size = max(p.size for p in block)
-            top = block[0].y0
-            titles = [ln for ln in others if ln.bold and ln.size >= size * 1.2
-                      and top - ln.size * 3 <= ln.y0 <= top + size * 0.5 and ln.x0 >= block[0].x1]
-            anchor = min(titles, key=lambda ln: ln.y0) if titles else None
-            x0 = anchor.x0 if anchor else content_x
-            y1 = (anchor.y0 if anchor else top) - 1
-            out = [ln for ln in out if not any(ln is p for p in block)]
-            out.append(Line(text, [Span(text, False, False, x0, x0 + 1)], x0, y1 - size, x0 + 1, y1, block[0].page,
-                            size, col))
-    return out
-
-
 # Xếp các dòng thô của MỘT trang theo thứ tự đọc: bỏ dòng bản quyền, nhận 2 cột, gộp mảnh cùng hàng, bỏ số trang
 def layout_page(raw: list[Line], width: float, height: float, info: dict, gutter: float | None = None) -> list[Line]:
     """Dùng chung cho PDF (dòng từ lớp chữ) và OCR (dòng từ Tesseract). `info["two_columns"]` được cập nhật.
     `gutter`: khe cột đã biết trước (OCR thấy thanh bên nền tối) -> dùng luôn, không dò khe theo chữ."""
+    # import muộn: timeline dùng Line của module này
+    from services.extraction.rules import timeline
+
     raw = [l for l in raw if not _WATERMARK.match(l.text)]
-    gutter, top = (gutter, float("-inf")) if gutter is not None else _find_columns(raw, width)
+    gutter, top = (gutter, float("-inf")) if gutter is not None else _find_columns(raw, width, min_side=REGION_MIN_SIDE)
     if gutter is None and info.get("_gutter") is not None and raw:
         fb = info["_gutter"]
         left_n = sum(1 for ln in raw if ln.x1 <= fb + 2)
@@ -703,10 +730,10 @@ def layout_page(raw: list[Line], width: float, height: float, info: dict, gutter
     info["two_columns"] |= gutter is not None
     raw = _split_cross_gutter_tabs(raw, gutter, top)
     _assign_cols(raw, gutter, top)
-    raw = _lift_timeline_dates(raw)
+    raw = timeline.lift_timeline_dates(raw)
     raw = _split_subcolumns(raw, width, info)
     out = []
-    for l in _reading_order(_merge_same_row(raw)):
+    for l in _reading_order(_fill_tab_gaps(_merge_same_row(raw))):
         l._edge = l.y0 < height * 0.08 or l.y1 > height * 0.92
         if not _PAGE_NO.match(l.text):
             out.append(l)

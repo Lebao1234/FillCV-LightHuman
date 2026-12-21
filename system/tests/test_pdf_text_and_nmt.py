@@ -559,6 +559,12 @@ def test_ongoing_study_has_no_degree_stat_and_ocr_pair_fix():
     assert ocr._fix_pair(w("QUÁN"), w("TRỊ"))["text"] == "QUẢN"
     assert ocr._fix_pair(w("Quán"), w("trị"))["text"] == "Quản"
     assert ocr._fix_pair(w("quán"), w("cà"))["text"] == "quán"
+    assert ocr._fix_pair(w("Chuyển"), w("ngành:"))["text"] == "Chuyên"
+    assert ocr._fix_pair(w("Tỉnh"), w("thần"))["text"] == "Tinh"
+    assert ocr._fix_pair(w("phần"), w("tâm"))["text"] == "phân"
+    assert ocr._fix_next(w("CAO"), w("ĐẰNG"))["text"] == "ĐẲNG"
+    assert ocr._fix_next(w("Cao"), w("đằng,"))["text"] == "đẳng,"
+    assert ocr._fix_next(w("ông"), w("đằng"))["text"] == "đằng"
 
 
 # Chức danh ghép " - " dịch từng vế, giữ dấu ngăn; gạch nối "First - year" do mô hình tạo được gộp lại
@@ -715,3 +721,9 @@ def test_school_official_names_t_dates_and_singular_year():
     assert [e["detail"] for e in edu] == ["University of Economics Ho Chi Minh City", "Đại học ABC"]
     assert nmt._vi_dates_to_en("T7/2026 – Đầu T9/2026") == "07/2026 – Early 09/2026"
     assert labels.translate_term("1 năm", "en") == "1 year" and labels.translate_term("3 năm", "en") == "3 years"
+
+
+# Token lạ "⁇" của sentencepiece trong bản dịch T5 bị bỏ, không in ra PDF thành "??"
+def test_t5_clean_drops_unknown_token_mark():
+    from services.translation.nmt import _t5_clean
+    assert _t5_clean("\u2047  Tôi đang tìm việc.", "I am looking for a job.", "vi") == "Tôi đang tìm việc."

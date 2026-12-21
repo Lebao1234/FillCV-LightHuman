@@ -395,7 +395,8 @@ Không đặt thì dùng mặc định. Dự án **không đọc** file `.env`; 
 | `MAX_CV_PAGES` | `20` | Số trang tối đa được đọc tự động và xem trước |
 | `OCR_ENABLED` | `1` | `0` để tắt OCR (CV ảnh/PDF scan chuyển nhập tay); máy chủ không có Tesseract thì tự coi như tắt |
 | `OCR_LANGS` | `vie` | Ngôn ngữ nhận dạng chính của Tesseract (cần gói `vie`; CV gần như không có dấu tiếng Việt được tự đọc lại bằng `eng`). Không đặt `vie+eng`: trộn hai ngôn ngữ làm rơi dấu chữ Việt (đúng 95% so với 99% khi đo trên CV thật) |
-| `OCR_TIMEOUT` | `60` | Số giây tối đa đọc MỘT trang ảnh |
+| `OCR_TIMEOUT` | `60` | Số giây tối đa Tesseract đọc MỘT trang ảnh |
+| `OCR_LINE_TIMEOUT` | `60` | Số giây tối đa VietOCR đọc lại chữ MỘT trang (hạn riêng, tính sau Tesseract; quá hạn thì phần còn lại giữ chữ Tesseract). Mô hình VietOCR được nạp sẵn ở nền khi khởi động |
 | `OCR_MIN_CONFIDENCE` | `50` | Độ tin cậy trung bình (0-100) thấp hơn mức này -> ảnh quá khó đọc, chuyển nhập tay |
 | `OUTPUT_RETENTION_DAYS` | `30` | Số ngày giữ PDF + JSON đã xuất (`0` = không tự xoá) |
 | `OUTPUT_DIR` | `data/output` | Thư mục lưu PDF + JSON |

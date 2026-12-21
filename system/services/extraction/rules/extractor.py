@@ -38,9 +38,9 @@ SECTION_GROUP_HINTS = (
 )
 # Thứ tự mục trong hồ sơ: giới thiệu -> mục tiêu -> kinh nghiệm -> học vấn -> kỹ năng -> các mục khác
 SECTION_ORDER = {"summary": 1, "objective": 2, "experience": 3, "education": 4, "skills": 5}
-# Tên chuẩn cố định của 2 mục đầu hồ sơ theo ngôn ngữ CV (giống [section_titles] trong config/pdf_labels.toml)
-INTRO_TITLES = {"summary": {"vi": "Giới thiệu bản thân", "en": "Summary"},
-                "objective": {"vi": "Mục tiêu nghề nghiệp", "en": "Career Objective"}}
+# Tên chuẩn cố định của 2 mục đầu hồ sơ theo ngôn ngữ CV — đọc từ [intro_titles] trong config/extraction_rules.toml
+def intro_titles() -> dict[str, dict[str, str]]:
+    return {key: {"vi": vi, "en": en} for key, (vi, en) in rulebook.rules()["intro_titles"].items()}
 
 NOTE_AUTO = "Hồ sơ do bộ đọc tự động (theo luật) dựng từ PDF — đối chiếu với CV gốc trước khi gửi khách."
 
@@ -132,7 +132,7 @@ class RulesExtractor:
             did = frozenset(id(l) for r in raws if r.key == "desired" for l in r.lines)
             personal.strip_personal(pre, pid, ident, did)
             for r in raws:
-                r.lines = personal.strip_personal(r.lines, pid, ident, did)
+                r.lines = personal.strip_signature(personal.strip_personal(r.lines, pid, ident, did), ident.full_name)
             # bỏ mục thông tin cá nhân và mục chỉ còn rỗng sau khi lọc (vd dòng chức danh bị nhận nhầm là tiêu đề,
             # bên dưới chỉ có các dòng liên hệ đã cắt) — mục rỗng không có ích trong PDF
             raws = [r for r in raws if r.type != "personal" and any(l.text.strip() for l in r.lines)]
@@ -224,15 +224,16 @@ class RulesExtractor:
 
         # "Giới thiệu" và "Mục tiêu nghề nghiệp" là 2 mục riêng, mỗi mục một tên chuẩn cố định; chỉ gộp các mục CÙNG nhóm
         title_lang = "en" if lang == "en" else "vi"
+        titles = intro_titles()
         for r in raws:
             group = _section_group(r)
-            if group in INTRO_TITLES:
-                r.title = INTRO_TITLES[group][title_lang]
+            if group in titles:
+                r.title = titles[group][title_lang]
                 r.key = group
 
         # Đoạn văn không tiêu đề ở đầu CV -> ghép vào mục Mục tiêu (chưa có thì tạo)
         if ident.intro:
-            objective_title = INTRO_TITLES["objective"][title_lang]
+            objective_title = titles["objective"][title_lang]
             objective_raw = next((r for r in raws if r.key == "objective"), None)
             if objective_raw:
                 objective_raw.lines = ident.intro + objective_raw.lines
@@ -242,7 +243,7 @@ class RulesExtractor:
             self_created.append(f'Tiêu đề mục "{objective_title}" do hệ thống đặt cho đoạn văn ở đầu CV')
 
         # CV có 2 mục cùng nhóm (vd hai mục "Mục tiêu" rời nhau) -> gộp dòng vào mục đầu tiên của nhóm đó
-        for key in INTRO_TITLES:
+        for key in titles:
             same = [idx for idx, r in enumerate(raws) if r.key == key]
             for extra_idx in same[1:]:
                 raws[same[0]].lines.extend(raws[extra_idx].lines)

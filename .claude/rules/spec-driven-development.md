@@ -1,5 +1,4 @@
 ---
-trigger: always_on
 description: Mandatory Spec-Driven Development (SDD) rule — define and verify a clear specification before coding any feature, API, schema, or non-trivial change in FillCV-LightHuman.
 ---
 
@@ -33,7 +32,7 @@ State a clear, machine-readable/structured **Spec** (as an implementation plan a
    - **PDF & Labels Contract**: Keep `docs/SKILL.md`, `system/services/pdf/template/template.html` ↔ `render.render_html()`, `pdf_labels.toml` (`[text.vi]`/`[text.en]`) ↔ `t.*`, `{name}` in `footer_intro` ↔ `render_worker.footer_html()`, checklist `{code, item, ok, detail}`, and PII `{field, kind, value}` aligned.
    - **Design Tokens**: Keep `system/infra/tokens.py` ↔ `web/src/tokens.css` ↔ `docs/design-system.md` synchronized (`python -B -m infra.tokens --write`).
 3. **Privacy, Security & Resource Guardrails (Non-Negotiable)**:
-   - **Zero External AI/API**: Never call OpenAI, Google Translate, or any external API — CV data must never leave the server. Offline translation uses local CTranslate2 + Opus-MT (`data/models/`) only.
+   - **Zero External AI/API**: Never call OpenAI, Google Translate, or any external API — CV data must never leave the server. Offline translation uses local CTranslate2 (EnViT5 ưu tiên, Opus-MT dự phòng; `data/models/`) only.
    - **PII & Logging**: Never log CV content, candidate names, or original filenames (`mask_filename()` → `pdf#<sha8>`). Every `except` in `system/` must log via `logging_setup.log_error(log, "MÃ_LỖI", "câu mô tả", ...)` with `exc_info=False` when exception messages may contain PII/paths; never return `str(e)` to users.
    - **Semaphores & Limits**: Preserve `EXTRACT_MAX_CONCURRENT`, `EXTRACT_RATE_LIMIT_PER_MIN`, `RATE_LIMIT_PER_MIN`, `TRANSLATE_MAX_CONCURRENT`, `MAX_UPLOAD_MB` (20 MB synced with `nginx/conf.d/fillcv.conf` `client_max_body_size`), `MAX_CV_PAGES`, `RunStore` bounds (`MAX_RUNS`, `RUN_TTL_MINUTES`, `RUN_STORE_MAX_MB`), and `opencv-python-headless<5`.
    - **Single Process & Thin Routes**: Keep `api/routes/` thin (calling `core/pipeline.py`), `compute_status()` in `core/pdf_status.py` as the sole lock/status authority, and `web/src/api/client.js` as the sole frontend API client.
@@ -46,9 +45,15 @@ State a clear, machine-readable/structured **Spec** (as an implementation plan a
    - Explicit verification commands (`ruff check`, `pytest`, `npm run lint`, `npm run test`, `npm run build`, `docker compose up -d --build`) and edge-case checks that prove completion.
 
 ### 3. Implement Strictly Against the Spec & Verify
-- Execute each atomic task cleanly according to the spec and active `.agents/skills/*` (`clean-code`, `software-architecture`, `frontend-design`, `react-vite-best-practices`, `senior-fullstack`, `web-performance-optimization`, `systematic-debugging`, `code-reviewer`).
+- Execute each atomic task cleanly according to the spec and active `.claude/skills/*` (`clean-code`, `software-architecture`, `frontend-design`, `react-vite-best-practices`, `senior-fullstack`, `web-performance-optimization`, `systematic-debugging`, `code-reviewer`).
 - If requirements or technical findings diverge from the spec during implementation, update the spec first instead of silently drifting.
 - Verify safely after final edits:
   - Backend: `cd system && ruff check && python -B -m pytest -q` (or `-m "not slow"` when skipping real Chromium PDF tests)
   - Frontend: `cd web && npm run lint && npm run test && npm run build`
   - Docker (from repo root, after completing feature/fix): `docker compose up -d --build`
+
+## Duyệt spec với người dùng (bắt buộc)
+
+- Sửa nhỏ (thêm từ khoá vào `system/config/extraction_rules.toml`, một điều kiện, một test) thì làm luôn.
+- Trước khi **tạo `.py` mới, file rules mới, thư mục mới**, hoặc khi định nhồi thêm nhánh đặc biệt vào một hàm đã nhiều nhánh: dừng lại, gửi spec ngắn bằng tiếng Việt và chờ người dùng duyệt. Spec gồm: vấn đề, vì sao không sửa tại chỗ được, file/hàm đụng tới, đầu vào/đầu ra, test, và code cũ nào được thay.
+- Agent con (`.claude/agents/*`) cũng theo luật này: nếu cần thay đổi lớn thì trả spec về cho phiên chính, không tự tạo file mới.

@@ -20,11 +20,14 @@ def test_same_word_count_replaces_word_by_word():
     assert [w["x"] for w in out] == [w["x"] for w in ws]
 
 
-# Ngoặc kép bị VietOCR đọc thành "?" / "'" thì giữ ngoặc của Tesseract
+# Ngoặc kép bị VietOCR đọc thành "?" / "'", gạch nối giữa hai số đọc thành "?" thì giữ ký hiệu của Tesseract
 def test_quotes_kept_from_tesseract():
     ws = [_w("Tiktok", 0, 80), _w("“Ô", 90, 30), _w("mai", 130, 40), _w("Lam”,", 180, 60)]
     out = line_ocr.merge_segment(ws, "Tiktok ?Ô mai Lam',")
     assert [w["text"] for w in out] == ["Tiktok", "“Ô", "mai", "Lam”,"]
+    ws = [_w("Phuc", 0, 60), _w("vu", 70, 30), _w("150–250", 110, 90), _w("lượt", 210, 50)]
+    out = line_ocr.merge_segment(ws, "Phục vụ 150?250 lượt")
+    assert [w["text"] for w in out] == ["Phục", "vụ", "150–250", "lượt"]
 
 
 # Khác số từ: khối lệch rất giống thì gộp thành một từ (khung bao chung); từ thừa/thiếu, chèn chữ, mất "_" hay rơi

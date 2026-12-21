@@ -24,6 +24,8 @@ from services.extraction import base as extraction
 from services.privacy import checks
 from services.translation import nmt
 
+HEARTBEAT_SECONDS = 15   # im lặng quá số giây này thì gửi dòng ": ping" giữ kết nối SSE
+
 
 # Trích xuất nội dung CV và stream tiến độ/kết quả qua SSE
 async def extract_cv(request: Request) -> Response:
@@ -129,6 +131,7 @@ async def extract_cv(request: Request) -> Response:
         asyncio.create_task(asyncio.to_thread(run_extraction))
 
         try:
+            idle = 0
             while True:
                 if await request.is_disconnected():
                     cancel_event.set()
@@ -136,7 +139,13 @@ async def extract_cv(request: Request) -> Response:
                 try:
                     item_type, item_data = await asyncio.wait_for(event_queue.get(), timeout=1.0)
                 except TimeoutError:
+                    idle += 1
+                    if idle >= HEARTBEAT_SECONDS:
+                        # Dòng chú thích SSE (trình duyệt bỏ qua): giữ kết nối khi đọc ảnh lâu, Cloudflare cắt ở 100 giây im lặng
+                        idle = 0
+                        yield ": ping\n\n"
                     continue
+                idle = 0
                 if item_type in ("wait", "progress"):
                     yield sse_event(item_type, item_data)
                 elif item_type == "result":

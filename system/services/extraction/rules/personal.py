@@ -20,7 +20,7 @@ from services.extraction.rules.text_patterns import ADDRESS
 from services.privacy import checks
 
 GENDER_WORDS = {"nam": "Nam", "nu": "Nữ", "male": "Male", "female": "Female"}
-NAME_SPLIT_SIZE_RATIO = 0.2   # họ tên IN HOA ngắt 2 dòng (đọc từ ảnh): hai dòng được lệch cỡ chữ tới 20%
+NAME_SPLIT_SIZE_RATIO = 0.3   # họ tên IN HOA ngắt 2 dòng (đọc từ ảnh): hai dòng được lệch cỡ chữ tới 30%
 _KIND_OF_CHECK = {"Số điện thoại": "phone", "Email": "email", "Đường link": "link", "Mạng xã hội": "social",
                   "Ngày sinh đầy đủ": "birth"}
 
@@ -90,15 +90,30 @@ def _namelike(text: str) -> bool:
         return False
     if rulebook.contains_any(text, rulebook.rules()["experience"]["company_words"]):
         return False
+    # họ tên viết hoa đầu mỗi chữ; câu văn ("Passionate about continuous learning...") thì phần lớn chữ thường
+    if sum(not w[:1].isupper() for w in words) > 1:
+        return False
     return all(tp.NAME_WORD.fullmatch(w) for w in words)
+
+
+# Bỏ nửa chữ Hán/chữ không phải Latin sau "/" ("BÙI VĂN A / 裴文胜", "Giáo viên / 中文教师")
+def _drop_cjk_half(text: str) -> str:
+    return re.sub(r"\s*/\s*[^/A-Za-zÀ-ỹ0-9]*[\u2e80-\u9fff\uac00-\ud7af][^/A-Za-zÀ-ỹ]*$", "", text)
+
+
+# Chữ đủ 3 chữ cái trở lên và viết hoa toàn bộ
+def _all_upper(text: str) -> bool:
+    letters = [c for c in text if c.isalpha()]
+    return len(letters) >= 3 and all(c.isupper() for c in letters)
 
 
 # Tách phần bên trái của dòng có tab (tên/chức danh nằm ngang hàng với khối liên hệ bên phải)
 def _left_tab_view(line: Line) -> tuple[str, float, bool, bool]:
     """Trả (chữ vế trái, cỡ chữ vế trái, đậm, viết hoa toàn bộ)."""
     if "\t" not in line.text:
-        return line.text.strip(), line.size, line.bold, line.upper
-    left_text = line.text.split("\t", 1)[0].strip()
+        text = _drop_cjk_half(line.text.strip())
+        return text, line.size, line.bold, line.upper or (text != line.text.strip() and _all_upper(text))
+    left_text = _drop_cjk_half(line.text.split("\t", 1)[0].strip())
     left_spans = []
     for sp in line.spans:
         if sp.text == "\t":
@@ -119,7 +134,7 @@ def _right_tab_view(line: Line) -> tuple[str, float, bool, bool] | None:
     parts_text = line.text.split("\t")
     if len(parts_text) < 2:
         return None
-    right_text = parts_text[1].strip()
+    right_text = _drop_cjk_half(parts_text[1].strip())
     if not right_text:
         return None
     # Tìm spans sau tab
@@ -138,13 +153,21 @@ def _right_tab_view(line: Line) -> tuple[str, float, bool, bool] | None:
     return right_text, line.size, bold, upper
 
 
+# Vế sau tab chỉ là vài ký tự rác OCR đọc từ hình trang trí cạnh họ tên ("HỒ THỊ⇥"Ti") -> coi như dòng không có tab
+def _junk_tab(text: str) -> bool:
+    if "\t" not in text:
+        return False
+    rest = text.split("\t", 1)[1]
+    return sum(c.isalpha() for c in rest) <= 3 and not any(c.isdigit() for c in rest)
+
+
 # Đánh dấu đã dùng phần vế trái của dòng (giữ lại phần bên phải dấu tab để strip_personal lọc tiếp SĐT/email)
 def _consume_left_segment(line: Line, ident: Identity) -> None:
     if "\t" not in line.text:
         ident.used.add(id(line))
         return
     rest = line.text.split("\t", 1)[1].strip()
-    if not rest:
+    if not rest or _junk_tab(line.text):
         ident.used.add(id(line))
         return
     line.text = rest
@@ -165,6 +188,17 @@ def _upper_name_tail(head: str, head_upper: bool, tail: str, tail_size: float, t
         return False
     exp = rulebook.rules()["experience"]
     return not rulebook.contains_any(tail, exp["role_words"] + exp["company_words"])
+
+
+# Dòng nằm ở phần đầu CV (trên tiêu đề mục đầu tiên của cùng cột/trang), hoặc chữ to hẳn thân bài. Họ tên đọc không ra
+# (font trang trí) thì thà để trống còn hơn lấy tên tổ chức/người tham chiếu nằm giữa mục Kinh nghiệm làm họ tên.
+def _in_header(line: Line, size: float, lines: list[Line], body: float) -> bool:
+    if size >= body * 1.5:
+        return True
+    tops = [l.y0 for l in lines
+            if l.page == line.page and (l.col == line.col or line.col == -1 or l.col == -1)
+            and len(l.text.split("\t")[0].split()) <= 6 and rulebook.match_heading(l.text.split("\t")[0])]
+    return not tops or line.y0 < min(tops)
 
 
 # Tìm họ tên (chữ to nhất trang 1, hỗ trợ ghép 2 dòng ngắt) và chức danh mục tiêu (dòng ngắn ngay sau tên)
@@ -208,7 +242,7 @@ def find_name_and_title(lines: list[Line], body: float, ident: Identity) -> None
                 cands.append((i, [l], sz, right_bold, right_upper, "right"))
         # Thử ghép với dòng tiếp theo nếu tên bị ngắt 2 dòng (vd: 'CAO QUANG' ... 'TOÀN')
         # Chỉ ghép khi KHÔNG có tab (tab tách cột, không tách dòng tên)
-        if "\t" in l.text:
+        if "\t" in l.text and not _junk_tab(l.text):
             continue
         group = [l]
         t_curr = t_left
@@ -223,12 +257,16 @@ def find_name_and_title(lines: list[Line], body: float, ident: Identity) -> None
                 t_curr = f"{t_curr} {nxt_t}"
                 group.append(nxt)
                 if _namelike(t_curr):
-                    cands.append((i, list(group), sz, is_bold, is_upper and nxt_upper, "left"))
-                if "\t" in nxt.text:
+                    # họ tên IN HOA 2 dòng: cỡ của cụm = dòng to nhất, để nửa sau to hơn ("HỒ THỊ" / "THANH TÂM")
+                    # đứng riêng không thắng cả cụm; dòng thường giữ cỡ dòng đầu
+                    both_upper = is_upper and nxt_upper
+                    cands.append((i, list(group), max(sz, nxt_sz) if both_upper else sz, is_bold, both_upper, "left"))
+                if "\t" in nxt.text and not _junk_tab(nxt.text):
                     break
             else:
                 break
 
+    cands = [c for c in cands if _in_header(c[1][0], c[2], lines, body)]
     if not cands:
         return
 
@@ -250,7 +288,11 @@ def find_name_and_title(lines: list[Line], body: float, ident: Identity) -> None
     # Tìm chức danh mục tiêu ở dòng ngay sau họ tên (bỏ qua các dòng liên hệ xen kẽ theo y0 ở cột bên phải)
     last_name_idx = i + len(group) - 1
     last_name_line = group[-1]
-    for idx in range(last_name_idx + 1, min(last_name_idx + 6, len(lines))):
+    # chỉ xét dòng nằm dưới họ tên theo chiều ngang (CV 3 cột: dòng kế tiếp trong danh sách có thể là cột trái)
+    below = sorted((k for k in range(last_name_idx + 1, len(lines))
+                    if lines[k].x0 < last_name_line.x1 and lines[k].x1 > last_name_line.x0),
+                   key=lambda k: (lines[k].page, lines[k].y0))[:5]
+    for idx in below:
         nxt = lines[idx]
         if nxt.page != 0 or nxt.y0 - last_name_line.y1 > max(win_sz * 3.0, 45.0):
             break
@@ -292,13 +334,29 @@ def find_name_and_title(lines: list[Line], body: float, ident: Identity) -> None
         break
 
 
+# Bỏ khối chữ ký cuối mục ("Ứng viên" / "Người viết đơn" + họ tên): không phải nội dung của mục chứa nó (Kỹ năng...)
+def strip_signature(lines: list[Line], full_name: str) -> list[Line]:
+    """Chỉ xét 3 dòng cuối mục: dòng đúng bằng họ tên bị bỏ, kèm nhãn chữ ký ngay trên nó nếu có."""
+    name = rulebook.norm(full_name or "")
+    if not name or len(name.split()) < 2:
+        return lines
+    sig = set(rulebook.rules()["labels"]["signature"])
+    for k in range(len(lines) - 1, max(len(lines) - 4, -1), -1):
+        if rulebook.norm(lines[k].text.strip(" .,:()")) == name:
+            start = k - 1 if k > 0 and rulebook.norm(lines[k - 1].text.strip(" .,:")) in sig else k
+            return lines[:start] + lines[k + 1:]
+    return lines
+
+
 # Hàng ô số liệu có sẵn ở đầu CV: dòng >= 2 ô ngắn (đa số có số) + dòng ngay sau cùng số ô làm chú thích
 def find_original_stats(pre: list[Line], ident: Identity) -> None:
     """'14 năm | 6+ năm | Thạc sĩ' + 'Kinh nghiệm | Quản lý | Học vấn' -> 3 ô source="original" (tối đa 4)."""
     for a, b in itertools.pairwise(pre):
         va = [c.strip() for c in a.text.split("\t") if c.strip()]
         lb = [c.strip() for c in b.text.split("\t") if c.strip()]
+        # chú thích nằm NGAY dưới hàng số (không cách cả khối: "56 Tô | Tân Phú" ... "FACE BOOK | ZALO" là địa chỉ + nhãn mã QR)
         if (2 <= len(va) <= 6 and len(va) == len(lb) and all(len(v.split()) <= 3 for v in va)
+                and b.page == a.page and b.y0 - a.y1 <= max(a.size, b.size) * 2.5
                 and sum(any(ch.isdigit() for ch in v) for v in va) * 2 >= len(va)
                 and all(len(x.split()) <= 9 for x in lb) and b.size <= a.size and not checks.scan_text(a.text)):
             ident.stats = [{"value": v, "label": l, "source": "original"} for v, l in zip(va, lb)][:4]

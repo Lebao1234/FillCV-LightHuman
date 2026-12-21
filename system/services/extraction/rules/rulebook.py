@@ -50,6 +50,8 @@ def match_heading(text: str) -> tuple[str, str, str] | None:
     """Khớp nguyên dòng (sau chuẩn hoá); bỏ số thứ tự đầu dòng ('1.', 'II.', 'A)') và ghi chú ngoặc cuối."""
     cleaned = re.sub(r"^\s*[\ue000-\uf8ff\u2600-\u27bf\ufe0f\U0001f000-\U0001faff\U000f0000-\U0010ffff]+\s*", "", text or "")
     cleaned = re.sub(r"^\s*(?:[0-9]{1,2}|[ivxIVX]{1,4}|[a-zA-Z])[.)]\s+", "", cleaned)
+    cleaned = re.sub(r"^\s*[0-9]{1,2}[.)](?=[^\W\d_])", "", cleaned)             # số dính liền chữ: "4.WORK EXPERIENCE"
+    cleaned = re.sub(r"\s+(?:[^\w\s()]|[\u02b0-\u02ff]){1,2}\s*$", "", cleaned)       # ký hiệu rác OCR cuối dòng ("... làm việc ˆ")
     index = rules()["_heading_index"]
 
     def _lookup(raw: str) -> tuple[str, str, str] | None:
@@ -71,9 +73,52 @@ def match_heading(text: str) -> tuple[str, str, str] | None:
         hit = rules()["_heading_compact"].get(compact)
         if hit:
             return hit
+        fixed = _ocr_heading_chars(cleaned)
+        if fixed:
+            return rules()["_heading_compact"][_compact(fixed)]
+    # Biểu tượng trước tiêu đề bị OCR đọc thành chữ rác ("fỂÖ._ KINH NGHIỆM LÀM VIỆC"): từ đầu ngắn có ký hiệu lạ,
+    # phần sau viết HOA, >= 2 từ, trùng nguyên một tiêu đề
+    m = re.match(r"^\s*(\S{1,6})\s+(.+)$", cleaned)
+    if m and re.search(r"[^\w\s&()]", m.group(1)) and m.group(2).isupper() and len(m.group(2).split()) >= 2:
+        hit = _lookup(m.group(2))
+        if hit:
+            return hit
+    # Tiêu đề song ngữ Trung - Việt ("工作经验 (KINH NGHIỆM)", "技能 / KỸ NĂNG"): bỏ chữ Hán, tra phần còn lại
+    no_cjk = re.sub(r"[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]+", " ", cleaned)
+    if no_cjk != cleaned:
+        rest = re.sub(r"^[\s/|\-–(]+|[\s/|\-–)]+$", "", no_cjk)
+        hit = _lookup(rest) if rest else None
+        if hit:
+            return hit
+    # Tiêu đề song ngữ "Employment history/ Kinh nghiệm làm việc": hai nửa cùng một mục -> lấy nửa tiếng Việt
+    halves = [h for h in re.split(r"\s*/\s*", cleaned) if h.strip()]
+    if len(halves) == 2 and all(hits := [_lookup(h) for h in halves]) and hits[0][0] == hits[1][0]:
+        return next((h for h in hits if h[2] == "vi"), hits[0])
     without_paren = re.sub(r"\s*\([^)]{1,30}\)\s*$", "", cleaned).strip()
     if without_paren and without_paren != cleaned:
         return _lookup(without_paren)
+    return None
+
+
+def _compact(text: str) -> str:
+    return norm(text).replace(" ", "")
+
+
+# Tiêu đề đọc từ ảnh (OCR): số "0" thay chữ "O" ("EDUCATI0N"); dòng chữ giãn cách còn dính thêm một chữ cái đầu do
+# biểu tượng đứng trước ("FE D U C ATI 0 N"). Trả chữ đã sửa (bỏ dấu cách) khi trùng NGUYÊN dòng với một tiêu đề, không thì None
+def _ocr_heading_chars(text: str) -> str | None:
+    raw = text.replace(" ", "")
+    if not raw or len(raw) > 30:
+        return None
+    chars = re.sub(r"(?<=[^\W\d_])0|0(?=[^\W\d_])", "o" if any(c.islower() for c in raw) else "O", raw)
+    index = rules()["_heading_compact"]
+    if chars != raw and _compact(chars) in index:
+        return chars
+    tokens = text.split()
+    glued = len(tokens[0]) >= 2 and tokens[0][0].isalpha()      # "FE": chữ do biểu tượng dính liền chữ thật ("4 Kỹ" thì không)
+    spaced = len(tokens) >= 4 and sum(len(t) <= 3 for t in tokens) * 3 >= len(tokens) * 2
+    if glued and spaced and _compact(chars[1:]) in index:
+        return chars[1:]
     return None
 
 
@@ -83,11 +128,15 @@ def respace_heading(text: str) -> str:
     t = re.sub(r"\s+", " ", text or "").strip()
     if not t or rules()["_heading_index"].get(norm(t)):
         return t
-    spelled = rules()["_heading_spelled"].get(norm(t).replace(" ", ""))
+    chars = t.replace(" ", "")
+    spelled = rules()["_heading_spelled"].get(_compact(t))
     if not spelled:
-        return t
+        chars = _ocr_heading_chars(t)                              # lỗi OCR: hiện tên tiêu đề đã sửa ("EDUCATION")
+        if not chars:
+            return t
+        spelled = rules()["_heading_spelled"][_compact(chars)]
     out, pos = [], 0
-    for ch in t.replace(" ", ""):
+    for ch in chars:
         base = norm(ch) if ch.isalnum() else ""
         if base and pos < len(spelled) and spelled[pos] == " ":
             out.append(" ")

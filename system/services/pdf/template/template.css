@@ -264,6 +264,16 @@ li::marker {
   color: var(--navy);
 }
 
+/* Nghiêng / gạch chân do nhân viên đánh dấu trong ô soạn thảo (*...*, ++...++) */
+.i {
+  font-style: italic;
+}
+
+.u {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
 .avoid {
   break-inside: avoid;
 }

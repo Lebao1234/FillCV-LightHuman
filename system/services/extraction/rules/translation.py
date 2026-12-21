@@ -109,12 +109,14 @@ def _clean_cell(cell: str, translated: bool) -> str:
 
 
 # Ô tiếng Anh: bỏ cả ô, nhưng giữ khoảng thời gian nếu phần chữ còn lại không chỉ là "year/from/to"
-def _english_cell(cell: str) -> str | None:
-    """None = ô không phải tiếng Anh. '' = bỏ cả ô. Chuỗi khác = phần thời gian được giữ lại."""
+def _english_cell(cell: str, dated: bool = False) -> str | None:
+    """None = ô không phải tiếng Anh. '' = bỏ cả ô. Chuỗi khác = phần thời gian được giữ lại.
+
+    `dated`: dòng chứa ô này có khoảng thời gian (dòng đầu việc)."""
     p = dates.find_period(cell)
     rest = (cell[:p.span[0]] + " " + cell[p.span[1]:]) if p else cell
-    if not is_english(rest):
-        return None
+    if not is_english(rest) or ((p or dated) and rest.strip() and rest.upper() == rest):
+        return None                                  # tên viết hoa cạnh ngày ("GATE ENGLISH CENTER"): tên riêng, giữ
     words = {w.lower() for w in _WORD.findall(rest)}
     if p and not words <= set(rulebook.rules()["translation"]["date_words"]):
         return p.text
@@ -159,6 +161,29 @@ def _continues(l: Line, prev: Line | None) -> bool:
             and 0 <= l.y0 - prev.y1 < l.size * 1.2 and l.x0 >= prev.x0 - 3 and bool(_WORD.search(l.text)))
 
 
+# Dòng tiếng Anh có bản tiếng Việt đi cặp không: dòng Việt ngay trên, hoặc dòng Việt đầu tiên sau khối tiếng Anh liền
+# nó (tiêu đề mục không tính) — mục chỉ viết tiếng Anh ("Career Objective" không có bản Việt) thì giữ
+def _has_vi_twin(lines: list[Line], i: int) -> bool:
+    def vi_body(j: int) -> bool:
+        return (0 <= j < len(lines) and lines[j].col == lines[i].col and has_vi(lines[j].text)
+                and rulebook.match_heading(lines[j].text) is None)
+    if vi_body(i - 1):
+        return True
+    j = i + 1
+    while j < len(lines) and not has_vi(lines[j].text) and rulebook.match_heading(lines[j].text) is None:
+        j += 1
+    return vi_body(j)
+
+
+# Dòng tiếng Anh là nửa đầu của câu "Anh/ Việt" bị xuống dòng: dòng sau mở bằng đuôi tiếng Anh rồi mới tới "/"
+# ("- Connecting buyers with owners and facilitate" / "transactions./Kết nối người mua ...") -> không bỏ
+def _wraps_into_slash(lines: list[Line], i: int) -> bool:
+    if i + 1 >= len(lines) or lines[i + 1].col != lines[i].col:
+        return False
+    head = lines[i + 1].text.split("/", 1)
+    return len(head) == 2 and bool(_WORD.search(head[0])) and not has_vi(head[0]) and has_vi(head[1])
+
+
 # Làm sạch toàn bộ dòng; trả (dòng còn lại, có phải CV dịch theo dòng không, số dòng/ô tiếng Anh đã bỏ)
 def clean_lines(lines: list[Line]) -> tuple[list[Line], bool, int]:
     """Tiêu đề mục không bị bỏ (chỉ cắt phần "/ tiếng Anh"). Dòng tiếp nối của một đoạn tiếng Anh (không dấu, cùng
@@ -167,23 +192,31 @@ def clean_lines(lines: list[Line]) -> tuple[list[Line], bool, int]:
     out: list[Line] = []
     dropped = 0
     prev_en: Line | None = None                    # dòng vừa bỏ / vừa cắt đuôi tiếng Anh
-    for l in lines:
+    bullet_from: Line | None = None                # dòng gạch đầu dòng tiếng Anh vừa bỏ: dòng Việt kế tiếp nhận dấu
+    for i, l in enumerate(lines):
         cells = [c for c in (strip_range_label(c) for c in l.text.split("\t")) if c.strip()]
         if translated and rulebook.match_heading(l.text) is None:
             if _continues(l, prev_en):
                 prev_en, dropped = l, dropped + 1
                 continue
-            judged = [(c, _english_cell(c)) for c in cells]
             p = dates.find_period(l.text)
+            judged = [(c, _english_cell(c, bool(p))) for c in cells]
             rest = (l.text[:p.span[0]] + " " + l.text[p.span[1]:]) if p else ""
-            if p and out and has_vi(out[-1].text) and not has_vi(rest) and len(_WORD.findall(rest)) >= 2:
+            # dòng Việt ngay trên phải cũng là dòng đầu việc (có ngày / từ chỉ công ty) mới là bản dịch của nó;
+            # dòng trên là nội dung thì "KHAI HOAN LAND  05.2018 - 11.2019" là đầu việc mới, giữ
+            twin = out and (dates.find_period(out[-1].text)
+                            or rulebook.contains_any(out[-1].text, rulebook.rules()["experience"]["company_words"]))
+            if p and twin and has_vi(out[-1].text) and not has_vi(rest) and len(_WORD.findall(rest)) >= 2:
                 judged = [(p.text, None)]                         # "07/2025 – Nay  ABC JOINT STOCK COMPANY"
                 dropped += 1
             if judged and all(en is not None for _, en in judged):
                 cells = [en for _, en in judged if en]           # chỉ còn khoảng thời gian (nếu có)
-                if not cells:
+                if not cells and _has_vi_twin(lines, i) and not _wraps_into_slash(lines, i):
                     prev_en, dropped = l, dropped + 1
+                    bullet_from = l if l.bullet else bullet_from
                     continue
+                if not cells:
+                    cells = [c for c, _ in judged]               # tiếng Anh không có bản Việt cạnh bên: giữ
             else:
                 dropped += sum(1 for _, en in judged if en is not None)
                 cells = [c if en is None else en for c, en in judged]
@@ -191,14 +224,19 @@ def clean_lines(lines: list[Line]) -> tuple[list[Line], bool, int]:
         new = [c for c in (_clean_cell(c, translated).strip() for c in cells) if c]
         prev_en = l if translated and new and cells and new[-1] != cells[-1].strip() else None
         text = "\t".join(new)
-        if not text.strip():
-            continue
+        if not text.strip() or (translated and not any(ch.isalnum() for ch in text)):
+            continue                                              # dấu "-" lẻ còn lại sau khi bỏ ô tiếng Anh
+        if bullet_from and has_vi(text):
+            if l.col == bullet_from.col and not l.bullet:
+                l = replace(l, bullet=True)                       # "• Le Hong Phong high school/" + "Trường THPT ..."
+            bullet_from = None
         if text == l.text:
             out.append(l)
             continue
         # chữ ngắn lại -> lề phải ước theo tỉ lệ ký tự (để bước gộp dòng không tưởng dòng này chạm lề phải)
         x1 = l.x0 + (l.x1 - l.x0) * min(1.0, len(text) / max(len(l.text), 1))
         nl = replace(l, text=text, spans=_respan(l, new), x1=x1)
+        nl.__dict__.update({k: v for k, v in l.__dict__.items() if k.startswith("_")})   # giữ thuộc tính phụ (_cell_x ...)
         if not nl.bullet:
             _strip_bullet(nl)                                     # "2012 year:\t9. Chứng chỉ" -> "9." là số thứ tự
         out.append(nl)

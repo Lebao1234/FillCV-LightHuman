@@ -53,9 +53,12 @@ def heading_of(line: Line) -> tuple[str, str, str, str] | None:
         return None
     text = collapse_letter_spacing(line.text.replace("\t", " ").strip())
     hit = rulebook.match_heading(text)
-    if line.bullet and not (line.bold or line.upper):
+    # Chỉ xét chữ có hoa/thường: "工作经验 (KINH NGHIỆM)" vẫn là dòng viết HOA dù chữ Hán đầu dòng bị coi như ký hiệu
+    cased = [c for c in text if c.isupper() or c.islower()]
+    upper = line.upper or (len(cased) >= 3 and all(c.isupper() for c in cased))
+    if line.bullet and not (line.bold or upper):
         return None
-    if line.bullet and text.endswith(":") and not line.upper:
+    if line.bullet and text.endswith(":") and not upper:
         return None
     if hit and len(text.split()) <= MAX_HEADING_WORDS:
         return (*hit, "")
@@ -94,14 +97,21 @@ def _ambiguous(text: str) -> bool:
     return rulebook.in_list(text, exp["meta_labels"] + exp["group_labels"])
 
 
+# Dòng đứng riêng đúng bằng tên mục chính dài ("Kinh nghiệm làm việc", "Quá trình học tập"): luôn là tiêu đề dù
+# không nổi bật / không viết HOA như các tiêu đề khác (OCR không biết chữ đậm) — không phải một ý trong mục khác
+def _major_heading(line: Line, hit) -> bool:
+    return (bool(hit) and not hit[3] and hit[0] in ("experience", "education") and len(line.text.split()) >= 3
+            and not line.bullet and not line.text.rstrip().endswith(":") and not _ambiguous(line.text))
+
+
 # Kiểu chữ của một dòng để so với kiểu tiêu đề: (cỡ chữ làm tròn, đậm, viết hoa)
 def _style(line: Line) -> tuple:
-    return round(line.size), line.bold, line.upper
+    return round(line.size), line.bold, line.upper, line.accent
 
 
 # Dòng có kiểu chữ nổi bật hơn thân bài (to hơn, đậm hoặc in hoa)
 def _standout(line: Line, body: float) -> bool:
-    return line.size >= body * STANDOUT_SIZE or line.bold or line.upper
+    return line.size >= body * STANDOUT_SIZE or line.bold or line.upper or line.accent
 
 
 # Phần đuôi của câu bị xuống dòng: bắt đầu bằng chữ thường hoặc kết thúc bằng dấu câu — không bao giờ là tiêu đề
@@ -152,22 +162,31 @@ def _split_label_rows(lines: list[Line]) -> list[Line]:
         label = label.strip()
         cut = next((k for k, s in enumerate(line.spans) if s.text == "\t"), None)
         head_spans = line.spans[:cut] if cut is not None else []
-        head = Line(label, head_spans, line.x0, line.y0, line.x1, line.y1, line.page, line.size, line.col)
+        cell_accent = getattr(line, "_tab_accent", None) or [line.accent, line.accent]
+        head = Line(label, head_spans, line.x0, line.y0, line.x1, line.y1, line.page, line.size, line.col,
+                    accent=cell_accent[0])
         if (not sep or not rest.strip() or line.bullet or len(label.split()) > MAX_HEADING_WORDS
                 or not (head.upper or head.bold) or not rulebook.match_heading(label)
-                or rulebook.match_heading(rest.split("\t")[0].strip())):
+                or rulebook.match_heading(rest.split("\t")[0].strip()) or _tile_row(line.text)):
             out.append(line)
             continue
         rest_spans = line.spans[cut + 1:] if cut is not None else []
         drawn = [s for s in rest_spans if s.x1 > s.x0]
         body = Line("".join(s.text for s in rest_spans) if rest_spans else rest, rest_spans,
                     min((s.x0 for s in drawn), default=line.x0), line.y0, line.x1, line.y1, line.page, line.size,
-                    line.col, left=line.left, right=line.right)
+                    line.col, left=line.left, right=line.right, accent=all(cell_accent[1:]))
         head.x1 = max((s.x1 for s in head_spans if s.x1 > s.x0), default=line.x0)
         _strip_bullet(body)
         body.text = body.text.strip()
         out += [head, body]
     return out
+
+
+# Hàng ô số liệu của CV thiết kế ("KINH NGHIỆM ⇥ QUY TRÌNH (SOP) ⇥ DỰ ÁN VẬN HÀNH"): từ 3 ô trở lên, ô nào cũng in hoa
+# -> là nhãn các ô, không phải tiêu đề mục + nội dung
+def _tile_row(text: str) -> bool:
+    cells = [c.strip() for c in text.split("\t") if c.strip()]
+    return len(cells) >= 3 and all(c.upper() == c and any(ch.isalpha() for ch in c) for c in cells)
 
 
 # Dòng có thể là tiêu đề lạ (không có trong bảng) nhưng cùng kiểu với các tiêu đề đã biết
@@ -185,6 +204,13 @@ def _looks_like_heading(line: Line, styles: set, nxt: Line | None) -> bool:
     if rulebook.norm(line.text) in ("nam", "nu", "male", "female"):
         return False
     return nxt is not None and not dates.find_period(nxt.text)
+
+
+# Tiêu đề lạ phải thẳng lề trái với một tiêu đề đã biết cùng cột/trang: dòng IN HOA thụt vào ("TƯ DUY NGƯỜI XÂY HỆ
+# THỐNG" dưới "ĐIỂM MẠNH") là tên ý trong mục. Cột/trang chưa có tiêu đề đã biết nào thì không xét được -> cho qua.
+def _aligned(line: Line, head_xs: dict[tuple[int, int], list[float]]) -> bool:
+    xs = head_xs.get((line.col, line.page))
+    return not xs or any(abs(line.x0 - x) <= max(line.size * 1.5, 6.0) for x in xs)
 
 
 # Tách danh sách dòng thành (các dòng trước tiêu đề đầu tiên, các mục)
@@ -208,14 +234,25 @@ def split_sections(lines: list[Line]) -> tuple[list[Line], list[RawSection]]:
             # start_idx = standout trước (hoặc -1 = đầu trang/cột), end_idx = standout sau
             for idx in range(start_idx + 1, end_idx):
                 ln, h = lines[idx], hits[idx]
-                if h and not h[3] and not _standout(ln, body):
+                if h and not h[3] and not _standout(ln, body) and not _major_heading(ln, h):
                     hits[idx] = None  # demote thành nội dung trong section của standout heading trước
     # CV có tiêu đề viết HOA (gần như tất cả) -> dòng viết thường khớp từ khoá là một ý trong mục ("Tin học văn phòng"
     # trong mục KỸ NĂNG), không mở mục mới. Cần cho CV đọc bằng OCR: không có cờ đậm và cỡ chữ ước lượng dao động.
     heads = [l for l, h in zip(lines, hits) if h and not h[3]]
+    # Tiêu đề viết thường lặp lại (>= 2 lần) giữa CV có tiêu đề viết HOA: nhãn trong từng công việc ("Dự án tiêu biểu"
+    # dưới mỗi công ty) — mục thật chỉ xuất hiện một lần
+    repeats = Counter(rulebook.norm(l.text) for l in heads)
+    if any(l.upper for l in heads):
+        hits = [None if h and not h[3] and not l.upper and repeats[rulebook.norm(l.text)] >= 2 else h
+                for l, h in zip(lines, hits)]
+        heads = [l for l, h in zip(lines, hits) if h and not h[3]]
     if len(heads) >= UPPER_HEADINGS_MIN and sum(l.upper for l in heads) >= UPPER_HEADINGS_SHARE * len(heads):
-        hits = [None if h and not h[3] and not l.upper else h for l, h in zip(lines, hits)]
+        hits = [None if h and not h[3] and not l.upper and not _major_heading(l, h) else h for l, h in zip(lines, hits)]
     styles = {_style(l) for l, h in zip(lines, hits) if h and not h[3] and not _ambiguous(l.text)}
+    head_xs: dict[tuple[int, int], list[float]] = {}
+    for l, h in zip(lines, hits):
+        if h and not h[3]:
+            head_xs.setdefault((l.col, l.page), []).append(l.x0)
     # Tiêu đề "nhập nhằng" chỉ được nhận khi cùng kiểu chữ với các tiêu đề rõ ràng, hoặc in đậm và to không kém
     # tiêu đề rõ ràng nhỏ nhất (Canva cho mỗi tiêu đề một cỡ hơi khác) — không thì là nhãn trong công việc
     min_head = min((s[0] for s in styles), default=0)
@@ -233,7 +270,7 @@ def split_sections(lines: list[Line]) -> tuple[list[Line], list[RawSection]]:
     carry: RawSection | None = None                          # mục nhận phần tiếp nối ở đầu trang mới
     for i, (line, hit) in enumerate(zip(lines, hits)):
         nxt = lines[i + 1] if i + 1 < len(lines) else None
-        if hit or (styles and not hit and _looks_like_heading(line, styles, nxt)):
+        if hit or (styles and not hit and _looks_like_heading(line, styles, nxt) and _aligned(line, head_xs)):
             carry = None
         elif out and line.col == -1 and len(in_col) == 2 and all(pg < line.page for _, _, pg in in_col.values()):
             # Đầu trang mới sau trang 2 cột: phần tiếp thuộc mục của cột có cùng lề trái, không phải mục cuối cột phải
@@ -243,6 +280,9 @@ def split_sections(lines: list[Line]) -> tuple[list[Line], list[RawSection]]:
             continue
         if (hit and out and not hit[3] and _style(line) != main_style
                 and (out[-1].key == hit[0] or (out[-1].type == hit[1] and hit[1] in ("education", "experience")))):
+            # Mục kỹ năng: tiêu đề phụ ("KỸ NĂNG MỀM" dưới "KỸ NĂNG") là tên nhóm -> giữ làm dòng tiêu đề thẻ
+            if out[-1].type == "tags":
+                out[-1].lines.append(replace(line, text=line.text.rstrip(" :") + ":"))
             continue
         in_hero_header = (
             line.page == 0
@@ -268,7 +308,10 @@ def split_sections(lines: list[Line]) -> tuple[list[Line], list[RawSection]]:
                                              line.col))
             if line.col == -1:
                 in_col.clear()       # mục mới ngoài vùng 2 cột -> hết phần tiếp nối của các cột trang trước
-        elif styles and not in_hero_header and not (out and out[-1].type in ("experience", "personal")) and _looks_like_heading(line, styles, nxt):
+        # dòng ngay dưới tiêu đề đã biết còn trống ("HỌC VẤN" rồi "ĐẠI HỌC KINH TẾ") là nội dung, không phải mục lạ mới
+        elif (styles and not in_hero_header and not (out and out[-1].type in ("experience", "personal"))
+              and not (out and out[-1].key and not out[-1].lines) and _looks_like_heading(line, styles, nxt)
+              and _aligned(line, head_xs)):
             out.append(RawSection(_clean_title(line.text), None, "auto", "?", confidence=0.6,
                                   reason="tiêu đề mục không có trong bảng từ khoá — loại mục được đoán theo nội dung"))
             target_sec = out[-1]
@@ -284,6 +327,9 @@ def split_sections(lines: list[Line]) -> tuple[list[Line], list[RawSection]]:
                 if (line.col in (0, 1) and line.col in in_col and in_col[line.col][2] <= line.page)
                 else out[-1]
             )
+            hit_same = not target_sec.lines and rulebook.match_heading(line.text)
+            if hit_same and hit_same[0] == target_sec.key:
+                continue     # dòng đầu mục chỉ nhắc lại tên mục (bản dịch "Education" dưới "HỌC VẤN", chữ trên logo)
             target_sec.lines.append(line)
         else:
             pre.append(line)
@@ -297,4 +343,8 @@ def split_sections(lines: list[Line]) -> tuple[list[Line], list[RawSection]]:
 # Tiêu đề hiển thị: bỏ dấu ':' cuối, số thứ tự đầu dòng, khoảng trắng thừa
 def _clean_title(text: str) -> str:
     t = re.sub(r"^\s*(?:[0-9]{1,2}|[IVXivx]{1,4})[.)]\s+", "", text.replace("\t", " "))
+    t = re.sub(r"\s+(?:[^\w\s()]|[\u02b0-\u02ff]){1,2}\s*$", "", t)  # ký hiệu rác OCR cuối dòng ("... làm việc ˆ")
+    m = re.match(r"^\s*(\S{1,6})\s+(.+)$", t)                   # biểu tượng đọc thành chữ rác trước tiêu đề
+    if m and re.search(r"[^\w\s&()]", m.group(1)) and m.group(2).isupper() and rulebook.match_heading(m.group(2)):
+        t = m.group(2)
     return rulebook.respace_heading(collapse_letter_spacing(re.sub(r"\s+", " ", t).strip(" :")))

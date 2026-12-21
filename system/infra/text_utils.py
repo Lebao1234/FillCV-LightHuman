@@ -141,3 +141,16 @@ def sentence_case(text: str) -> str:
 def name_case(text: str) -> str:
     return text.title() if text.isupper() else text
 
+
+# Dấu định dạng nhân viên chèn bằng thanh công cụ soạn thảo (web/src/components/profile/richText.js):
+# **đậm**, *nghiêng*, ++gạch chân++. Dấu mở/đóng phải sát chữ; "C++", "5*" không bị hiểu nhầm (đứng sau chữ/số)
+BOLD_RE = re.compile(r"\*\*(.+?)\*\*(?!\*)")   # "***chữ***" = đậm bọc nghiêng, không cắt lệch thẻ
+UNDERLINE_RE = re.compile(r"(?<![\w+])\+\+(?=\S)(.+?)(?<=\S)\+\+(?![\w+])")
+ITALIC_RE = re.compile(r"(?<![\w*])\*(?=\S)(.+?)(?<=\S)\*(?![\w*])")
+
+
+# Bỏ mọi dấu định dạng, giữ chữ (dùng trước khi dịch máy)
+def strip_marks(text: str) -> str:
+    text = BOLD_RE.sub(r"\1", text or "")
+    text = UNDERLINE_RE.sub(r"\1", text)
+    return ITALIC_RE.sub(r"\1", text)

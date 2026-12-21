@@ -31,7 +31,7 @@ Keep responsibilities cleanly separated in this single-process Python monolith:
   - `extraction/`: Rule-based extractor (`rules/`), manual blank template (`manual.py`), offline OCR (`rules/ocr.py` via `tesseract`, never PyMuPDF OCR), DOCX conversion (`docx_convert.py` via `soffice`).
   - `portrait.py`: OpenCV Haar cascade face detection + `29:38` crop/normalize (`crop_portrait`, `normalize_portrait`, `extract_photo`).
   - `pdf/`: `render.py`, `header_footer.py` (masks contact info and adds Light Human header/footer), `render_worker.py` (Chromium Playwright), `pdf_utils.py`, `labels.py`, `template/` (`template.html`, `header_footer.html`, `template.css`).
-  - `translation/nmt.py`: Offline `vi ↔ en` translation via `Ct2Engine` + `PairEngine` (Opus-MT in `data/models/`). Commercial-license models only (never NLLB-200).
+  - `translation/nmt.py`: Offline `vi ↔ en` translation via `T5Engine` (EnViT5, preferred) or `Ct2Engine` + `PairEngine` (Opus-MT fallback) in `data/models/`. Commercial-license models only (never NLLB-200).
   - `privacy/checks.py`: PII detection + PDF quality checklist.
 - **Infrastructure (`infra/`)**: `settings.py` (defaults + env overrides; no `.env` / `python-dotenv`), `tokens.py` (single design token source), `logging_setup.py`, `storage.py`.
 

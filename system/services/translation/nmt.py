@@ -28,7 +28,7 @@ from functools import lru_cache
 from typing import Protocol
 
 from infra import logging_setup, settings
-from infra.text_utils import term_key
+from infra.text_utils import strip_marks, term_key
 from services.extraction.rules import rulebook
 from services.extraction.rules.translation import has_vi
 from services.pdf import labels
@@ -301,6 +301,8 @@ def _is_acronym(word: str) -> bool:
 # Làm sạch bản dịch EnViT5: bỏ tiền tố ngôn ngữ, bỏ dấu gạch đầu câu mô hình tự thêm, bỏ "Hãy" mô hình tự thêm khi câu nguồn không phải lời mời
 def _t5_clean(out: str, source: str, target: str) -> str:
     out = _T5_PREFIX.sub("", out.strip())
+    if "\u2047" not in source:                                   # "⁇" = token lạ của sentencepiece, không phải chữ
+        out = re.sub(r"\s*\u2047+\s*", " ", out).strip()
     if _LEAD_DASH.match(out) and not _LEAD_DASH.match(source):   # mô hình tự thêm "- " đầu câu
         out = _LEAD_DASH.sub("", out, count=1)
     if target == "en" and _shouted(source) and len(out.split()) <= 10 and not out.rstrip().endswith("."):
@@ -311,6 +313,8 @@ def _t5_clean(out: str, source: str, target: str) -> str:
         out = re.sub(r"(?<=\w) - (?=\w)", "-", out)
     if target == "vi" and out.startswith("Hãy ") and not re.match(r"(?:please|let)\b", source, re.IGNORECASE):
         out = out[4:5].upper() + out[5:]
+    # từ tiếng Anh dính liền sau chữ thường mà nguồn không có ("Traveling" -> "Du lịchName"): rác của mô hình
+    out = re.sub(r"(?<=[^\W\d_])[A-Z][a-z]{2,}\b", lambda m: m.group(0) if m.group(0) in source else "", out)
     return out
 
 
@@ -1058,7 +1062,7 @@ def _plan(slot: Slot, target: str) -> list[tuple[str, str]]:
         if sep and not _machine_ok(slot, part, target):
             plan.append((part, ""))
             continue
-        src = part.capitalize() if slot.kind == "title" and part.isupper() else part.replace("**", "")
+        src = part.capitalize() if slot.kind == "title" and part.isupper() else strip_marks(part)
         plan.append((part, src))
     return plan
 
@@ -1194,7 +1198,7 @@ def translate_cv(cv: dict, target: str = "en") -> TranslateResult:
         for slot in to_translate:
             plan = plans[slot.path]
             sep = _separator(slot)
-            src = slot.text.strip().replace("**", "")
+            src = strip_marks(slot.text.strip())
             out = sep.join(translated[part].strip() if part else shown for shown, part in plan)
             if not any(part for _, part in plan):                # mọi vế đều tra được bảng tiêu đề chuẩn, không cần mô hình
                 if out != src:

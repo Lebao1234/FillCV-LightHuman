@@ -2,7 +2,12 @@
 # Mọi từ khoá viết KHÔNG DẤU, chữ thường (bộ đọc bỏ dấu + hạ chữ trước khi so khớp). Không ghi dữ liệu ứng viên.
 # Đổi file này -> phiên bản bộ đọc (metadata PDF) đổi theo mã băm.
 
-version = "7"   # 7: "Công việc" là tiêu đề mục kinh nghiệm; 6: tách "Giới thiệu" (summary) và "Mục tiêu nghề nghiệp" (objective)
+version = "8"   # 8: bậc học chỉ nhận cụm rõ nghĩa (không còn "master"/"intermediate"/"doctor" đơn lẻ), đếm doanh nghiệp
+                #    theo school_only_words, sinh viên chưa tốt nghiệp, kinh nghiệm bóc đơn giản (bullet_company_starts)
+                #    tên mục Giới thiệu / Mục tiêu in hoa trong [intro_titles]
+                #    học vấn: tên trường xuống dòng (wrap_end_words), thành tích gạch đầu dòng là ghi chú (note_words)
+                #    tên nhóm kỹ năng viết "kĩ" (ki nang ...)
+                # 7: "Công việc" là tiêu đề mục kinh nghiệm; 6: tách "Giới thiệu" (summary) và "Mục tiêu nghề nghiệp" (objective)
                 # 5: mở rộng từ khoá đa ngành/đa mẫu (LinkedIn, TopCV, Canva), thêm non_company_words, dọn trùng lặp
 
 # ---------------------------------------------------------------------------
@@ -10,6 +15,12 @@ version = "7"   # 7: "Công việc" là tiêu đề mục kinh nghiệm; 6: tác
 # type "personal" = khối thông tin cá nhân (không thành mục trong PDF, chỉ lấy năm sinh/giới tính/mong muốn)
 # type "auto" = chọn theo nội dung (có mốc thời gian -> experience, không -> bullets)
 # ---------------------------------------------------------------------------
+# Tên hiển thị CỐ ĐỊNH (có dấu, in hoa) của 2 mục đầu hồ sơ: [tiếng Việt, tiếng Anh] — dùng cho mọi CV, kể cả đoạn
+# giới thiệu không có tiêu đề ở đầu CV. Đây là tên hiển thị nên được viết có dấu (khác các từ khoá bên dưới)
+[intro_titles]
+summary = ["GIỚI THIỆU BẢN THÂN", "SUMMARY"]
+objective = ["MỤC TIÊU NGHỀ NGHIỆP", "CAREER OBJECTIVE"]
+
 [headings.summary]
 # Giới thiệu bản thân (mô tả mình là ai). Mục tiêu nghề nghiệp là mục riêng ([headings.objective]), không gộp chung
 type = "text"
@@ -34,11 +45,11 @@ vi = ["thanh tich noi bat", "thanh tuu noi bat", "diem noi bat", "thanh tuu", "t
       "giai thuong va chung nhan", "thanh tich ca nhan", "thanh tich va khen thuong", "khen thuong"]
 en = ["key achievements", "achievements", "highlights", "awards", "honors", "honors and awards",
       "honors & awards", "honors-awards", "awards & honors", "accomplishments", "key accomplishments",
-      "notable achievements"]
+      "notable achievements", "achievements in academics", "academic achievements", "achievements in academic"]
 
 [headings.competencies]
 type = "bullets"
-vi = ["nang luc cot loi", "nang luc chuyen mon", "nang luc", "nang luc lam viec", "diem manh", "the manh",
+vi = ["nang luc cot loi", "chuyen mon cot loi", "nang luc chuyen mon", "nang luc", "nang luc lam viec", "diem manh", "the manh",
       "the manh ban than"]
 en = ["core competencies", "competencies", "strengths", "key strengths", "core strengths",
       "key strengths & competencies"]
@@ -49,8 +60,8 @@ vi = ["ky nang", "ky nang chuyen mon", "ky nang mem", "cac ky nang", "ky nang la
       "ky nang khac", "ky nang ca nhan", "nang luc (ksa)", "ky nang nghiep vu", "ky nang nghe nghiep",
       "ky nang va kien thuc", "kien thuc va ky nang", "chuyen mon va ky nang", "ky nang chinh",
       "ky nang noi bat", "bo ky nang", "ky nang chuyen mon & ky nang mem", "ky nang chuyen mon va ky nang mem",
-      "ky nang va so thich"]
-en = ["skills", "top skills", "key skills", "soft skills", "professional skills", "skills and tools",
+      "ky nang va so thich", "ki nang", "ki nang mem", "ki nang chuyen mon"]
+en = ["skills", "skill", "top skills", "key skills", "soft skills", "personal skills", "professional skills", "skills and tools",
       "skills and competencies", "technical and soft skills", "areas of expertise", "key competencies",
       "key competencies & skills", "core competencies & skills", "technical competencies", "hard skills",
       "core skills", "skills summary", "expertise", "my skills"]
@@ -58,15 +69,15 @@ en = ["skills", "top skills", "key skills", "soft skills", "professional skills"
 [headings.tools]
 type = "tags"
 vi = ["tin hoc", "cong cu", "phan mem", "cong nghe", "tin hoc van phong", "cong cu phan mem", "ky nang tin hoc",
-      "ky nang phan mem", "phan mem su dung", "cong cu lam viec", "cong nghe su dung", "cong cu & phan mem",
-      "cong cu va phan mem"]
+      "ky nang phan mem", "ki nang phan mem", "phan mem su dung", "cong cu lam viec", "cong nghe su dung", "cong cu & phan mem",
+      "cong cu va phan mem", "cong cu su dung", "cong cu su dung thanh thao"]
 en = ["tools", "software", "it skills", "technical skills", "computer skills", "tech stack", "technical stack",
       "technologies", "software and tools", "tools & software", "tools and technologies", "software proficiency"]
 
 [headings.languages]
 type = "tags"
 vi = ["ngoai ngu", "ngon ngu", "trinh do ngoai ngu", "ngoai ngu & tin hoc", "trinh do ngoai ngu & tin hoc"]
-en = ["languages", "language skills", "foreign languages", "language proficiency"]
+en = ["languages", "language", "language skills", "foreign languages", "language proficiency"]
 
 [headings.career_path]
 type = "career_path"
@@ -78,7 +89,7 @@ type = "experience"
 vi = ["kinh nghiem lam viec", "kinh nghiem cong viec", "kinh nghiem", "qua trinh lam viec", "qua trinh cong tac",
       "lich su lam viec", "kinh nghiem chuyen mon", "qua trinh cong viec", "kinh nghiem thuc te",
       "kinh nghiem thuc chien", "kinh nghiem nghe nghiep", "tom tat kinh nghiem lam viec", "tong quan kinh nghiem",
-      "kinh nghiem va du an", "qua trinh cong tac va lam viec", "cong viec"]
+      "kinh nghiem va du an", "qua trinh cong tac va lam viec", "cong viec", "kinh nghiem viec lam"]
 en = ["work experience", "experience", "employment history", "professional experience", "working experience",
       "work history", "employment", "relevant experience", "career history", "professional background",
       "work background", "career experience", "experiences", "job history", "work experiences", "positions held",
@@ -93,7 +104,7 @@ en = ["projects", "key projects", "project experience", "featured projects", "pe
 
 [headings.education]
 type = "education"
-vi = ["hoc van", "trinh do hoc van", "qua trinh hoc tap", "dao tao", "hoc van va dao tao", "hoc van & dao tao",
+vi = ["hoc van", "trinh do hoc van", "qua trinh hoc tap", "dao tao", "giao duc", "thong tin hoc van", "hoc van va dao tao", "hoc van & dao tao",
       "trinh do chuyen mon", "hoc van va chung chi", "hoc van - chung chi", "hoc van & chung chi",
       "hoc van va chung chi chuyen mon", "hoc van - chung chi chuyen mon",
       "trinh do hoc van va qua trinh hoc tap", "trinh do hoc van va chung chi", "chung chi va dao tao",
@@ -107,17 +118,18 @@ en = ["education", "academic background", "education and training", "education &
       "licenses & certifications", "certifications & licenses", "education and certifications",
       "education and certificates", "professional certifications", "qualifications", "courses", "training",
       "education background", "academic history", "academic qualifications", "training and certifications",
-      "courses and certifications", "certifications and courses"]
+      "courses and certifications", "certifications and courses", "educational background",
+      "certificate and award", "certificates and awards", "certifications and awards"]
 
 [headings.activities]
 type = "bullets"
 vi = ["hoat dong", "hoat dong ngoai khoa", "hoat dong xa hoi", "hoat dong tinh nguyen", "hoat dong cong dong",
       "hoat dong tinh nguyen & xa hoi", "hoat dong phong trao", "hoat dong va so thich", "hoat dong & so thich",
       "hoat dong hoc tap", "hoat dong hoc tap va thuc hanh chuyen nganh", "thuc hanh chuyen nganh",
-      "hoat dong thuc hanh", "hoat dong thuc te"]
+      "hoat dong thuc hanh", "hoat dong thuc te", "trai nghiem ban than", "trai nghiem"]
 en = ["activities", "extracurricular activities", "volunteer", "volunteering", "volunteer experience",
       "volunteering & activities", "extracurricular", "community involvement", "community activities",
-      "leadership and activities"]
+      "leadership and activities", "extracurricular experiences", "extracurricular experience"]
 
 [headings.interests]
 type = "bullets"
@@ -126,14 +138,18 @@ en = ["interests", "hobbies", "hobbies & interests", "personal interests"]
 
 [headings.other]
 type = "bullets"
-vi = ["thong tin them", "thong tin khac", "thong tin bo sung", "thong tin bo sung khac", "ghi chu them"]
-en = ["additional information", "other information", "more information", "other details"]
+vi = ["thong tin them", "thong tin khac", "thong tin bo sung", "thong tin bo sung khac", "ghi chu them",
+      "diem yeu", "nhuoc diem", "diem han che"]
+en = ["additional information", "other information", "more information", "other details", "weaknesses", "weakness"]
 
 [headings.references]
 type = "references"
 vi = ["nguoi tham chieu", "nguoi tham khao", "tham chieu", "nguoi gioi thieu", "thong tin nguoi tham chieu",
       "nguoi tham chieu / gioi thieu", "nguoi lien he"]
-en = ["references", "reference", "professional references"]
+en = ["references", "reference", "professional references", "reference check", "reference checks"]
+# Mục chỉ ghi "cung cấp khi được yêu cầu" (không có người tham chiếu thật) -> bỏ cả mục
+on_request = ["available upon request", "available on request", "upon request", "on request",
+              "cung cap khi duoc yeu cau", "khi duoc yeu cau", "theo yeu cau"]
 
 # Mục "công việc mong muốn" (vị trí, hình thức, nơi làm, lương mong muốn) -> dòng "Mong muốn", không thành mục
 [headings.desired]
@@ -146,7 +162,7 @@ en = ["desired job", "type of job", "job expectation", "job expectations", "care
 
 [headings.personal]
 type = "personal"
-vi = ["thong tin ca nhan", "thong tin lien he", "lien he", "thong tin lien lac", "ho so ca nhan",
+vi = ["thong tin ca nhan", "thong tin lien he", "lien he", "thong tin lien lac", "lien lac", "ho so ca nhan",
       "thong tin co ban", "so yeu ly lich", "thong tin ung vien"]
 en = ["personal information", "personal details", "contact", "contact information", "contact details",
       "personal info", "basic information", "candidate information"]
@@ -181,7 +197,7 @@ remove = ["dien thoai", "dt", "sdt", "so dien thoai", "so dt", "so dien thoai li
           "tinh trang suc khoe"]
 birth = ["ngay sinh", "nam sinh", "sinh ngay", "sinh nam", "ngay thang nam sinh", "ngay/thang/nam sinh",
          "dob", "date of birth", "birthday", "birth date", "year of birth", "birth year", "yob", "born", "ns"]
-gender = ["gioi tinh", "gioi tinh / sex", "phai", "gender", "sex"]
+gender = ["gioi tinh", "gioi tinh / sex", "phai", "gender", "sex", "性别"]
 salary = ["muc luong mong muon", "luong mong muon", "muc luong ky vong", "luong ky vong", "muc luong mong muon / ky vong",
           "muc luong", "luong", "muc luong de xuat", "thu nhap mong muon", "thu nhap ky vong",
           "expected salary", "salary expectation", "desired salary", "desired income", "compensation expectation",
@@ -209,6 +225,9 @@ ignore = ["nganh nghe", "career", "linh vuc", "cap bac hien tai", "current level
           "experience", "kinh nghiem", "kinh nghiem lam viec", "trinh do hoc van", "trinh do", "education level",
           "highest education", "ngon ngu", "van hoa mong muon", "moi truong mong muon", "moi truong lam viec",
           "moi truong lam viec mong muon"]
+# Nhãn khối chữ ký cuối CV ("Ứng viên" / "Người viết đơn" rồi họ tên) -> bỏ cả nhãn lẫn dòng họ tên
+signature = ["ung vien", "nguoi viet don", "nguoi lam don", "nguoi khai", "ky ten", "chu ky", "ky va ghi ro ho ten",
+             "applicant", "candidate", "signature", "yours sincerely", "sincerely"]
 
 # Tên loại ghi vào model_notes.removed (không ghi nội dung)
 [removed_kind]
@@ -260,7 +279,7 @@ meta_labels = ["linh vuc", "nganh", "nganh nghe", "linh vuc hoat dong", "du an",
                "phong ban", "bo phan", "san pham", "khach hang", "khach hang chinh", "bao cao cho",
                "bao cao truc tiep", "cap tren", "quan ly", "so nhan su", "doi ngu", "team", "cong cu su dung",
                "cong nghe", "tech stack", "tools", "environment", "industry", "project", "company size",
-               "reporting to", "report to", "team size", "website cong ty", "website", "loai hinh",
+               "reporting to", "report to", "team size", "project description", "technology", "technologies", "website cong ty", "website", "loai hinh",
                "department", "division", "location", "workplace", "client", "clients", "product", "products", "scope",
                "backend", "front end", "frontend", "database", "khac"]
 # Dòng kết thúc bằng ":" hoặc nhãn thuộc danh sách này -> tiêu đề nhóm việc
@@ -271,11 +290,15 @@ group_labels = ["mo ta cong viec", "mo ta chi tiet", "cong viec chinh", "cong vi
                 "responsibilities", "key responsibilities", "main responsibilities", "role & responsibilities",
                 "duties", "main duties", "achievements", "key achievements", "accomplishments",
                 "achievements & results", "job description", "tasks", "key results", "highlights",
-                "duties and responsibilities", "responsibilities and achievements"]
+                "duties and responsibilities", "responsibilities and achievements", "cac vi tri dam nhiem",
+                "cac vi tri da dam nhiem", "du an tieu bieu", "du an da tham gia", "du an noi bat"]
 # Dòng "Nhãn: nội dung" có nhãn thuộc danh sách này -> chức danh của công việc / vị trí con
-role_labels = ["vi tri", "vi tri dam nhiem", "vi tri cong tac", "chuc danh", "chuc danh dam nhiem", "chuc vu",
+role_labels = ["vi tri", "vitri", "vi tri dam nhiem", "vi tri cong tac", "chuc danh", "chuc danh dam nhiem", "chuc vu",
                "vai tro", "vi tri cong viec", "position", "title", "role", "job title", "role / position",
-               "designation"]
+               "designation", "position (s)", "position(s)"]
+# Dòng "Nhãn: tên" có nhãn thuộc danh sách này -> chỉ giữ phần tên công ty
+company_labels = ["cong ty", "ten cong ty", "company", "company name", "don vi cong tac",
+                  "employer", "organization"]
 # "Lộ trình thăng tiến: A (2019) → B (2021)" — công việc chưa có chức danh -> lấy bước cuối làm chức danh
 progression_labels = ["lo trinh thang tien", "lich su thang tien", "lo trinh", "thang tien", "qua trinh thang tien",
                       "career progression", "career path", "role progression", "promotion", "promotions"]
@@ -296,6 +319,8 @@ company_words = ["cong ty", "cty", "cty tnhh", "cty cp", "ctcp", "tnhh", "tnhh m
 # Viết tắt loại hình đứng ĐẦU tên nơi làm việc ("KS Tân Sơn Nhất" = khách sạn). Chỉ dùng khi tách dòng "chức danh +
 # nơi làm việc" không có dấu ngăn ("THU NGÂN KS TÂN SƠN NHẤT") — không thêm vào company_words vì "KS" còn là "kỹ sư"
 company_abbr = ["ks"]
+# Dòng gạch đầu dòng MỞ ĐẦU bằng các loại hình này là tên công ty bị tách sai -> mục Kinh nghiệm chuyển sang bóc đơn giản
+bullet_company_starts = ["cong ty", "cty", "ctcp", "tap doan", "ngan hang tmcp"]
 # Cụm chữ chỉ địa điểm/hình thức làm việc -> KHÔNG chọn làm tên công ty khi rơi vào nhánh đoán mặc định
 non_company_words = ["ha noi", "ho chi minh", "tp ho chi minh", "tp hcm", "tphcm", "hcm", "da nang", "hai phong",
                      "can tho", "binh duong", "dong nai", "bac ninh", "hung yen", "vung tau", "nha trang", "hue",
@@ -309,7 +334,7 @@ manager_words = ["truong phong", "pho truong phong", "pho phong", "truong nhom",
                  "head", "lead", "leader", "team lead", "team leader", "tech lead", "director", "supervisor",
                  "chief", "ceo", "cfo", "cto", "coo", "cmo", "vp"]
 # Có trong một cụm chữ ở phần đầu công việc -> cụm đó là chức danh (không phải công ty / dòng mô tả)
-role_words = ["ke toan", "ke toan vien", "ke toan tong hop", "ke toan thue", "ke toan cong no", "ke toan kho",
+role_words = ["agent", "real estate agent", "sales agent", "admin", "ke toan", "ke toan vien", "ke toan tong hop", "ke toan thue", "ke toan cong no", "ke toan kho",
               "ke toan noi bo", "nhan vien", "chuyen vien", "truong", "pho", "giam doc", "quan ly", "quan li",
               "tro ly", "thuc tap", "thu ky", "ky su", "lap trinh", "lap trinh vien", "kiem toan", "thu quy",
               "giao vien", "giang vien", "tro giang", "hoc vu", "tu van", "tu van vien", "dieu phoi", "dai dien",
@@ -325,9 +350,10 @@ role_words = ["ke toan", "ke toan vien", "ke toan tong hop", "ke toan thue", "ke
               "programmer", "tester", "qa", "qc", "devops", "scrum master", "product owner", "product manager",
               "project manager", "business analyst", "data analyst", "data engineer", "data scientist",
               "ui", "ux", "ui/ux", "frontend", "backend", "fullstack", "full stack", "full-stack", "mobile",
-              "sysadmin", "system admin", "network engineer", "solution architect", "it support", "helpdesk",
+              "sysadmin", "system admin", "network engineer", "solution architect", "it support", "technical support", "tech support", "customer support", "support specialist", "helpdesk",
               "analyst", "consultant", "advisor", "pharmacist", "nurse", "doctor", "technician", "cashier",
-              "merchandiser", "promoter", "recruiter", "trainer", "lecturer", "architect", "planner",
+              "merchandiser", "promoter", "recruiter", "trainer", "lecturer", "architect", "planner", "cook", "teacher",
+              "tutor", "tour guide", "tour leader",
               "moderator", "creator", "streamer", "host", "kol", "koc", "freelancer", "excecutive",
               "copywriter", "editor", "media", "seo", "sem", "content", "digital marketing", "performance marketing",
               "brand", "trade marketing", "public relations", "social media",
@@ -351,16 +377,21 @@ senior_words = ["senior", "sr", "chuyen vien cao cap", "chuyen vien chinh", "chu
 [education]
 degree_levels = [
   ["Chứng chỉ", ["chung chi", "certificate", "certification"], "Certificate"],
-  ["Trung cấp", ["trung cap", "trung cap chuyen nghiep", "trung cap nghe", "intermediate", "vocational"], "Vocational"],
-  ["Cao đẳng", ["cao dang", "college", "associate", "advanced diploma"], "Associate"],
-  ["Cử nhân", ["cu nhan", "cu nhan tai nang", "bachelor", "dai hoc", "university", "ky su", "engineer",
+  ["Trung cấp", ["trung cap", "trung cap chuyen nghiep", "trung cap nghe", "vocational"], "Vocational"],
+  ["Cao đẳng", ["cao dang", "college", "associate degree", "associate of", "advanced diploma"], "Associate"],
+  ["Cử nhân", ["cu nhan", "cu nhan tai nang", "bachelor", "dai hoc", "university", "ky su", "bachelor of engineering",
                "bac si", "duoc si", "kien truc su", "undergraduate", "bba", "bsc", "beng", "llb"], "Bachelor"],
-  ["Thạc sĩ", ["thac si", "thac sy", "master", "master of", "mba", "msc", "postgraduate"], "Master"],
-  ["Tiến sĩ", ["tien si", "tien sy", "phd", "ph.d", "doctor", "doctorate", "doctoral"], "PhD"],
+  ["Thạc sĩ", ["thac si", "thac sy", "master of", "master's", "masters", "master degree", "mba", "msc",
+               "postgraduate"], "Master"],
+  ["Tiến sĩ", ["tien si", "tien sy", "phd", "ph.d", "doctor of philosophy", "doctorate", "doctoral"], "PhD"],
 ]
+# Bậc học chỉ tính từ BẰNG CẤP: dòng "Chứng chỉ ... University" (khoá học online) không lập ô "Cử nhân".
+# Từ khoá đơn lẻ dễ trùng tên chứng chỉ ("Scrum Master", "Solutions Architect – Associate", "English Intermediate")
+# không đưa vào degree_levels.
 # Dấu hiệu CHƯA tốt nghiệp trong mục học vấn (không có kỳ học "– nay"): không lập ô "Trình độ học vấn" từ mục đó
 studying_words = ["sinh vien nam", "dang hoc", "dang theo hoc", "chua tot nghiep", "du kien tot nghiep",
-                  "final year student", "final-year student", "currently studying", "expected graduation", "undergraduate student"]
+                  "final year student", "final-year student", "currently studying", "expected graduation",
+                  "undergraduate student"]
 chief_accountant_cert = ["chung chi ke toan truong", "boi duong ke toan truong", "ke toan truong"]
 # Tên VĂN BẰNG (để chọn phần làm tên bằng) và tên TRƯỜNG (để đưa sang phần chi tiết) trong một dòng học vấn
 degree_words = ["cu nhan", "ky su", "thac si", "thac sy", "tien si", "tien sy", "bang", "van bang", "van bang 2",
@@ -380,6 +411,19 @@ school_labels = ["truong", "truong dao tao", "truong dai hoc", "truong cao dang"
                  "school", "university", "college", "academy", "institution", "organization", "issued by"]
 # Từ nối "<văn bằng> tại <trường>"
 at_words = ["tại", "at"]          # so khớp nguyên văn (có dấu) — "tai" không dấu trùng "tài"
+# Dòng học vấn kết thúc bằng từ nối này là tên bị xuống dòng ("Saigon College of Medicine and" / "Pharmacy") -> nối liền
+wrap_end_words = ["and", "of", "for", "va", "cua", "nganh"]
+# Dòng học vấn KẾT THÚC bằng loại trường chưa có tên riêng ("TRƯỜNG CAO ĐẲNG" / "KINH TẾ ĐỐI NGOẠI") -> nối dòng sau
+wrap_head_words = ["truong", "truong dai hoc", "truong cao dang", "truong trung cap", "hoc vien"]
+# Gạch đầu dòng dưới một văn bằng có các từ này là thành tích/hoạt động của văn bằng đó (ghi chú), không phải bằng mới
+# ("• First place - English competition", "• Art club member"); chứng chỉ gạch đầu dòng vẫn là mục riêng
+note_words = ["first place", "second place", "third place", "prize", "award", "winner", "champion", "scholarship",
+              "club", "member", "president", "class monitor", "giai nhat", "giai nhi", "giai ba", "giai khuyen khich",
+              "hoc bong", "thanh vien", "cau lac bo", "clb", "lop truong", "bi thu", "doi truong", "sinh vien 5 tot"]
+# Nơi làm việc có các từ này là TRƯỜNG HỌC (không đếm vào ô "Doanh nghiệp đã làm việc"). Hẹp hơn school_words:
+# bệnh viện, trung tâm, viện, phòng khám... vẫn là doanh nghiệp
+school_only_words = ["dai hoc", "cao dang", "trung cap", "hoc vien", "truong thpt", "truong trung hoc", "truong tieu hoc",
+                     "university", "college", "polytechnic", "academy", "high school"]
 school_words = ["dai hoc", "cao dang", "trung cap", "truong nghe", "truong", "hoc vien", "vien", "benh vien",
                 "khoa", "university", "college", "polytechnic", "institute", "academy", "school", "faculty",
                 "department", "trung tam", "center", "centre", "hospital", "clinic", "association", "hiep hoi"]

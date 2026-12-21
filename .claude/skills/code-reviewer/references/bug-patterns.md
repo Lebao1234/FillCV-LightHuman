@@ -4,7 +4,7 @@ Concrete failure patterns to inspect across `system/` (Python 3.13, Starlette, P
 
 ## 1. Privacy, External Calls & Error Logging
 - **External AI/API call**: Introducing OpenAI, Google Translate (`deep-translator`), Google Fonts, or any outbound network call — CV data must never leave the server.
-- **PII leakage in logs or responses**: Logging candidate names, CV text, or original filenames instead of `mask_filename()` (`pdf#<sha8>`), or returning `str(e)` to the client instead of `routes._server_error` (`error_code` + `error_id`).
+- **PII leakage in logs or responses**: Logging candidate names, CV text, or original filenames instead of `mask_filename()` (`pdf#<sha8>`), or returning `str(e)` to the client instead of `server_error()` in `api/routes/common.py` (`error_code` + `error_id`).
 - **Missing or unsafe `log_error`**: Swallowing exceptions (`except Exception: pass`) or using bare `log.exception` instead of `logging_setup.log_error(log, "MÃ_LỖI", "câu mô tả", ...)`, or forgetting `exc_info=False` on exceptions that may embed CV text or file paths (`ValidationError`, `OSError`).
 
 ## 2. API, PDF & Token Contract Drift

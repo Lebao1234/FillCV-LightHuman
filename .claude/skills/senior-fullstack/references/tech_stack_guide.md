@@ -9,7 +9,7 @@
   - LibreOffice headless (`soffice`) via `docx_convert.py` for `.docx` files.
 - **Portrait (`services/portrait.py`)**: `opencv-python-headless==4.14.0.94` (**must stay `<5`** because Haar cascade was removed in 5.x) + Pillow (`12.3.0`) + NumPy (`2.5.4`) for `29:38` portrait cropping.
 - **PDF Rendering (`services/pdf/`)**: Jinja2 (`3.1.6`) + MarkupSafe (`3.0.3`) + Playwright (`1.64.1`, Chromium) via `render_worker.py`. Layout must match `docs/SKILL.md` pixel-for-pixel.
-- **Offline Translation (`services/translation/nmt.py`)**: `ctranslate2==4.9.1` + `sentencepiece==0.2.3` running local Opus-MT models (`data/models/`). Commercial-license models only (never NLLB-200).
+- **Offline Translation (`services/translation/nmt.py`)**: `ctranslate2==4.9.1` + `sentencepiece==0.2.3` running local EnViT5 (preferred) or Opus-MT models (`data/models/`). Commercial-license models only (never NLLB-200).
 - **Infrastructure (`infra/`)**: `settings.py` (config + env vars), `tokens.py` (design token source of truth), `logging_setup.py` (`log_error` + `mask_filename`), `storage.py`.
 
 ## 2. Frontend Stack (`web/`)

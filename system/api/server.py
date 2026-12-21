@@ -26,6 +26,7 @@ from starlette.staticfiles import StaticFiles
 
 from api import routes
 from infra import logging_setup, settings, storage
+from services.extraction.rules import line_ocr
 from services.translation import nmt
 
 log = logging.getLogger("app")
@@ -40,6 +41,8 @@ async def lifespan(app: Starlette):
     if settings.translate_preload() and nmt.is_available():
         # Nạp mô hình dịch ở luồng nền: app nhận request ngay, lần dịch đầu không phải chờ nạp
         asyncio.get_running_loop().run_in_executor(None, nmt.preload)
+    # Nạp sẵn VietOCR ở nền: lần đọc CV ảnh đầu không mất thời gian nạp mô hình
+    asyncio.get_running_loop().run_in_executor(None, line_ocr.preload)
     yield
     log.info("Dừng FillCV API Server.")
 

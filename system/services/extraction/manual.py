@@ -28,7 +28,7 @@ def blank_cv(note: str = NOTE_MANUAL) -> dict:
         "language": "vi", "full_name": PLACEHOLDER_NAME, "target_title": None, "birth_year": None, "gender": None,
         "facts": [], "expected_salary": None, "stats": [],
         "sections": [
-            {"type": "text", "title": "Mục tiêu nghề nghiệp", "paragraphs": []},
+            {"type": "text", "title": "MỤC TIÊU NGHỀ NGHIỆP", "paragraphs": []},
             {"type": "experience", "title": "Kinh nghiệm làm việc", "jobs": [job]},
             {"type": "education", "title": "Học vấn", "education": []},
             {"type": "bullets", "title": "Kỹ năng", "bullets": []},

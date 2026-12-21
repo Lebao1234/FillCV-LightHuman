@@ -325,3 +325,58 @@
   background-size: 16px 16px;
   background-position: 0 0, 0 8px, 8px -8px, -8px 0;
 }
+
+/* Thanh định dạng nổi khi bôi đen chữ trong ô soạn thảo (AutoTextarea): đậm / nghiêng / gạch chân / bỏ định dạng */
+.format-field {
+  position: relative;
+}
+
+.format-toolbar {
+  position: absolute;
+  top: -36px;
+  right: 0;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+  padding: 3px;
+  background: var(--white);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-sheet);
+}
+
+.format-toolbar button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-sm);
+  color: var(--navy);
+  font-size: var(--fs-md);
+  line-height: 1;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.format-toolbar button:hover {
+  background: var(--navy-50);
+}
+
+.format-toolbar button:focus-visible {
+  outline: 2px solid var(--navy);
+  outline-offset: 1px;
+}
+
+.format-toolbar-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background: var(--line);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .format-toolbar button {
+    transition: none;
+  }
+}

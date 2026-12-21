@@ -58,7 +58,7 @@ def build_stats(cv: dict, today: date, lang: str) -> tuple[list[dict], list[str]
     if mgr >= 12:
         stats.append({"value": f"{mgr // 12} {'years' if en else 'năm'}",
                       "label": "Management experience" if en else "Kinh nghiệm quản lý"})
-    school_words = rulebook.rules()["education"]["school_words"]
+    school_words = rulebook.rules()["education"]["school_only_words"]
     companies = {rulebook.norm(c) for c, *_ in jobs if c and not rulebook.contains_any(c, school_words)}
     if len(companies) >= 2:
         stats.append({"value": str(len(companies)), "label": "Companies" if en else "Doanh nghiệp đã làm việc"})
@@ -83,6 +83,8 @@ def highest_degree(cv: dict, lang: str = "vi") -> str | None:
             text = f"{e.get('title') or ''} {e.get('detail') or ''}"
             if rulebook.contains_any(text, rulebook.rules()["education"]["studying_words"]):
                 continue                                            # "Sinh viên năm cuối": chưa có bằng
+            if rulebook.contains_any(text, levels[0][1]):
+                continue                                            # dòng chứng chỉ/khoá học không phải bằng cấp
             for i, (_, kws, _en) in enumerate(levels):
                 if i > 0 and rulebook.contains_any(text, kws):         # bậc 0 = "chứng chỉ" không tính là trình độ
                     best = max(best, i)

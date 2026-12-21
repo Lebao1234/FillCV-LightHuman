@@ -192,6 +192,11 @@ def available() -> bool:
     return _model() is not None
 
 
+# Nạp sẵn mô hình VietOCR (gọi ở luồng nền lúc khởi động) để CV ảnh đầu tiên không mất ~30 giây chờ nạp
+def preload() -> bool:
+    return available()
+
+
 # Bỏ dấu + chữ thường để so độ giống giữa hai bản đọc
 def _fold(text: str) -> str:
     return rulebook.norm(text).replace(" ", "")
@@ -208,8 +213,9 @@ def _pick_word(tess: str, viet: str) -> str:
         return tess                                                    # "|", "-", "&"; khác mỗi hoa/thường
     if _fold(viet) == _fold(tess) and (_marks(viet) < _marks(tess) or len(_symbols(viet)) < len(_symbols(tess))):
         return tess                                                    # VietOCR hay rơi nét nhỏ: "nghỉ" -> "nghi", "(QLNS)." -> "(QLNS)"
-    if len(viet) == len(tess):                                         # “Ô -> ?Ô: giữ ngoặc kép của Tesseract
-        viet = "".join(t if t in QUOTES and v in QUOTE_MISREADS else v for t, v in zip(tess, viet, strict=True))
+    if len(viet) == len(tess):                                         # “Ô -> ?Ô, 150–250 -> 150?250: giữ ký hiệu Tesseract
+        viet = "".join(t if (t in QUOTES and v in QUOTE_MISREADS) or (t in "-–—" and v == "?") else v
+                       for t, v in zip(tess, viet, strict=True))
     return viet
 
 

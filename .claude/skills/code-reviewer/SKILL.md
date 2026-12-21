@@ -128,7 +128,7 @@ Rules for the report:
 
 When reviewing changes in `e:\FillCV-LightHuman`, always verify these project-specific invariants (never weaken or omit them):
 
-- **Stack & Language**: Python 3.13 (`system/`: Starlette + Pydantic + Playwright/Chromium + PyMuPDF + OpenCV `<5` + Tesseract + LibreOffice + CTranslate2 Opus-MT) and pure JavaScript/JSX (`web/`: React 19 + Vite 8 + Tailwind CSS v4 + React Router v7 + Vitest). Identifiers in English; UI copy, PDF text, and 1-line `#`/`//` header comments above functions/classes/components in **Vietnamese**.
+- **Stack & Language**: Python 3.13 (`system/`: Starlette + Pydantic + Playwright/Chromium + PyMuPDF + OpenCV `<5` + Tesseract + LibreOffice + CTranslate2 EnViT5/Opus-MT) and pure JavaScript/JSX (`web/`: React 19 + Vite 8 + Tailwind CSS v4 + React Router v7 + Vitest). Identifiers in English; UI copy, PDF text, and 1-line `#`/`//` header comments above functions/classes/components in **Vietnamese**.
 - **Zero External AI/API & Privacy (`CLAUDE.md`)**: Reject any call to OpenAI, Google Translate, or external network APIs. Never log CV text, candidate names, or original filenames (must use `mask_filename()` → `pdf#<sha8>`). Never return `str(e)` in API responses.
 - **Structured Error Logging (`system/`)**: Every `except` block in `system/` must call `logging_setup.log_error(log, "MÃ_LỖI", "câu mô tả", ...)` (no silent `pass`, no bare `log.exception`). Check `exc_info=False` when exceptions may contain CV text or paths (e.g., Pydantic `ValidationError`, `OSError`).
 - **Contracts & Single Sources of Truth**:

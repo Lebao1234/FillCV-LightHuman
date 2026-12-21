@@ -89,3 +89,29 @@ def test_render_message_hides_technical_details():
     assert routes._render_message(KeyError("full_name"), fallback) == fallback
     assert routes._render_message(OSError("/srv/data/output/Nguyen Van A.pdf"), fallback) == fallback
     assert routes._render_message(render.RenderError("Trình dựng PDF gặp lỗi."), fallback) == "Trình dựng PDF gặp lỗi."
+
+
+# Đọc CV lâu (ảnh) không im lặng: luồng SSE gửi dòng ": ping" để Cloudflare không cắt kết nối
+def test_extract_stream_sends_heartbeat_while_reading(monkeypatch):
+    import time
+
+    import pymupdf as fitz
+
+    from api.routes import cv as cv_routes
+    from core import pipeline
+
+    # Đọc CV giả: chậm 2,5 giây rồi báo lỗi đọc có câu tiếng Việt
+    def slow_read(*args, **kwargs):
+        time.sleep(2.5)
+        raise pipeline.CVReadError("Không đọc được CV giả.")
+
+    monkeypatch.setattr(cv_routes, "HEARTBEAT_SECONDS", 1)
+    monkeypatch.setattr(pipeline, "read_cv", slow_read)
+    with fitz.open() as doc:
+        doc.new_page().insert_text((72, 72), "CV gia")
+        pdf = doc.tobytes()
+    client = TestClient(server.app, raise_server_exceptions=False)
+    res = client.post("/api/cv/extract", files={"file": ("cv.pdf", pdf, "application/pdf")})
+    assert res.status_code == 200
+    assert ": ping\n\n" in res.text
+    assert "event: error" in res.text and "Không đọc được CV giả." in res.text

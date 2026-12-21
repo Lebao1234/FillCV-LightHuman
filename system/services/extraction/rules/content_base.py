@@ -16,7 +16,8 @@ _SPLIT = re.compile(r"\s*(?:\t+|\s\|\s|\|| [–—-] | · )\s*")
 _DATE_LABEL_TAIL = re.compile(
     r"[\s|,–—-]*(?:graduation\s+date|date\s+of\s+graduation|graduated(?:\s+on)?|completion\s+date|date\s+of\s+issue|"
     r"issued(?:\s+on)?|expected\s+graduation|ngày\s+tốt\s+nghiệp|tốt\s+nghiệp(?:\s+năm)?|ngày\s+cấp|năm\s+tốt\s+nghiệp)"
-    r"\s*[:：]?\s*$",
+    r"\s*[:：]?\s*$"
+    r"|[\s|,–—-]*(?:thời\s+gian(?:\s+làm\s+việc)?|time|period|duration)\s*[:：]\s*$",   # "(Thời gian: 2024 - 2025)"
     re.IGNORECASE,
 )
 
@@ -75,6 +76,11 @@ def has_range(text: str) -> bool:
     return bool(p and p.is_range)
 
 
+# Từ nối cuối dòng: câu chắc chắn còn tiếp ở dòng sau
+_WRAP_CONNECTORS = {"the", "a", "an", "on", "of", "to", "and", "or", "with", "for", "in", "at", "by", "from",
+                    "và", "với", "của", "trong", "cho", "về", "các", "những", "để", "tại"}
+
+
 # Gộp các dòng bị ngắt thành từng ý logic
 def logical_items(lines: list[Line], join_upper: bool = True) -> list[Item]:
     """Nối dòng bị xuống hàng (cùng trang/cột, sát nhau, chạm lề phải, không mở câu mới/nhãn/ngày)."""
@@ -116,13 +122,21 @@ def logical_items(lines: list[Line], join_upper: bool = True) -> list[Item]:
             bullet_wrap = items[-1].bullet and (lower_cont or acronym_cont or colon_list_cont) and (not prev_ends_punct or colon_list_cont)
             margin = 0.50 if bullet_wrap else (0.32 if (lower_cont or quote_cont or number_cont) else (0.25 if short_tail else 0.12))
             full = prev.x1 >= hi - margin * span_w
-            close = next_page or (ln.y0 - prev.y1) < max(ln.size * (1.4 if quote_cont else 0.9), typical_gap * 1.25)
+            # Đuôi ngắn toàn chữ hoa không dấu ("CNC.") có khung thấp hơn dòng trên nên khoảng trống đo được phình ra:
+            # trừ phần chênh chiều cao khung
+            gap = ln.y0 - prev.y1
+            if len(ln.text.split()) <= 2 and ln.size < prev.size:
+                gap -= prev.size - ln.size
+            close = next_page or gap < max(ln.size * (1.4 if quote_cont else 0.9), typical_gap * 1.25)
             has_label = label_of(ln.text) is not None and not (lower_cont or quote_cont or number_cont)
             # Dòng trước kết thúc bằng dấu câu nhưng dòng sau là tiếp nối (chữ thường/ngoặc đơn/số/liệt kê sau ':')
             # -> không coi là mới nếu dòng sau thỏa điều kiện tiếp nối
             fresh = has_label or has_range(ln.text) or (prev_ends_punct and not (lower_cont or quote_cont or number_cont or colon_list_cont))
             # Trong danh sách kỹ năng/thẻ: dòng mới bắt đầu bằng chữ HOA mà dòng trước không kết thúc bằng dấu phẩy/từ nối -> mục mới
-            if not join_upper and first_char.isupper():
+            # (trừ đuôi 1–2 từ kết thúc bằng "." của gạch đầu dòng chạm lề phải: "… phục vụ gia công" / "CNC.")
+            wrapped_tail = (items[-1].bullet and full and len(ln.text.split()) <= 2 and ln.text.rstrip().endswith(".")
+                            and not prev_ends_punct)
+            if not join_upper and first_char.isupper() and not wrapped_tail:
                 prev_tail = prev.text.rstrip().lower().split()[-1] if prev.text.strip() else ""
                 if not prev.text.rstrip().endswith((",", ";", "(")) and prev_tail not in (
                     "và", "với", "của", "trong", "cho", "về", "and", "or", "with", "of", "in", "for",
@@ -160,6 +174,18 @@ def logical_items(lines: list[Line], join_upper: bool = True) -> list[Item]:
                 and not rulebook.contains_any(ln.text, exp["role_words"] + exp["company_words"])
             )
             if not cont and title_wrap:
+                cont = True
+            # Gạch đầu dòng dừng ở từ nối ("... information on" / "Vietnamese market ..."): dòng sau dù viết hoa vẫn là
+            # phần tiếp, khi sát dòng trên và không lùi ra trái
+            last_word = prev.text.rstrip().split()[-1].lower() if prev.text.strip() else ""
+            if (not cont and items[-1].bullet and close and not fresh and not has_label and "\t" not in prev.text
+                    and last_word in _WRAP_CONNECTORS and ln.x0 >= items[-1].lines[0].x0 - 2):
+                cont = True
+            # Bảng "nhãn ⇥ giá trị": dòng xuống hàng thẳng lề ô giá trị là phần tiếp của ô đó
+            # ("Project description ⇥ Building ... inventory," / "and sales data for ...")
+            cell_x = getattr(prev, "_cell_x", None)
+            if (not cont and cell_x is not None and prev.text.count("\t") == 1 and "\t" not in ln.text
+                    and abs(ln.x0 - cell_x) <= 4 and close and not fresh and not has_label and not prev_ends_punct):
                 cont = True
             if not cont and close and not fresh and (lower_cont or quote_cont) and "\t" not in prev.text:
                 centered = abs((ln.x0 + ln.x1) - (prev.x0 + prev.x1)) <= 4 and abs(ln.x0 - prev.x0) > 2

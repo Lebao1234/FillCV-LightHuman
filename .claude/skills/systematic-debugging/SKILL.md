@@ -67,7 +67,7 @@ Before attempting ANY fix:
    ```powershell
    # PowerShell boundary check example (never log CV text or PII)
    cd system
-   python -B -c "from infra import settings; print({'EXTRACTOR': settings.CV_EXTRACTOR, 'TRANSLATOR': settings.CV_TRANSLATOR, 'OCR': settings.OCR_ENABLED, 'MAX_UPLOAD_MB': settings.MAX_UPLOAD_MB})"
+   python -B -c "from infra import settings; print({'EXTRACTOR': settings.extractor_name(), 'TRANSLATOR': settings.translator_name(), 'OCR': settings.ocr_enabled(), 'MAX_PAGES': settings.max_cv_pages()})"
    ```
 
    Then investigate the specific layer the evidence points at.
@@ -96,7 +96,7 @@ observed, not something you assumed.
 
 1. **State one hypothesis:** "X is the root cause because Y." Be specific.
 2. **Test it with the smallest possible experiment:** a targeted `pytest -k ...`,
-   a `vitest run ...` case, or a `python -B -c ...` check using `fake_candidate.json`.
+   a `vitest run ...` case, or a `python -B -c ...` check on synthetic data.
    One variable at a time. Revert any temporary probe once it has answered the question;
    the real fix comes in Phase 4, after the failing reproduction check.
 3. **Check the result.** Confirmed: go to Phase 4. Not confirmed: form a
@@ -108,7 +108,7 @@ observed, not something you assumed.
 ## Phase 4: Implementation
 
 1. **Write a failing reproduction check first.** Write a minimal failing
-   `pytest` test (using `system/tests/fixtures/fake_candidate.json`, never real CV data)
+   `pytest` test (build a synthetic PDF inline with PyMuPDF as `tests/test_cv_formats_regression.py` does; never real CV data)
    or `vitest` test in `web/src/test/`. Watch it fail for the exact reason you expect.
 2. **Make one fix** that addresses the root cause. No "while I'm here"
    improvements, no bundled refactors.

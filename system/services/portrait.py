@@ -34,12 +34,15 @@ FACE_DETECT_MAX_PX = 1600                 # ảnh lớn hơn được thu nhỏ 
 FACE_SCALE_FACTOR = 1.1                   # bước phóng của bộ dò Haar
 FACE_MIN_NEIGHBORS = 6                    # cao hơn = ít nhận nhầm chữ/hoa văn là mặt, nhưng dễ bỏ sót
 FACE_MIN_SIZE_PX = 28                     # bỏ qua "mặt" nhỏ hơn 28px
+FACE_MAX_FLAT = 0.5                       # 3 sắc độ phổ biến nhất phủ > 50% vùng "mặt" -> chữ/biểu tượng màu phẳng, không phải ảnh
 CROP_WIDTH_PER_FACE = 2.4                 # khung cắt rộng ~2.4 lần khuôn mặt (lấy đầu + vai)
 CROP_FACE_CENTER_Y = 0.40                 # tâm khuôn mặt nằm ở 40% chiều cao khung
 ROUND_AVATAR_MIN_PX = 40                  # vùng không trong suốt nhỏ hơn -> không coi là avatar tròn
 ROUND_AVATAR_CORNER_INSET = 0.04          # lùi vào 4% khi xét góc (tránh viền răng cưa)
 ROUND_AVATAR_TRANSPARENT_ALPHA = 32       # alpha <= 32 coi là trong suốt
 ROUND_AVATAR_SHRINK = 0.98                # thu khung trong elip thêm 2% cho chắc không chạm viền
+ROUND_FRAME_PER_FACE = (1.2, 6.0)         # khung ảnh tròn quanh mặt: bán kính 1.2–6 lần cỡ "mặt" dò được
+ROUND_FRAME_MIN_CIRCULARITY = 0.9         # đường viền phải gần tròn (diện tích / hình tròn bao ngoài)
 PHOTO_MAX_WIDTH_PX = 600                  # ảnh chân dung lưu tối đa 600px rộng
 RAW_PHOTO_MAX_WIDTH_PX = 1200             # ảnh gốc trích từ CV giữ tới 1200px để cắt nét trên giao diện
 PHOTO_JPEG_QUALITY = 90
@@ -108,7 +111,8 @@ def _find_face(im: Image.Image) -> tuple[int, int, int, int] | None:
                 minNeighbors=mn,
                 minSize=(FACE_MIN_SIZE_PX, FACE_MIN_SIZE_PX),
             )
-            if len(faces) > 0:
+            faces = [f for f in faces if _photo_like(gray, f)]
+            if faces:
                 all_faces.extend(faces)
                 break
 
@@ -122,7 +126,8 @@ def _find_face(im: Image.Image) -> tuple[int, int, int, int] | None:
                     minNeighbors=mn,
                     minSize=(FACE_MIN_SIZE_PX, FACE_MIN_SIZE_PX),
                 )
-                if len(faces) > 0:
+                faces = [f for f in faces if _photo_like(gray, f)]
+                if faces:
                     all_faces.extend(faces)
                     break
                 flipped = cv2.flip(gray, 1)
@@ -132,7 +137,8 @@ def _find_face(im: Image.Image) -> tuple[int, int, int, int] | None:
                     minNeighbors=mn,
                     minSize=(FACE_MIN_SIZE_PX, FACE_MIN_SIZE_PX),
                 )
-                if len(f_flip) > 0:
+                f_flip = [f for f in f_flip if _photo_like(flipped, f)]
+                if f_flip:
                     w_img = gray.shape[1]
                     for (fx, fy, fw, fh) in f_flip:
                         all_faces.append((w_img - (fx + fw), fy, fw, fh))
@@ -142,6 +148,18 @@ def _find_face(im: Image.Image) -> tuple[int, int, int, int] | None:
         return None
     x, y, w, h = max(all_faces, key=lambda m: m[2] * m[3])
     return tuple(round(v / scale) for v in (x, y, w, h))
+
+
+# Vùng "mặt" có nhiều sắc độ như ảnh chụp; chữ in đậm đen/trắng hay biểu tượng hình người màu phẳng -> nhận nhầm
+def _photo_like(gray, face) -> bool:
+    import numpy as np
+
+    x, y, w, h = (int(v) for v in face)
+    box = gray[y:y + h, x:x + w]
+    if box.size == 0:
+        return False
+    hist = np.bincount((box // 8).ravel(), minlength=32) / box.size
+    return float(np.sort(hist)[-3:].sum()) <= FACE_MAX_FLAT
 
 
 # Tính khung 29:38 quanh khuôn mặt
@@ -178,11 +196,39 @@ def _box_inside_round_avatar(alpha: Image.Image) -> tuple[int, int, int, int] | 
     ]
     if any(alpha.getpixel((round(x), round(y))) > ROUND_AVATAR_TRANSPARENT_ALPHA for x, y in corners):
         return None
-    A, B, k = bw / 2, bh / 2, PHOTO_ASPECT
+    return _box_in_ellipse(l + bw / 2, t + bh / 2, bw / 2, bh / 2)
+
+
+# Khung 29:38 lớn nhất nằm gọn trong elip tâm (cx, cy), bán trục A (ngang), B (dọc)
+def _box_in_ellipse(cx: float, cy: float, A: float, B: float) -> tuple[int, int, int, int]:
+    k = PHOTO_ASPECT
     h = 2 * A * B / (k * k * B * B + A * A) ** 0.5 * ROUND_AVATAR_SHRINK
     w = h * k
-    cx, cy = l + A, t + B
     return round(cx - w / 2), round(cy - h / 2), round(cx + w / 2), round(cy + h / 2)
+
+
+# Khung ảnh tròn bao quanh khuôn mặt trên trang CV dựng thành ảnh (avatar tròn Canva); trả (tâm x, tâm y, bán kính)
+def _round_frame_around(im: Image.Image, face: tuple[int, int, int, int]) -> tuple[float, float, float] | None:
+    """Bộ dò Haar hay chỉ bắt được một phần mặt nghiêng/tóc che (vùng miệng-cằm) -> khung cắt quanh "mặt" lệch hẳn.
+    Ảnh nằm trong khung tròn thì lấy đường viền tròn NHỎ NHẤT chứa tâm "mặt" (mép trong của viền) làm khung ảnh."""
+    import cv2
+    import numpy as np
+
+    gray = np.array(im.convert("L"))
+    edges = cv2.dilate(cv2.Canny(cv2.GaussianBlur(gray, (5, 5), 0), 40, 120), np.ones((3, 3), np.uint8))
+    contours, _ = cv2.findContours(edges, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+    x, y, w, h = face
+    fx, fy, size = x + w / 2, y + h / 2, max(w, h)
+    best = None
+    for c in contours:
+        (cx, cy), r = cv2.minEnclosingCircle(c)
+        if not ROUND_FRAME_PER_FACE[0] * size <= r <= ROUND_FRAME_PER_FACE[1] * size:
+            continue
+        if (fx - cx) ** 2 + (fy - cy) ** 2 >= r * r or cv2.contourArea(c) < ROUND_FRAME_MIN_CIRCULARITY * np.pi * r * r:
+            continue
+        if best is None or r < best[2]:
+            best = (cx, cy, r)
+    return best
 
 
 # Chuẩn hoá ảnh (xoay theo EXIF, thay nền trong suốt bằng trắng) và phát hiện avatar tròn nếu cần
@@ -230,8 +276,11 @@ def crop_portrait(img_bytes: bytes) -> bytes:
     w, h = im.size
     ratio = PHOTO_ASPECT
     face = None if round_box else _find_face(im)
+    frame = _round_frame_around(im, face) if face else None
     if round_box:
         box = round_box
+    elif frame:
+        box = _box_in_ellipse(frame[0], frame[1], frame[2], frame[2])
     elif face:
         box = box_around_face((w, h), face)
     elif w / h > ratio:

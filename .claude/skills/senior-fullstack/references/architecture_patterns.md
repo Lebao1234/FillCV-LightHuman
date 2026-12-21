@@ -13,11 +13,11 @@ Nginx Reverse Proxy (nginx/conf.d/fillcv.conf, port 80)
 Starlette Single-Process Server (system/api/server.py, port 8000)
   ├── CORS middleware + SpaStaticFiles (web/dist) + lifespan cleanup
   ├── api/routes/ (system.py, cv.py, pdf.py, preview.py, photo.py, common.py)
-  │     └── Rate limiters + docs/api.md contract + routes._server_error
+  │     └── Rate limiters + docs/api.md contract + common.server_error()
   └── core/pipeline.py & core/pdf_status.py
         ├── services/extraction/ (rules + tesseract OCR + LibreOffice DOCX)
         ├── services/portrait.py (OpenCV Haar cascade <5, 29:38 crop)
-        ├── services/translation/nmt.py (offline CTranslate2 Opus-MT)
+        ├── services/translation/nmt.py (offline CTranslate2: EnViT5 T5Engine, Opus-MT fallback)
         ├── services/pdf/ (Jinja2 + Playwright Chromium + header/footer mask)
         └── services/privacy/checks.py (PII scan + SKILL.md checklist)
 ```
@@ -28,7 +28,7 @@ Starlette Single-Process Server (system/api/server.py, port 8000)
 - **Concurrency**: Protected by `EXTRACT_MAX_CONCURRENT`, `EXTRACT_QUEUE_TIMEOUT`, `EXTRACT_RATE_LIMIT_PER_MIN`, `OCR_TIMEOUT`, and `MAX_CV_PAGES`.
 
 ## 3. Offline Translation Flow (`services/translation/nmt.py`)
-- **Zero Network Calls**: Uses `Ct2Engine` + `PairEngine` (`TRANSLATE_MODEL_DIR` = `vi→en`, `TRANSLATE_MODEL_DIR_EN_VI` = `en→vi`) with Opus-MT models in `data/models/`.
+- **Zero Network Calls**: Prefers `T5Engine` (EnViT5, `TRANSLATE_T5_MODEL_DIR`, both directions); falls back to `Ct2Engine` + `PairEngine` (`TRANSLATE_MODEL_DIR` = `vi→en`, `TRANSLATE_MODEL_DIR_EN_VI` = `en→vi`) with Opus-MT models in `data/models/`.
 - **Selective Translation**:
   - `kind="text"` segments go to CTranslate2; skill tags, metrics, info lines, gender, and section headings check the terminology glossary first, falling back to `nmt._machine_ok` only if still in source language.
   - Dates only swap `"Nay" ↔ "Present"`. Company names use `translate_company()` (`"Công ty Cổ phần X" ↔ "X Joint Stock Company"`), keeping proper name `X` untouched.
