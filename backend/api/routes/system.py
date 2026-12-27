@@ -10,7 +10,7 @@ from starlette.responses import JSONResponse
 from api.routes.common import log
 from core import pipeline
 from infra import logging_setup, settings
-from services.extraction.rules import ocr
+from services.extraction.rules.ocr import tesseract as ocr
 from services.pdf import labels, render
 from services.translation import nmt
 

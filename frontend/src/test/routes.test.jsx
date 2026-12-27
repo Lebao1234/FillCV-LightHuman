@@ -11,6 +11,7 @@ vi.mock('../api/client.js', async (importOriginal) => ({
 
 import App from '../App'
 import HomePage from '../pages/HomePage'
+import StageScreen from '../components/StageScreen'
 
 // Hồ sơ tối thiểu để form chỉnh sửa hiển thị
 const CV = { full_name: 'Trần Văn B', target_title: 'Kế toán', facts: [], stats: [], sections: [] }
@@ -82,5 +83,13 @@ describe('Định tuyến và tab chỉnh sửa', () => {
     const session = renderHome({ activeTab: 'pdf', pdfData: null })
     fireEvent.click(screen.getByRole('tab', { name: 'CV gốc' }))
     expect(session.setActiveTab).toHaveBeenCalledWith('original')
+  })
+
+  // Màn hình loading trong khung Hồ sơ PDF khi đang bóc CV
+  it('StageScreen hiện vòng loading và bước hiện tại khi busy=true', () => {
+    render(<StageScreen busy={true} step={1} labels={['Đọc CV', 'Dựng PDF']} />)
+    expect(screen.getByRole('status', { name: /Đang xử lý hồ sơ/i })).toBeInTheDocument()
+    expect(screen.getByText('Dựng PDF')).toBeInTheDocument()
+    expect(screen.getByText('Bước 2 / 2')).toBeInTheDocument()
   })
 })

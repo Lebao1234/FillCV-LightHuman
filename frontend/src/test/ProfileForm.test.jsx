@@ -1,7 +1,9 @@
 // Kiểm thử thanh lưu và cảnh báo trong form chỉnh sửa hồ sơ ProfileForm
 import { render, screen, fireEvent } from '@testing-library/react'
-import { describe, it, expect, vi } from 'vitest'
+import { afterEach, describe, it, expect, vi } from 'vitest'
 import ProfileForm from '../components/profile/ProfileForm'
+import Field from '../components/Field'
+import { AutoTextarea } from '../components/profile/parts'
 
 // Hồ sơ tối thiểu đủ để form hiển thị
 const CV = { full_name: 'Trần Văn B', target_title: 'Kế toán', facts: [], stats: [], sections: [] }
@@ -147,5 +149,77 @@ describe('ProfileForm — thanh lưu', () => {
     const updatedToggles = screen.getAllByRole('button', { name: /Thu gọn mục|Mở mục/i })
     expect(updatedToggles[0]).toHaveAttribute('aria-expanded', 'false')
     expect(updatedToggles[1]).toHaveAttribute('aria-expanded', 'true')
+  })
+})
+
+describe('Field — nhãn của ô soạn thảo định dạng', () => {
+  // Ô contentEditable vẫn có tên đọc được và bấm nhãn thì con trỏ vào ô
+  it('gắn tên nhãn cho ô soạn thảo và bấm nhãn thì focus ô', () => {
+    render(
+      <Field label="Các ý gạch đầu dòng">
+        <AutoTextarea value="Ý một" onChange={vi.fn()} />
+      </Field>,
+    )
+    const box = screen.getByRole('textbox', { name: 'Các ý gạch đầu dòng' })
+    fireEvent.click(screen.getByText('Các ý gạch đầu dòng'))
+    expect(document.activeElement).toBe(box)
+  })
+})
+
+describe('AutoTextarea — ô soạn thảo', () => {
+  afterEach(() => {
+    delete document.execCommand
+  })
+
+  // Dựng ô với giá trị cho trước, trả ô và hàm onChange giả
+  function editor(value) {
+    const onChange = vi.fn()
+    const view = render(<AutoTextarea aria-label="Ô thử" placeholder="Nhập ý" value={value} onChange={onChange} />)
+    return { box: screen.getByRole('textbox', { name: 'Ô thử' }), onChange, ...view }
+  }
+
+  // jsdom không có execCommand: giả lệnh insertText bằng cách nối chữ vào ô
+  function fakeInsert(box) {
+    document.execCommand = vi.fn((_cmd, _ui, text) => box.append(text))
+  }
+
+  it('gõ chữ báo lên chuỗi có dấu định dạng; giá trị đổi từ ngoài thì ô cập nhật', () => {
+    const { box, onChange, rerender } = editor('Lập **báo cáo**')
+    expect(box.innerHTML).toBe('Lập <strong>báo cáo</strong>')
+    box.append(' thuế')
+    fireEvent.input(box)
+    expect(onChange).toHaveBeenLastCalledWith({ target: { value: 'Lập **báo cáo** thuế' } })
+    rerender(<AutoTextarea aria-label="Ô thử" value="Bản *dịch*" onChange={onChange} />)
+    expect(box.innerHTML).toBe('Bản <em>dịch</em>')
+  })
+
+  it('xoá hết chữ (còn <br>) thì gợi ý hiện lại và giá trị là rỗng', () => {
+    const { box, onChange } = editor('Chữ')
+    expect(box).not.toHaveAttribute('data-empty')
+    box.innerHTML = '<br>'
+    fireEvent.input(box)
+    expect(onChange).toHaveBeenLastCalledWith({ target: { value: '' } })
+    expect(box).toHaveAttribute('data-empty')
+  })
+
+  it('dán và thả từ ngoài chỉ lấy chữ thuần; thả ảnh/file bị bỏ', () => {
+    const { box, onChange } = editor('A')
+    fakeInsert(box)
+    // Dữ liệu kéo/dán giả có cả chữ thuần và HTML
+    const data = { getData: (type) => (type === 'text/plain' ? ' B' : '<b> B</b>') }
+    fireEvent.paste(box, { clipboardData: data })
+    expect(onChange).toHaveBeenLastCalledWith({ target: { value: 'A B' } })
+    expect(fireEvent.drop(box, { dataTransfer: data })).toBe(false)
+    expect(onChange).toHaveBeenLastCalledWith({ target: { value: 'A B B' } })
+    expect(fireEvent.drop(box, { dataTransfer: { getData: () => '' } })).toBe(false)
+    expect(document.execCommand).toHaveBeenCalledTimes(2)
+  })
+
+  it('kéo chữ trong cùng một ô thì để trình duyệt tự chuyển', () => {
+    const { box } = editor('A B')
+    fakeInsert(box)
+    fireEvent.dragStart(box)
+    expect(fireEvent.drop(box, { dataTransfer: { getData: () => 'A' } })).toBe(true)
+    expect(document.execCommand).not.toHaveBeenCalled()
   })
 })

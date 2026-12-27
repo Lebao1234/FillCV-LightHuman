@@ -1,4 +1,4 @@
-# Tiện ích dùng chung cho các bộ dựng nội dung mục (content_*.py): gộp dòng, tách phần theo dấu ngăn, nhận diện nhãn & mốc thời gian.
+# Tiện ích dùng chung cho các bộ dựng nội dung mục (content/*.py): gộp dòng, tách phần theo dấu ngăn, nhận diện nhãn & mốc thời gian.
 import itertools
 import re
 from dataclasses import dataclass, field
@@ -6,10 +6,10 @@ from datetime import date
 from statistics import median
 
 from infra.text_utils import tidy_inline
-from services.extraction.rules import dates, rulebook
-from services.extraction.rules.pdf_text import Line, marked_text
+from services.extraction.rules.common import dates, rulebook
+from services.extraction.rules.common.patterns import label_of
+from services.extraction.rules.reading.lines import Line, marked_text
 
-_LABEL = re.compile(r"^\s*([^:：\t]{1,40}?)\s*[:：]\s*(.*)$")
 _SPLIT = re.compile(r"\s*(?:\t+|\s\|\s|\|| [–—-] | · )\s*")
 
 # Nhãn ngày đứng cuối phần chữ trước ngày ("Graduation Date:", "Ngày tốt nghiệp:"...) — bỏ khi đã tách ngày riêng
@@ -58,23 +58,18 @@ def label_in(label: str, words: list[str]) -> bool:
     return any(rulebook.in_list(p, words) for p in [label] + re.split(r"\s*/\s*", label or "") if p.strip())
 
 
-# Dòng dạng "Nhãn: nội dung" -> (nhãn, nội dung) nếu nhãn ngắn
-def label_of(text: str) -> tuple[str, str] | None:
-    """'Lĩnh vực: Bán lẻ' -> ('Lĩnh vực', 'Bán lẻ'). Bỏ qua link 'https://...' và giờ '10:30'."""
-    m = _LABEL.match(text or "")
-    if not m or re.search(r"https?$|\d$", m.group(1)):
-        return None
-    words = [w for w in m.group(1).split() if w not in ("/", "&", "|")]
-    if len(words) > 6:
-        return None
-    return m.group(1).strip(), m.group(2).strip()
-
-
 # Có khoảng thời gian dạng "từ – đến" trong chữ không
 def has_range(text: str) -> bool:
     p = dates.find_period(text)
     return bool(p and p.is_range)
 
+
+# Dòng CHỈ ghi một mốc thời gian ("THÁNG 12/2021", "T8/2025", "2021"): ngày của một công việc, không phải phần xuống dòng
+LONE_POINT = re.compile(r"^\s*(?:T|Th[áa]ng\s*)?(?:\d{1,2}[/.])?(?:19|20)\d{2}\s*$", re.IGNORECASE)
+
+
+# Từ đứng ngay trước mốc thời gian trong câu ("... trưởng nhóm từ năm" / "2019"): mốc ở dòng sau là phần tiếp của câu
+_DATE_LEADS = {"năm", "tháng", "từ", "đến", "tới", "vào", "trong", "in", "since", "from", "until", "to"}
 
 # Từ nối cuối dòng: câu chắc chắn còn tiếp ở dòng sau
 _WRAP_CONNECTORS = {"the", "a", "an", "on", "of", "to", "and", "or", "with", "for", "in", "at", "by", "from",
@@ -131,7 +126,8 @@ def logical_items(lines: list[Line], join_upper: bool = True) -> list[Item]:
             has_label = label_of(ln.text) is not None and not (lower_cont or quote_cont or number_cont)
             # Dòng trước kết thúc bằng dấu câu nhưng dòng sau là tiếp nối (chữ thường/ngoặc đơn/số/liệt kê sau ':')
             # -> không coi là mới nếu dòng sau thỏa điều kiện tiếp nối
-            fresh = has_label or has_range(ln.text) or (prev_ends_punct and not (lower_cont or quote_cont or number_cont or colon_list_cont))
+            lone_date = bool(LONE_POINT.match(ln.text)) and (prev.text.lower().split() or [""])[-1] not in _DATE_LEADS
+            fresh = has_label or has_range(ln.text) or lone_date or (prev_ends_punct and not (lower_cont or quote_cont or number_cont or colon_list_cont))
             # Trong danh sách kỹ năng/thẻ: dòng mới bắt đầu bằng chữ HOA mà dòng trước không kết thúc bằng dấu phẩy/từ nối -> mục mới
             # (trừ đuôi 1–2 từ kết thúc bằng "." của gạch đầu dòng chạm lề phải: "… phục vụ gia công" / "CNC.")
             wrapped_tail = (items[-1].bullet and full and len(ln.text.split()) <= 2 and ln.text.rstrip().endswith(".")
@@ -190,7 +186,7 @@ def logical_items(lines: list[Line], join_upper: bool = True) -> list[Item]:
             if not cont and close and not fresh and (lower_cont or quote_cont) and "\t" not in prev.text:
                 centered = abs((ln.x0 + ln.x1) - (prev.x0 + prev.x1)) <= 4 and abs(ln.x0 - prev.x0) > 2
                 cont = prev.text.rstrip().endswith(",") or centered or (items[-1].bullet and lower_cont and not prev_ends_punct)
-        if cont:
+        if cont and not getattr(ln, "_job", None) and not getattr(prev, "_job", None):   # dòng mở việc luôn đứng riêng
             it = items[-1]
             it.text = f"{it.text} {marked_text(ln)}".strip()
             it.plain = f"{it.plain} {ln.text.replace(chr(9), ' ')}".strip()
@@ -225,7 +221,9 @@ def cut_period(text: str, today: date) -> tuple[str, dates.Period | None]:
 
 # Có phải dòng tiêu đề nhóm việc không (kết thúc bằng ':', nhãn nhóm, hoặc dòng đậm đứng trước bullet)
 def is_group_title(it: Item, nxt: Item | None) -> bool:
-    if it.bullet or it.words > 10:
+    # tiêu đề dự án in đậm viết hoa toàn bộ thường dài hơn ("TÍCH HỢP THANH TOÁN VPBANK CHO LIÊN HIỆP HỢP TÁC XÃ")
+    caps_title = it.first.bold and it.plain.isupper() and it.words <= 16
+    if it.bullet or (it.words > 10 and not caps_title):
         return False
     if it.plain.startswith(GROUP_MARKS) or it.plain.endswith(":") \
             or rulebook.in_list(it.plain, rulebook.rules()["experience"]["group_labels"]):

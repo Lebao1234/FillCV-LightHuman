@@ -2,14 +2,16 @@
 Đăng ký tên "rules".
 
 Giai đoạn (mỗi giai đoạn = một bước thật trên màn hình chờ):
-  read     đọc chữ + vị trí/cỡ chữ/đậm/nghiêng, nhận 2 cột     (pdf_text.py; ảnh/PDF scan: ocr.py + Tesseract)
-  sections tách mục theo tiêu đề, tìm họ tên + chức danh       (sections.py, personal.py)
-  privacy  bỏ thông tin nhạy cảm theo nhãn, lấy năm sinh/giới tính/mong muốn/lương (personal.py)
-  content  tách công việc, học vấn, kỹ năng... + chọn loại mục (content.py)
-  check    ô số liệu, lưu ý tuyển dụng, ngôn ngữ, quét thông tin liên hệ lần cuối (analysis.py, personal.py)
+  read     đọc chữ + vị trí/cỡ chữ/đậm/nghiêng, nhận 2 cột     (reading/pdf_text.py; ảnh/PDF scan: ocr/tesseract.py)
+  sections tách mục theo tiêu đề, tìm họ tên + chức danh       (structure/sections.py, structure/personal.py)
+  privacy  bỏ thông tin nhạy cảm theo nhãn, lấy năm sinh/giới tính/mong muốn/lương (structure/personal.py)
+  content  tách công việc, học vấn, kỹ năng... + chọn loại mục (content/dispatch.py)
+  check    ô số liệu, lưu ý tuyển dụng, ngôn ngữ, quét thông tin liên hệ lần cuối (analysis.py, structure/personal.py)
 Không đọc được (không phải PDF, PDF scan, chữ lỗi, không thấy mục nào) -> trả khung nhập tay kèm lý do.
 """
 import logging
+import re
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -17,8 +19,106 @@ from pathlib import Path
 from infra import settings
 from infra.logging_setup import log_error, mask_filename, tag_error
 from services.extraction import base, docx_convert, manual
-from services.extraction.rules import analysis, content, ocr, personal, rulebook, sections, translation
-from services.extraction.rules.pdf_text import Line, TextQualityError, TooManyPagesError, read_lines
+from services.extraction.rules import analysis
+from services.extraction.rules.common import rulebook
+from services.extraction.rules.content import dispatch as content
+from services.extraction.rules.language import bilingual
+from services.extraction.rules.ocr import tesseract as ocr
+from services.extraction.rules.reading.lines import Line, TextQualityError, TooManyPagesError
+from services.extraction.rules.reading.pdf_text import read_lines
+from services.extraction.rules.structure import personal, sections
+
+_MERGE_PATH_RE = re.compile(r"^sections\[(\d+)\](?:\.jobs\[(\d+)\])?(.*)$")
+_LABEL_BULLET_RE = re.compile(r"^([^:\n]{2,35}:)\s*[•●▪▸▹◦◆◇]+\s*")
+
+
+# Dọn ký hiệu đầu dòng bị dính ngay sau nhãn ("Trách nhiệm: ● Xử lý..." -> "Trách nhiệm: Xử lý...")
+def _clean_experience_bullets(sections_list: list[dict]) -> None:
+    for sec in sections_list:
+        for job in sec.get("jobs") or []:
+            for grp in job.get("groups") or []:
+                grp["bullets"] = [_LABEL_BULLET_RE.sub(r"\1 ", b) for b in grp.get("bullets") or []]
+            for sub in job.get("sub_roles") or []:
+                for grp in sub.get("groups") or []:
+                    grp["bullets"] = [_LABEL_BULLET_RE.sub(r"\1 ", b) for b in grp.get("bullets") or []]
+
+
+# Nếu CV có một bảng tóm tắt kinh nghiệm (chỉ có công ty + chức danh + thời gian) và một mục chi tiết thiếu tên công ty:
+# ghép tên công ty sang mục chi tiết và giữ công việc chưa có chi tiết vào cùng một mục.
+# Trả hàm đổi đường dẫn cảnh báo/độ tin cậy ("sections[i].jobs[k]...") theo vị trí mới; không gộp -> None
+def _merge_summary_experience(sections_list: list[dict]) -> Callable[[str], str | None] | None:
+    exp_indices = [i for i, s in enumerate(sections_list) if s.get("type") == "experience" and s.get("jobs")]
+    if len(exp_indices) < 2:
+        return None
+
+    # Mục bảng tóm tắt: mọi công việc chỉ có công ty + thời gian, không có gạch đầu dòng
+    def _is_summary(sec: dict) -> bool:
+        return all(
+            (j.get("company") or "").strip() and (j.get("period") or "").strip()
+            and not j.get("groups") and not j.get("meta") and not j.get("sub_roles")
+            for j in sec["jobs"]
+        )
+
+    # Mục chi tiết: có gạch đầu dòng/mô tả và có công việc thiếu tên công ty
+    def _is_detail(sec: dict) -> bool:
+        jobs = sec["jobs"]
+        return any(j.get("groups") or j.get("meta") for j in jobs) and any(not (j.get("company") or "").strip() for j in jobs)
+
+    sum_idx = next((i for i in exp_indices if _is_summary(sections_list[i])), None)
+    det_idx = next((i for i in exp_indices if i != sum_idx and _is_detail(sections_list[i])), None)
+    if sum_idx is None or det_idx is None:
+        return None
+
+    # Khoá so sánh: chữ thường, gọn khoảng trắng, gạch dài -> gạch ngắn
+    def _key(val: str | None) -> str:
+        return re.sub(r"\s+", " ", (val or "").strip().lower()).replace("–", "-").replace("—", "-")
+
+    sum_jobs = sections_list[sum_idx]["jobs"]
+    det_jobs = sections_list[det_idx]["jobs"]
+    used_sum: set[int] = set()
+    for dj in det_jobs:
+        if (dj.get("company") or "").strip():
+            continue
+        dp, dr = _key(dj.get("period")), _key(dj.get("role"))
+        match_i = next(
+            (k for k, sj in enumerate(sum_jobs) if k not in used_sum and _key(sj.get("period")) == dp and _key(sj.get("role")) == dr),
+            None,
+        )
+        if match_i is None and dp:
+            # Chỉ khớp theo thời gian khi chức danh hai bên không khác hẳn (rỗng hoặc chứa nhau): hai việc song song cùng
+            # thời gian thì không gán nhầm công ty, công việc trong bảng giữ riêng (chức danh không mất)
+            match_i = next((k for k, sj in enumerate(sum_jobs) if k not in used_sum and _key(sj.get("period")) == dp
+                            and (not (sr := _key(sj.get("role"))) or not dr or sr in dr or dr in sr)), None)
+        if match_i is not None:
+            used_sum.add(match_i)
+            dj["company"] = sum_jobs[match_i]["company"]
+
+    # Giữ lại các công việc trong bảng tóm tắt chưa có phần chi tiết (vd "Công ty Mẫu" chỉ có trong bảng)
+    extra_k = [k for k in range(len(sum_jobs)) if k not in used_sum]
+    extra = [sum_jobs[k] for k in extra_k]
+    sections_list[det_idx]["jobs"] = extra + det_jobs if sum_idx < det_idx else det_jobs + extra
+    sections_list.pop(sum_idx)
+    det_new = det_idx - 1 if sum_idx < det_idx else det_idx
+    shift = len(extra) if sum_idx < det_idx else 0          # công việc của mục chi tiết lùi xuống sau phần bảng
+    extra_at = {k: (p if sum_idx < det_idx else len(det_jobs) + p) for p, k in enumerate(extra_k)}
+
+    # Đường dẫn theo vị trí mới; thuộc mục bảng đã bỏ (hoặc công việc bảng đã ghép vào việc chi tiết) -> None
+    def remap(path: str) -> str | None:
+        m = _MERGE_PATH_RE.match(path or "")
+        if not m:
+            return path
+        i, job, rest = int(m.group(1)), m.group(2), m.group(3)
+        if i == sum_idx:
+            if job is None or int(job) not in extra_at:
+                return None
+            return f"sections[{det_new}].jobs[{extra_at[int(job)]}]{rest}"
+        if i == det_idx and job is not None:
+            return f"sections[{det_new}].jobs[{int(job) + shift}]{rest}"
+        new_i = i - 1 if i > sum_idx else i
+        return f"sections[{new_i}]" + (f".jobs[{job}]" if job is not None else "") + rest
+
+    return remap
+
 
 log = logging.getLogger("app")
 
@@ -113,12 +213,17 @@ class RulesExtractor:
             if isinstance(got, str):                               # chuỗi = lý do phải chuyển nhập tay
                 return self._fallback(runs, got)
             lines, info = got
-            lines, info["translated"], dropped = translation.clean_lines(lines)
+            lines, info["translated"], dropped = bilingual.clean_lines(lines)
             run.detail = f"{info['pages']} trang, {len(lines)} dòng" + (", 2 cột" if info["two_columns"] else "") \
                 + (f", OCR tin cậy {info['ocr_conf']:.0f}%" if info.get("ocr") else "") \
                 + (f", bỏ {dropped} dòng/phần dịch tiếng Anh" if info["translated"] else "")
         with base.stage_run(runs, self.stages[1], progress) as run:
             pre, raws = sections.split_sections(lines)
+            pre, headless = sections.headless_jobs(pre, raws)
+            if headless:
+                raws.insert(0, headless)
+            for block in (pre, [l for r in raws if r.type == "personal" for l in r.lines]):
+                personal.add_label_colons(block)
             ident = personal.Identity()
             personal.find_name_and_title(lines, sections.body_size(lines), ident)
             personal.find_original_stats(pre, ident)
@@ -133,6 +238,7 @@ class RulesExtractor:
             personal.strip_personal(pre, pid, ident, did)
             for r in raws:
                 r.lines = personal.strip_signature(personal.strip_personal(r.lines, pid, ident, did), ident.full_name)
+                r.lines = personal.strip_page_break_lines(r.lines, ident.full_name)
             # bỏ mục thông tin cá nhân và mục chỉ còn rỗng sau khi lọc (vd dòng chức danh bị nhận nhầm là tiêu đề,
             # bên dưới chỉ có các dòng liên hệ đã cắt) — mục rỗng không có ích trong PDF
             raws = [r for r in raws if r.type != "personal" and any(l.text.strip() for l in r.lines)]
@@ -260,6 +366,13 @@ class RulesExtractor:
             for rel, v in b.confidence.items():
                 conf[f"sections[{i}]" + (f".{rel}" if rel else "")] = v
             notes += [(f"sections[{i}]" + (f".{rel}" if rel else ""), m) for rel, m in b.notes]
+        _clean_experience_bullets(built_sections)
+        remap = _merge_summary_experience(built_sections)
+        if remap:                                           # mục bảng tóm tắt đã gộp: dời cảnh báo/độ tin cậy theo
+            moved = {np: v for p, v in conf.items() if (np := remap(p)) is not None}
+            conf.clear()
+            conf.update(moved)
+            notes[:] = [(np, m) for p, m in notes if (np := remap(p)) is not None]
         if ident.full_name:
             name = ident.full_name
             conf["full_name"] = ident.name_conf

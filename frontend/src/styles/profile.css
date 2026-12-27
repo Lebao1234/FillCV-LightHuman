@@ -331,6 +331,24 @@
   position: relative;
 }
 
+.rich-editor {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.rich-editor[data-empty]::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--faint);
+  pointer-events: none;
+}
+
+.rich-editor:focus {
+  border-color: var(--navy);
+  box-shadow: 0 0 0 3px var(--navy-50);
+}
+
 .format-toolbar {
   position: absolute;
   top: -36px;

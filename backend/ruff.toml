@@ -1,4 +1,4 @@
-# Cấu hình Ruff cho backend Python 3.13 (system/)
+# Cấu hình Ruff cho backend Python 3.13 (backend/)
 target-version = "py313"
 line-length = 120
 

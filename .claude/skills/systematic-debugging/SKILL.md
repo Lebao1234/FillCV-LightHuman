@@ -55,18 +55,18 @@ Before attempting ANY fix:
    gather more data (logs, temporary boundary logging); do not guess.
 
 3. **Check what changed.** `git diff`, recent commits, new dependencies,
-   config and environment differences (`system/infra/settings.py`,
-   `system/config/company.toml`, `nginx/conf.d/fillcv.conf`). If there is a known-good commit and a command that shows
+   config and environment differences (`backend/infra/settings.py`,
+   `backend/config/company.toml`, `nginx/conf.d/fillcv.conf`). If there is a known-good commit and a command that shows
    the bug, let git find the culprit:
    `git bisect start <bad> <good>; git bisect run <repro-command>`,
    then `git bisect reset` to return to your branch before you change anything.
 
 4. **Gather evidence across component boundaries.** When FillCV-LightHuman spans
-   layers (`Web UI (React/JSX) → web/src/api/client.js → Nginx (port 80 / SSE) → Starlette API (api/routes/) → core/pipeline.py → services/ (extraction/ocr/portrait/pdf/translation/privacy) → infra/ & data/`), do not guess which layer breaks. Inspect or log whether inputs/env flags are **set** (never log CV content, candidate names, or raw filenames!):
+   layers (`Web UI (React/JSX) → frontend/src/api/client.js → Nginx (port 80 / SSE) → Starlette API (api/routes/) → core/pipeline.py → services/ (extraction/ocr/portrait/pdf/translation/privacy) → infra/ & data/`), do not guess which layer breaks. Inspect or log whether inputs/env flags are **set** (never log CV content, candidate names, or raw filenames!):
 
    ```powershell
    # PowerShell boundary check example (never log CV text or PII)
-   cd system
+   cd backend
    python -B -c "from infra import settings; print({'EXTRACTOR': settings.extractor_name(), 'TRANSLATOR': settings.translator_name(), 'OCR': settings.ocr_enabled(), 'MAX_PAGES': settings.max_cv_pages()})"
    ```
 
@@ -83,12 +83,12 @@ observed, not something you assumed.
 ## Phase 2: Pattern analysis
 
 1. **Find working code** in the same codebase that does something similar
-   (e.g., compare working `services/extraction/rules/` modules, `tests/test_api_contract.py`, or `web/src/test/`).
+   (e.g., compare working `services/extraction/rules/` modules, `tests/test_api_contract.py`, or `frontend/src/test/`).
 2. **Read the reference completely.** Read every line of the working pattern
    and `CLAUDE.md` before applying it. Skimming is how "I adapted it slightly" bugs are born.
 3. **List every difference** between the working and the broken case,
    however small. Do not assume "that can't matter".
-4. **Check dependencies:** env vars in `infra/settings.py`, `system/config/company.toml`,
+4. **Check dependencies:** env vars in `infra/settings.py`, `backend/config/company.toml`,
    `opencv-python-headless<5`, `tesseract` / `soffice` / Chromium availability,
    `data/models/` for CTranslate2, `RunStore` TTL/memory caps, and Nginx `client_max_body_size` / SSE buffering.
 
@@ -109,14 +109,14 @@ observed, not something you assumed.
 
 1. **Write a failing reproduction check first.** Write a minimal failing
    `pytest` test (build a synthetic PDF inline with PyMuPDF as `tests/test_cv_formats_regression.py` does; never real CV data)
-   or `vitest` test in `web/src/test/`. Watch it fail for the exact reason you expect.
+   or `vitest` test in `frontend/src/test/`. Watch it fail for the exact reason you expect.
 2. **Make one fix** that addresses the root cause. No "while I'm here"
    improvements, no bundled refactors.
    - **Never weaken privacy, logging, or resource limits as a "fix":** Do not bypass `mask_filename()`, `logging_setup.log_error()`, `EXTRACT_MAX_CONCURRENT`, `MAX_UPLOAD_MB`, or offline-only rules to silence errors — fix the underlying cause instead.
    - Keep 1-line Vietnamese `#`/`//` comments above functions/classes/components and Vietnamese UI/error messages intact.
 3. **Verify.** Confirm the reproduction check now passes, run:
-   - `cd system && ruff check && python -B -m pytest -q`
-   - `cd web && npm run lint && npm run test && npm run build`
+   - `cd backend && ruff check && python -B -m pytest -q`
+   - `cd frontend && npm run lint && npm run test && npm run build`
    - `docker compose up -d --build` (from repo root when ready)
    and verify the original symptom from Phase 1 is gone.
 4. **Clean up** temporary logging and one-off repro scripts from Phase 1/3.

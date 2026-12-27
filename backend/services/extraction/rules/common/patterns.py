@@ -1,4 +1,4 @@
-"""Mẫu ký tự (regex) và hàm chuẩn hoá chữ dùng khi lọc thông tin cá nhân — tách riêng khỏi personal.py.
+"""Mẫu ký tự (regex) và hàm chuẩn hoá chữ dùng khi lọc thông tin cá nhân — tách riêng khỏi structure/personal.py; có cả `label_of` (nhãn "X: nội dung") dùng chung cho structure/ và content/.
 
 Module này CHỈ làm việc với chuỗi: không biết `Identity`, không đọc bảng luật, không ghi log. Các hàm định dạng
 ký tự dùng chung (trim_edges, join_separators, tidy_after_cut, sentence_case, name_case) khai báo tập trung tại
@@ -25,6 +25,11 @@ ADDRESS = re.compile(
     r"(?:\b(?:số|so)\s*\d+|\d+[a-z]?/\d+|\bkp\s*\d+|\bp\.\s*\d|\bq\.\s*\d|\b(?:phường|phuong|quận|quan|huyện|huyen|"
     r"xã|thị trấn|thị xã|đường|duong|ngõ|ngách|hẻm|kiệt|tổ dân phố|khu phố|ấp|thôn|tỉnh|tp\.?|thành phố|"
     r"ward|district|street|st\.|road|province|city)\b)", re.IGNORECASE)
+# Địa chỉ nhà viết đủ: số nhà + tên đường viết hoa + ... + tỉnh/thành ("12/3 Lê Lợi, Quận 1, TP.HCM")
+HOME_ADDRESS = re.compile(
+    r"(?<![\w/.,])\d{1,4}[A-Za-z]?(?:/\d{1,4}[A-Za-z]?)*\s+(?:(?:Đường|đường)\s+)?(?:[A-ZÀ-ỸĐ][\w.]*\s+){1,5}?[A-ZÀ-ỸĐ][\w.]*,"
+    r"(?:\s*[\w.\s]{1,30},){0,4}\s*(?:TP\.?\s*|Thành\s+phố\s+|Tỉnh\s+)?(?:Hồ\s+Chí\s+Minh|Ho\s+Chi\s+Minh|HCM|Hà\s+Nội|Ha\s*noi|"
+    r"Đà\s+Nẵng|Da\s+Nang|Hải\s+Phòng|Hai\s+Phong|Cần\s+Thơ|Can\s+Tho|Đồng\s+Nai|Bình\s+Dương)(?:\s+City)?\b")
 ADDRESS_LABEL = re.compile(r"^(?:address|dia\s*chi|địa\s*chỉ)\s*:\s*", re.IGNORECASE)   # nhãn "Địa chỉ:" đầu chuỗi
 BIRTH_YEAR = re.compile(r"(19[4-9]\d|20[01]\d)")          # năm sinh hợp lệ (khớp VALID_BIRTH_YEAR_* của schema)
 DAY_MONTH = re.compile(r"\d{1,2}\s*[/.\-]\s*\d{1,2}")     # có ngày/tháng ("27/04", "27.04.2001") -> ngày sinh đầy đủ
@@ -59,3 +64,19 @@ def has_day_month(text: str) -> bool:
 # Số chữ cái trong chuỗi (bỏ số, dấu câu, khoảng trắng) — để biết phần còn lại có đáng giữ không
 def letter_count(text: str) -> int:
     return len(re.sub(r"[\W\d_]", "", text or ""))
+
+
+# Dòng "Nhãn: nội dung" (nhãn ngắn trước dấu hai chấm)
+_LABEL = re.compile(r"^\s*([^:：\t]{1,40}?)\s*[:：]\s*(.*)$")
+
+
+# Dòng dạng "Nhãn: nội dung" -> (nhãn, nội dung) nếu nhãn ngắn
+def label_of(text: str) -> tuple[str, str] | None:
+    """'Lĩnh vực: Bán lẻ' -> ('Lĩnh vực', 'Bán lẻ'). Bỏ qua link 'https://...' và giờ '10:30'."""
+    m = _LABEL.match(text or "")
+    if not m or re.search(r"https?$|\d$", m.group(1)):
+        return None
+    words = [w for w in m.group(1).split() if w not in ("/", "&", "|")]
+    if len(words) > 6:
+        return None
+    return m.group(1).strip(), m.group(2).strip()

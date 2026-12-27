@@ -1,9 +1,13 @@
 """Kiểm thử sửa lỗi dính chữ trong pdf_text và sót tiếng Anh khi dịch en -> vi trong nmt."""
+
 import pymupdf as fitz
 
 from core import pipeline
 from services.extraction import base as ext_base
-from services.extraction.rules import extractor, pdf_text, sections
+from services.extraction.rules import extractor
+from services.extraction.rules.reading import pdf_text
+from services.extraction.rules.reading.lines import strip_bullet
+from services.extraction.rules.structure import sections
 from services.pdf import labels, render
 from services.translation import nmt
 
@@ -233,10 +237,10 @@ def test_experience_without_dates_and_non_bold_headers():
 
 # Dấu "+" đầu dòng: "+ 3 năm..." là gạch đầu dòng; "+84 912...", "+945 033 001" là SĐT nên giữ nguyên dấu "+"
 def test_strip_bullet_plus_sign_number_vs_phone():
-    # Chạy _strip_bullet trên một dòng chữ, trả (có phải gạch đầu dòng, chữ còn lại)
+    # Chạy strip_bullet (reading/lines.py) trên một dòng chữ, trả (có phải gạch đầu dòng, chữ còn lại)
     def strip(text: str) -> tuple[bool, str]:
         ln = pdf_text.Line(text)
-        pdf_text._strip_bullet(ln)
+        strip_bullet(ln)
         return ln.bullet, ln.text
 
     assert strip("+ 3 năm kinh nghiệm bán hàng") == (True, "3 năm kinh nghiệm bán hàng")
@@ -515,7 +519,7 @@ def test_specific_section_titles_keep_their_meaning():
 
 # Năm nằm riêng một dòng phía trên nội dung được nối vào dòng sau; dấu "- " mô hình tự thêm bị bỏ
 def test_bare_year_bullet_and_model_added_dash():
-    from services.extraction.rules.content import _join_bare_years
+    from services.extraction.rules.content.dispatch import _join_bare_years
     assert _join_bare_years(["2025", "Nhân viên ưu tú", "2017 Top 50 Booker Club"]) == [
         "2025 Nhân viên ưu tú", "2017 Top 50 Booker Club"]
     assert _join_bare_years(["**2019 – 2021**", "Giải nhất"]) == ["**2019 – 2021** Giải nhất"]
@@ -539,7 +543,7 @@ def test_t5_source_rewrites_and_ordinals():
 
 # Mục gạch đầu dòng: hai ý dính nhau ".- " được tách, dòng chỉ là tên miền (dấu trang tạo CV) bị bỏ
 def test_bullets_split_inline_dash_and_drop_bare_domain():
-    from services.extraction.rules.content import _BARE_DOMAIN_RE, _INLINE_DASH_RE
+    from services.extraction.rules.content.dispatch import _BARE_DOMAIN_RE, _INLINE_DASH_RE
     assert _INLINE_DASH_RE.split("Học hỏi trong môi trường năng động.- Tìm kiếm cơ hội.") == [
         "Học hỏi trong môi trường năng động.", "Tìm kiếm cơ hội."]
     assert _INLINE_DASH_RE.split("GPA 3.1/4.0 - khá") == ["GPA 3.1/4.0 - khá"]
@@ -549,7 +553,8 @@ def test_bullets_split_inline_dash_and_drop_bare_domain():
 
 # Đang học ("2025 – nay", năm kết thúc trong tương lai) không lập ô trình độ "Cử nhân"; OCR "QUÁN TRỊ" -> "QUẢN TRỊ"
 def test_ongoing_study_has_no_degree_stat_and_ocr_pair_fix():
-    from services.extraction.rules import analysis, ocr
+    from services.extraction.rules import analysis
+    from services.extraction.rules.ocr import tesseract as ocr
     edu = lambda period: {"sections": [{"type": "education", "education": [
         {"title": "Quản trị kinh doanh", "detail": "Đại học Bách khoa", "period": period}]}]}
     assert analysis.highest_degree(edu("2025 – nay")) is None
@@ -617,7 +622,7 @@ def test_rating_and_leading_period_are_kept_and_abbreviations_expanded():
 
 # PDF: chữ HOA đầu span đứng hơi xa chữ thường do font ("K|inh") không bị tách thành "K inh"
 def test_kerned_capital_is_not_split():
-    from services.extraction.rules import pdf_text
+    from services.extraction.rules.reading import pdf_text
     chars = [{"c": c, "bbox": (x0, 0, x1, 10)} for c, x0, x1 in
              (("K", 0.0, 7.0), ("i", 7.4, 9.0), ("n", 9.0, 14.0), ("h", 14.0, 19.0))]
     assert pdf_text._span_text({"chars": chars, "size": 11.25}) == "Kinh"
@@ -625,8 +630,8 @@ def test_kerned_capital_is_not_split():
 
 # Mục còn ngoặc "(" chưa đóng: dòng sau dù trông như nhãn "Đức như:" vẫn nối vào mục đó
 def test_unclosed_parenthesis_continues_item():
-    from services.extraction.rules.content_base import logical_items
-    from services.extraction.rules.pdf_text import Line, Span
+    from services.extraction.rules.content.items import logical_items
+    from services.extraction.rules.reading.lines import Line, Span
     rows = ["• Quản lý khách hàng khu vực: ( Quận 3, 4, 5, Thủ", "Đức như: BV Bình Dân, BV Chợ Rẫy)", "• Phát triển 3 khách hàng mới"]
     lines = []
     for i, t in enumerate(rows):
@@ -727,3 +732,53 @@ def test_school_official_names_t_dates_and_singular_year():
 def test_t5_clean_drops_unknown_token_mark():
     from services.translation.nmt import _t5_clean
     assert _t5_clean("\u2047  Tôi đang tìm việc.", "I am looking for a job.", "vi") == "Tôi đang tìm việc."
+
+
+# CV 2 cột kiểu Canva: khối đầu bên phải rộng (cắt qua khe), nửa dưới cột trái là kinh nghiệm không tiêu đề, cột phải có HỌC VẤN + KỸ NĂNG + liên hệ
+def test_right_sidebar_two_column_without_left_heading_splits_cleanly():
+    import pymupdf as fitz
+
+    from services.extraction import base as ext_base
+    from services.extraction.rules import extractor
+
+    doc = fitz.open()
+    p = doc.new_page(width=595, height=842)
+    # Khối đầu bên phải rộng (x=280..560, cắt qua khe x~395)
+    p.insert_text((290, 60), "NGUYEN LE PHUONG MAU", fontname="hebo", fontsize=18)
+    p.insert_text((290, 85), "CONTENT MARKETING", fontname="heit", fontsize=11)
+    p.insert_text((285, 115), "Toi la Phuong Mau, sinh nam 2003 kha da nhiem va lanh tinh.", fontname="helv", fontsize=9.5)
+    p.insert_text((285, 130), "Trong cong viec toi thuong dam nhan vai tro truong nhom dan dat team.", fontname="helv", fontsize=9.5)
+
+    # Cột trái (x=25..375): các công việc KHÔNG có tiêu đề mục phía trên
+    p.insert_text((25, 220), "THUC TAP TAI TRUONG MAM NON QUOC TE BUSY BEES [2025]", fontname="hebo", fontsize=10)
+    p.insert_text((25, 236), "Chiu trach nhiem phan hoi khach hang tiem nang va chuyen thong tin.", fontname="helv", fontsize=9)
+    p.insert_text((25, 252), "Len y tuong bai viet, sang tao noi dung tren cac nen tang digital.", fontname="helv", fontsize=9)
+    p.insert_text((25, 280), "CONTENT CREATOR CONG TY CP ROOTCARE [2023 - 2025]", fontname="hebo", fontsize=10)
+    p.insert_text((25, 296), "Phat trien y tuong va sang tao noi dung mang thoi trang tren digital.", fontname="helv", fontsize=9)
+    p.insert_text((25, 312), "Tham gia san xuat, quay chup va de xuat cac chuong trinh khuyen mai.", fontname="helv", fontsize=9)
+
+    # Cột phải (x=415..570): HỌC VẤN, KỸ NĂNG và liên hệ
+    p.insert_text((415, 220), "HOC VAN", fontname="hebo", fontsize=11)
+    p.insert_text((415, 238), "Dai hoc Van hoa TPHCM", fontname="hebo", fontsize=9.5)
+    p.insert_text((415, 252), "2021 - 2025", fontname="helv", fontsize=9)
+    p.insert_text((415, 266), "Truyen thong Van hoa", fontname="helv", fontsize=9)
+    p.insert_text((415, 300), "KY NANG", fontname="hebo", fontsize=11)
+    p.insert_text((415, 318), "• Quan sat va hoc hoi", fontname="helv", fontsize=9)
+    p.insert_text((415, 334), "• Tu duy sang tao", fontname="helv", fontsize=9)
+    p.insert_text((415, 370), "0900000105", fontname="helv", fontsize=9)
+    p.insert_text((415, 385), "thanh.fake@example.com", fontname="helv", fontsize=9)
+
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    res = extractor.RulesExtractor().extract(ext_base.SourceDoc(pdf_bytes, "canva_2col.pdf"), None)
+    cv = res.cv
+    assert cv["full_name"] == "Nguyen Le Phuong Mau"
+    dumped = str(cv["sections"])
+    assert "0900000105" not in dumped and "thanh.fake@example.com" not in dumped
+    intro_sec = next((s for s in cv["sections"] if s["type"] == "text"), None)
+    exp_sec = next((s for s in cv["sections"] if s["title"] == "Kinh nghiệm làm việc"), None)
+    assert intro_sec is not None and exp_sec is not None
+    assert "THUC TAP" not in " ".join(intro_sec["paragraphs"])
+    assert "Dai hoc Van hoa TPHCM" not in str(exp_sec)
+

@@ -12,7 +12,7 @@ from functools import lru_cache
 
 from infra.settings import PROJECT_ROOT, company
 from infra.text_utils import term_key
-from services.extraction.rules import rulebook
+from services.extraction.rules.common import rulebook
 
 LABELS_FILE = PROJECT_ROOT / "config" / "pdf_labels.toml"
 

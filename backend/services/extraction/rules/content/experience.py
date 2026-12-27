@@ -3,9 +3,10 @@ import dataclasses
 import re
 from datetime import date
 
-from services.extraction.rules import dates, rulebook
-from services.extraction.rules.content_base import (
+from services.extraction.rules.common import dates, rulebook
+from services.extraction.rules.content.items import (
     GROUP_MARKS,
+    LONE_POINT,
     Built,
     Item,
     after_label,
@@ -17,8 +18,8 @@ from services.extraction.rules.content_base import (
     label_of,
     parts_of,
 )
-from services.extraction.rules.pdf_text import Line
-from services.extraction.rules.sections import RawSection
+from services.extraction.rules.reading.lines import Line, split_tabs
+from services.extraction.rules.structure.sections import RawSection
 
 # Regex phát hiện dòng mở đầu bằng chỉ số/ký hiệu (vd: "60%", "+15%", "x2") — loại khỏi anchor phụ
 _METRIC_LEAD = re.compile(r"^[\d+\-*/%<>≈~×]\s")
@@ -75,21 +76,75 @@ _DEPT = re.compile(r"^(?:bộ\s+phận|bo\s+phan|phòng\s+ban|department|dept\.?
 _LEGAL_ABBR_END = re.compile(r"\b(?:ltd|co|inc|corp|jsc|llc|plc|pte)\.$", re.IGNORECASE)
 _COMPOUND = re.compile(r"(?:owned|based|funded|invested|oriented|led|run)\b", re.IGNORECASE)
 _PAREN_YEAR = re.compile(r"\s*\(((?:\d{1,2}/)?(?:19|20)\d{2})\)\s*$")
-_LONE_POINT = re.compile(r"^\s*(?:T|Tháng\s*)?(?:\d{1,2}[/.])?(?:19|20)\d{2}\s*$", re.IGNORECASE)
 # Mốc chỉ ghi thời lượng thay cho năm trên cột mốc thời gian ("Hơn 7 năm", "Over 5 years")
 _LONE_DURATION = re.compile(r"^\s*(?:hơn|trên|over|more\s+than)?\s*\d{1,2}\s*\+?\s*(?:năm|years?)\+?\s*$", re.IGNORECASE)
+
+
+# Bảng cột khoá đã được `_mark_key_table` đánh dấu `_table_row` và `_table_col`:
+# chuẩn hoá mỗi hàng thành [dòng ngày, công ty (_head='company'), chức danh (_head='role'), *các ý].
+def key_table_lines(lines: list[Line]) -> list[Line] | None:
+    if not lines or not any(getattr(ln, "_table_row", None) is not None for ln in lines):
+        return None
+    role_words = rulebook.rules()["experience"]["role_words"]
+    out: list[Line] = []
+    rows: dict[tuple[int, int], list[Line]] = {}
+    for ln in lines:
+        r = getattr(ln, "_table_row", None)
+        if r is None:
+            out.append(ln)
+        else:
+            rows.setdefault((ln.page, r), []).append(ln)
+    if not rows:
+        return None
+    left_role_votes = 0
+    left_comp_votes = 0
+    for r_lines in rows.values():
+        left = [l for l in r_lines if getattr(l, "_table_col", -1) == 0]
+        p_idx = next((i for i, l in enumerate(left) if has_range(l.text)), None)
+        if p_idx is not None:
+            if left[:p_idx]:
+                left_role_votes += 1
+            elif left[p_idx + 1:]:
+                left_comp_votes += 1
+        if any(rulebook.contains_any(l.text, role_words) for l in left):
+            left_role_votes += 1
+    left_is_role = left_role_votes > left_comp_votes
+
+    for r_idx in sorted(rows):
+        r_lines = rows[r_idx]
+        left = [l for l in r_lines if getattr(l, "_table_col", -1) == 0]
+        right = [l for l in r_lines if getattr(l, "_table_col", -1) == 1]
+        p_idx = next((i for i, l in enumerate(left) if has_range(l.text)), None)
+        if p_idx is None:
+            out.extend(r_lines)
+            continue
+        period_ln = left[p_idx]
+        other_left = [l for i, l in enumerate(left) if i != p_idx]
+        body_lns = list(right)
+        head_right = [body_lns.pop(0)] if body_lns and not body_lns[0].bullet and len(body_lns[0].text.split()) <= 12 else []
+        comp_lns, role_lns = (head_right, other_left) if left_is_role else (other_left, head_right)
+
+        out.append(period_ln)
+        for kind, grp in (("company", comp_lns), ("role", role_lns)):
+            if grp:
+                text = re.sub(r"\s+", " ", " ".join(c.text.strip() for c in grp)).strip()
+                ln = Line(text, [], period_ln.x0, grp[0].y0, max(c.x1 for c in grp), grp[-1].y1,
+                          grp[0].page, grp[0].size, period_ln.col, False, period_ln.left, period_ln.right, True)
+                ln._head = kind
+                out.append(ln)
+        out.extend(body_lns)
+    return out
 
 
 # Kinh nghiệm xếp 2 cột con trong cột chính (trái: thời gian + công ty; phải: chức danh + gạch đầu dòng), OCR ghép
 # hai cột cùng hàng bằng tab -> đọc từng công việc: thời gian, công ty (gộp dòng ngắt), chức danh, rồi các ý.
 # Không phải bố cục này -> None
 def sub_column_lines(lines: list[Line]) -> list[Line] | None:
-    from services.extraction.rules.pdf_text import _split_tabs
 
-    if not lines:
+    if not lines or any(getattr(ln, "_table_row", None) is not None for ln in lines):
         return None
     base = min(ln.x0 for ln in lines)
-    rows = [_split_tabs(ln) for ln in lines]
+    rows = [split_tabs(ln) for ln in lines]
     # ranh giới cột con: lề trái của các dòng CHỈ nằm ở cột phải (ý tiếp nối / gạch đầu dòng), lệch hẳn lề mục
     right_x = sorted(r[0].x0 for r in rows if len(r) == 1 and r[0].x0 > base + 60)
     if len(right_x) < 3:
@@ -223,6 +278,19 @@ def _split_role_company(text: str) -> tuple[str, str] | None:
     return None
 
 
+_LEGAL_FORM = re.compile(r"(?:ltd|inc|llc|jsc|corp)\.?", re.IGNORECASE)      # "X CO., LTD": dấu phẩy nằm trong tên công ty
+
+
+# "Sales Manager, Alpha Bank" -> (chức danh, công ty): đúng một dấu phẩy, vế đầu có từ chức danh, vế sau có từ công ty
+def _split_role_comma(text: str) -> tuple[str, str] | None:
+    exp = rulebook.rules()["experience"]
+    left, sep, right = (x.strip() for x in text.partition(", "))
+    ok = (sep and left and right and "," not in right and not _LEGAL_FORM.fullmatch(right) and rulebook.contains_any(left, exp["role_words"])
+          and not rulebook.contains_any(left, exp["company_words"]) and rulebook.contains_any(right, exp["company_words"])
+          and not rulebook.contains_any(right, exp["role_words"]))
+    return (left, right) if ok else None
+
+
 # Một phần đầu công việc có vẻ là tên công ty không
 def _companyish(part: str, line: Line | None) -> bool:
     words = rulebook.rules()["experience"]["company_words"]
@@ -239,6 +307,8 @@ def assign_head(parts: list[tuple[str, Line]]) -> tuple[str, str, list[str]]:
     if "company" in kinds or "role" in kinds:                  # bố cục 2 cột con (sub_column_lines) đã định sẵn
         return kinds.get("company", ""), kinds.get("role", ""), [p for p, ln in parts if not getattr(ln, "_head", "")]
     if len(parts) == 1 and (split := _split_role_company(parts[0][0])):
+        return split[1], split[0], []
+    if len(parts) == 1 and (split := _split_role_comma(parts[0][0])):
         return split[1], split[0], []
     for k, (p, _ln) in enumerate(parts):
         lab = label_of(p)
@@ -290,6 +360,11 @@ def assign_head(parts: list[tuple[str, Line]]) -> tuple[str, str, list[str]]:
         if cand:
             comp = cand
             others = [p for p in others if p != cand]
+        elif (len(others) == 1 and rulebook.contains_any(role, role_words) and others[0][:1].isupper()
+              and len(others[0].split()) <= 10 and not label_of(others[0])
+              and not rulebook.contains_any(others[0], role_words)
+              and not rulebook.in_list(others[0], exp["non_company_words"])):
+            comp, others = others[0], []                       # tên công ty in nghiêng ngay dưới dòng chức danh
     lines_of = {q: ln for q, ln in parts}
     if (comp and role and lines_of.get(comp) is lines_of.get(role) and comp.isupper() and role.isupper()
             and len(role.split()) <= 3 and not rulebook.contains_any(role, role_words)
@@ -380,6 +455,21 @@ def _header_anchors(items: list[Item]) -> list[int]:
     return anchors
 
 
+# Dòng chức danh KHÔNG ghi ngày nhưng cùng kiểu chữ với mọi dòng mở việc có ngày ("Thực tập sinh Marketing" đậm cỡ 11 giữa
+# các dòng "Chức danh<Tab>ngày" đậm cỡ 11, thân bài cỡ 8): cũng mở một công việc
+def _undated_twins(items: list[Item], anchors: list[int]) -> set[int]:
+    exp = rulebook.rules()["experience"]
+    heads = [items[i].first for i in anchors if re.search(r"[^\W\d]{2}", cut_period(items[i].plain, date.today())[0])]
+    body = [it.first.size for i, it in enumerate(items) if i not in anchors and it.bullet]
+    if len(heads) != len(anchors) or not body or not all(h.bold and h.size >= max(body) * 1.15 for h in heads):
+        return set()
+    return {i for i, it in enumerate(items)
+            if i not in anchors and not it.bullet and it.first.bold and 1 <= it.words <= 12 and i + 1 < len(items)
+            and any(abs(it.first.size - h.size) <= 0.3 and abs(it.first.x0 - h.x0) <= 3 and h.upper == it.first.upper for h in heads)
+            and rulebook.contains_any(it.plain, exp["role_words"]) and not label_of(it.plain)
+            and not (i - 1 in anchors or i + 1 in anchors)}
+
+
 # Giai đoạn 1: chỉ số các dòng neo + mục có ghi khoảng thời gian không
 def _find_anchors(raw: RawSection, items: list[Item], today: date) -> tuple[list[int], bool]:
     """Ưu tiên: khoảng thời gian -> tên công ty -> dòng tiêu đề; sau đó thêm mốc phụ (năm đơn căn phải)."""
@@ -405,10 +495,14 @@ def _find_anchors(raw: RawSection, items: list[Item], today: date) -> tuple[list
     if anchors and has_dates:
         # dòng CHỈ ghi một mốc ("2024") cùng lề với các dòng khoảng thời gian: công việc chỉ ghi năm/tháng bắt đầu
         xs = [items[i].first.x0 for i in anchors if not cut_period(items[i].plain, today)[0].strip()]
+        # ... hoặc mốc đơn nằm ngay dưới dòng chức danh, cùng lề trái với dòng đó (khối công việc lệch lề vài pt)
         lone = [i for i, it in enumerate(items)
-                if i not in anchors and not it.bullet and (_LONE_POINT.match(it.plain) or _LONE_DURATION.match(it.plain))
-                and any(abs(it.first.x0 - x) <= 3 for x in xs)]
+                if i not in anchors and not it.bullet and (LONE_POINT.match(it.plain) or _LONE_DURATION.match(it.plain))
+                and (any(abs(it.first.x0 - x) <= 3 for x in xs)
+                     or (i > 0 and not items[i - 1].bullet and abs(it.first.x0 - items[i - 1].first.x0) <= 2))]
         anchors = sorted(set(anchors + lone))
+        if not is_projects:
+            anchors = sorted(set(anchors) | _undated_twins(items, anchors))
     if anchors:
         sec_anchors = [i for i, it in enumerate(items) if i not in anchors and _is_secondary_anchor(it, today)]
         if sec_anchors:
@@ -550,10 +644,12 @@ def _head_below(items: list[Item], head: list[int], a: int, nxt_anchor: int, has
         same_row_right = abs(it.first.y0 - items[a].first.y0) <= max(items[a].first.size * 0.7, 5.0) and it.first.x0 > items[a].first.x0
         # Tên công ty đầy đủ có thể dài ("Công ty Cổ Phần Phát triển Dịch vụ - Du lịch Bình An" = 13 từ)
         max_words = 16 if it_is_company else 12
+        # "<chức danh> tại <nơi làm>" dài 2 dòng: đếm từng vế, mỗi vế vẫn phải ngắn như một phần đầu
+        head_words = max(len(x.split()) for x, _ in _split_role_at(" ".join(it.plain.split()), it.first))
         it_lab = label_of(it.plain)
         role_label = bool(it_lab and it_lab[1] and label_in(it_lab[0], exp["role_labels"]))
         if (
-            it.bullet or it.words > max_words or (it_lab and not role_label)
+            it.bullet or head_words > max_words or (it_lab and not role_label)
             or (it.plain.endswith((":", ".", ";")) and not _LEGAL_ABBR_END.search(it.plain))
             or _table_label(it, exp["meta_labels"] + exp["group_labels"])     # "Project description ⇥ ...": thân việc
             or (not has_dates and (it.words > 12 or it.plain[:1].islower()))
@@ -664,7 +760,7 @@ def _split_head(items: list[Item], a: int, head: list[int], has_dates: bool,
             # Neo gộp nhiều dòng ("Roots Cafe  May 2026 - Sep 2026" / "Service Sub-leader"): dòng sau là phần riêng
             rest, p = cut_period(lines[0].text, today)
             rest = "\t".join([rest, *(ln.text for ln in lines[1:])])
-        elif i == a and has_dates and _LONE_POINT.match(text) and (pt := dates.parse_point(text)):
+        elif i == a and has_dates and LONE_POINT.match(text) and (pt := dates.parse_point(text)):
             rest, p = "", dates.Period(text.strip(), pt, pt, (0, len(text)), False, False)   # neo chỉ ghi "2024"
         elif i == a and has_dates and (m := _PAREN_YEAR.search(text)) and (pt := dates.parse_point(m.group(1))):
             rest, p = text[:m.start()], dates.Period(m.group(1), pt, pt, m.span(1), False, False)   # "CÔNG TY X (2024)"
@@ -714,6 +810,79 @@ def _split_head(items: list[Item], a: int, head: list[int], has_dates: bool,
         unit = role and any(role in items[h].plain and tail in items[h].plain for h in head)
         comp = f"{comp} - {tail}" if unit or f"{comp} - {tail}" in re.sub(r"\s+", " ", head_text) else f"{comp} {tail}"
     return comp, role, others, period
+
+
+# Ô bên phải trông như chức danh: viết hoa đầu, 1-4 từ, có từ >= 2 chữ cái ("grand opening.", "g" chỉ là mảnh câu bị cắt)
+def _is_role_cell(text: str) -> bool:
+    return text[:1].isupper() and len(text.split()) <= 4 and bool(re.search(r"[^\W\d_]{2}", text))
+
+
+# Mục dựng từ các dòng "nơi làm (năm)" đã đánh dấu sẵn (sections.headless_jobs): mỗi dòng mở một việc; chức danh là chữ
+# cùng hàng bên phải (của dòng mở việc hoặc của một dòng bên dưới), hoặc dòng ngắn không gạch đầu dòng ngay dưới có từ chỉ chức danh
+def _build_named_jobs(raw: RawSection, items: list[Item], today: date) -> Built:
+    role_words = rulebook.rules()["experience"]["role_words"]
+    built = Built({"type": "experience", "title": raw.title, "jobs": []})
+    starts = [i for i, it in enumerate(items) if getattr(it.first, "_job", None)]
+    for a, end in zip(starts, [*starts[1:], len(items)], strict=True):
+        name, years, role = items[a].first._job
+        period = dates.find_period(years, today)
+        if period is None and (pt := dates.parse_point(years)):
+            period = dates.Period(years, pt, pt, (0, len(years)), False, False)
+        body = a + 1
+        cell = None if role else next((k for k in range(body, end) if "\t" in items[k].text
+                                       and _is_role_cell(items[k].text.rsplit("\t", 1)[1].strip())), None)
+        if cell is not None:
+            # "Doanh số cao nhất<Tab>Chuyên viên kim cương": ô bên phải cùng hàng là chức danh, vế trái là việc đã làm
+            left, role = (x.strip() for x in items[cell].text.rsplit("\t", 1))
+            items[cell] = dataclasses.replace(items[cell], text=left, plain=left)
+        elif (not role and body < end and not items[body].bullet and items[body].words <= 4
+                and rulebook.contains_any(items[body].plain, role_words)):
+            role, body = items[body].plain, body + 1
+        _fill_body(_add_job(built, name, role, [], period), items[body:end])
+    return built
+
+
+# Neo dạng "<thời gian>: <chức danh> - <mảng> - <công ty>" hoặc "...: <chức danh>, <công ty>", đậm, có thể ngắt sang dòng
+# đậm ngay dưới -> (công ty, chức danh, thời gian). Vế cuối là công ty, mọi vế trước là chức danh; không chắc -> None
+def _dated_title(items: list[Item], a: int, head: list[int], today: date) -> tuple[str, str, dates.Period] | None:
+    exp = rulebook.rules()["experience"]
+    period = dates.find_period(items[a].plain, today)
+    if head not in ([a], [a, a + 1]) or not period or period.span[0] > 2 or not items[a].first.bold:
+        return None
+    text = items[a].plain[period.span[1]:]
+    if not re.match(r"\s*:\s*\S", text):
+        return None
+    if len(head) == 2:
+        last, nxt = items[a].lines[-1], items[a + 1].first
+        if not nxt.bold or nxt.page != last.page or nxt.y0 - last.y1 > last.size * 0.3:
+            return None
+        text = f"{text} {items[a + 1].plain}"
+    text = " ".join(text.split()).lstrip(": ")
+    m = re.match(r"^(.+),\s+(?!(?:ltd|inc|llc|jsc)\b)([^,]+(?:,\s*(?:ltd|inc|llc|jsc)\b\.?)?)$", text, re.IGNORECASE)
+    if not m or not rulebook.contains_any(m.group(2), exp["company_words"]):
+        m = re.match(r"^(.+\s[–—-]\s.+)\s[–—-]\s(.+)$", text)
+    if (not m or not rulebook.contains_any(re.split(r"\s[–—-]\s|,", m.group(1))[0], exp["role_words"])
+            or rulebook.contains_any(m.group(2), exp["role_words"])):
+        return None
+    return m.group(2).strip(), m.group(1).strip(), period
+
+
+# Phần đầu chỉ có tên công ty (có thể 2 dòng, có " - ") và ngay dưới là dòng "Chức vụ: X" -> (công ty, chức danh, chỗ bắt
+# đầu thân công việc). Mọi dòng đậm từ neo tới nhãn đều là tên công ty: không tách " - " thành chức danh. Không phải -> None
+def _labelled_role(items: list[Item], head: list[int], start: int, end: int, today: date) -> tuple[str, str, int] | None:
+    exp = rulebook.rules()["experience"]
+    k = next((i for i in range(start, min(start + 2, end)) if (lab := label_of(items[i].plain)) and lab[1]
+              and label_in(lab[0], exp["role_labels"])), None)
+    if k is None:
+        return None
+    names = [*head, *range(start, k)]
+    texts = [cut_period(items[i].plain, today)[0].strip() for i in names]
+    if (any(items[i].bullet or label_of(t) for i, t in zip(names, texts, strict=True))
+            or not all(items[i].first.bold for i in names[1:])
+            or not any(rulebook.contains_any(t, exp["company_words"]) for t in texts)
+            or any(rulebook.contains_any(t, exp["role_words"]) for t in texts)):
+        return None
+    return " ".join(t for t in texts if t), label_of(items[k].plain)[1], k + 1
 
 
 # Giai đoạn 3b: phần đầu này là vị trí con của công việc trước (thăng chức cùng công ty) hay một công việc mới
@@ -802,6 +971,8 @@ def _merge_date_only_projects(jobs: list[dict]) -> list[dict]:
 # Dựng mục kinh nghiệm: tách công việc, dòng phụ, nhóm việc, vị trí con
 def build_experience(raw: RawSection, items: list[Item], today: date) -> Built | None:
     """None nếu không thấy công việc nào (không có khoảng thời gian lẫn tên công ty)."""
+    if any(getattr(it.first, "_job", None) for it in items):
+        return _build_named_jobs(raw, items, today)
     anchors, has_dates = _find_anchors(raw, items, today)
     if not anchors:
         return None
@@ -814,7 +985,18 @@ def build_experience(raw: RawSection, items: list[Item], today: date) -> Built |
         end = heads[n + 1][1][0] if n + 1 < len(heads) else len(items)
         body_start = max(head) + 1                     # tính TRƯỚC khi bỏ dòng nối tiêu đề (giữ hành vi cũ)
         head = _join_wrapped_title(items, a, head, today)
-        comp, role, others, period = _split_head(items, a, head, has_dates, today)
+        labelled = None if is_projects else _labelled_role(items, head, body_start, end, today)
+        if labelled:
+            comp, role, body_start = labelled
+            others, period = [], cut_period(items[a].plain, today)[1] if has_dates else None
+        elif has_dates and not is_projects and (titled := _dated_title(items, a, head, today)):
+            comp, role, period = titled
+            others = []
+        else:
+            comp, role, others, period = _split_head(items, a, head, has_dates, today)
+            if is_projects and role and period is None and LONE_POINT.match(comp) and (pt := dates.parse_point(comp)):
+                # "Tên dự án<Tab>2024": năm là thời gian của dự án
+                comp, role, period = role, "", dates.Period(comp.strip(), pt, pt, (0, len(comp)), False, False)
         head_x = min(items[h].first.x0 for h in head)
         indented = job is not None and head_x > job_x + 8
         if _is_sub_role(job, items, a, head, comp, role, others, period, indented, is_projects, has_dates, today):
@@ -829,6 +1011,12 @@ def build_experience(raw: RawSection, items: list[Item], today: date) -> Built |
         built.section["jobs"] = _merge_date_only_projects(built.section["jobs"])
     return built
 
+# Gạch đầu dòng ngắn kết thúc bằng ':' là tên nhóm việc ("• Công việc phụ trách:", "• **Target (monthly):**")
+def _bullet_group(it: Item, nxt: Item | None) -> bool:
+    return (it.bullet and nxt is not None and it.plain.endswith(":") and it.words <= 6
+            and (it.first.bold or rulebook.in_list(it.plain, rulebook.rules()["experience"]["group_labels"])))
+
+
 # Đưa các ý thân công việc vào dòng phụ / nhóm việc / gạch đầu dòng
 def _fill_body(target: dict, body: list[Item]) -> None:
     exp = rulebook.rules()["experience"]
@@ -837,7 +1025,15 @@ def _fill_body(target: dict, body: list[Item]) -> None:
         if not re.search(r"[\w]", it.plain):
             continue
         nxt = body[k + 1] if k + 1 < len(body) else None
-        lab = label_of(it.plain) if not it.bullet else None
+        lab = label_of(it.plain)
+        if lab and it.bullet and not label_in(lab[0], exp["role_labels"] if not target.get("role") else []):
+            lab = None                                         # gạch đầu dòng: chỉ xét nhãn chức danh còn thiếu
+        if lab and lab[1] and label_in(lab[0], exp["body_labels"]):
+            if group is None:
+                group = {"title": None, "bullets": []}
+                target["groups"].append(group)
+            group["bullets"].append(after_label(it.text, lab[1]))
+            continue
         if lab and lab[1] and "role" in target and not target["role"] and label_in(lab[0], exp["role_labels"]):
             target["role"] = lab[1]
             continue
@@ -849,9 +1045,14 @@ def _fill_body(target: dict, body: list[Item]) -> None:
             label, value = lab
             target["meta"].append({"label": label, "text": after_label(it.text, value)})
             continue
-        if is_group_title(it, nxt) or (lab and not lab[1]):
+        if is_group_title(it, nxt) or (lab and not lab[1]) or _bullet_group(it, nxt):
             group = {"title": group_title(it), "bullets": []}
             target["groups"].append(group)
+            continue
+        # dòng in nghiêng không gạch đầu dòng ngay dưới tên công ty, trước các gạch đầu dòng: mô tả công ty/sản phẩm
+        if (group is None and not it.bullet and it.first.italic and it.words <= 15
+                and nxt is not None and nxt.bullet and "meta" in target):
+            target["meta"].append({"label": None, "text": it.text})
             continue
         if group is None:
             group = {"title": None, "bullets": []}

@@ -1,7 +1,7 @@
 # Đo tốc độ, RAM và xuất bảng đối chiếu để chấm chất lượng dịch máy vi -> en trên các hồ sơ JSON
 """Dùng để quyết định có dùng mô hình dịch này không (xem docs/dich-may-offline.md, mục "Kế hoạch thử nghiệm").
 
-    cd system
+    cd backend
     set PYTHONPATH=.                      (PowerShell: $env:PYTHONPATH='.')
     python scripts/benchmark_translation.py                                  # hồ sơ giả tests/fixtures/fake_candidate.json
     python scripts/benchmark_translation.py data/benchmark/*.json --dump data/benchmark/review.tsv
@@ -18,8 +18,8 @@ import sys
 import time
 from pathlib import Path
 
-SYSTEM_DIR = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(SYSTEM_DIR))
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BACKEND_DIR))
 
 from services.translation import nmt
 
@@ -55,9 +55,9 @@ def main() -> int:
     parser.add_argument("--dump", help="ghi bảng đối chiếu TSV để chấm chất lượng (chứa nội dung CV: đặt trong data/)")
     args = parser.parse_args()
 
-    files = [Path(f) for f in args.files] or [SYSTEM_DIR / "tests" / "fixtures" / "fake_candidate.json"]
+    files = [Path(f) for f in args.files] or [BACKEND_DIR / "tests" / "fixtures" / "fake_candidate.json"]
     if not nmt.is_available():
-        print("Dịch máy chưa sẵn sàng: thiếu mô hình (TRANSLATE_MODEL_DIR) hoặc thư viện ctranslate2/sentencepiece.", file=sys.stderr)
+        print("Dịch máy chưa sẵn sàng: thiếu mô hình EnViT5 (TRANSLATE_T5_MODEL_DIR) hoặc thư viện ctranslate2/sentencepiece.", file=sys.stderr)
         return 2
 
     before = rss_mb()

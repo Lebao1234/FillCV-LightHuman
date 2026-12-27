@@ -20,7 +20,7 @@ from pathlib import Path
 
 from infra import settings
 from infra.logging_setup import log_error
-from services.extraction.rules import rulebook
+from services.extraction.rules.common import rulebook
 
 log = logging.getLogger(__name__)
 

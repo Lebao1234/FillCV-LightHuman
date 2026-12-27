@@ -20,17 +20,17 @@ nginx/
 **/.coverage
 
 # Web node_modules và dist máy cục bộ (sẽ được cài và build sạch trong Docker stage 1)
-web/node_modules/
-web/dist/
+frontend/node_modules/
+frontend/dist/
 
 # Tài liệu, test backend, file chỉ dùng khi phát triển
 docs/
 README.md
 CLAUDE.md
-system/tests/
-system/requirements-dev.txt
-system/.coveragerc
-system/pytest.ini
+backend/tests/
+backend/requirements-dev.txt
+backend/.coveragerc
+backend/pytest.ini
 
 # Docker files
 Dockerfile

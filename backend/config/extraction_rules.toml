@@ -2,7 +2,7 @@
 # Mọi từ khoá viết KHÔNG DẤU, chữ thường (bộ đọc bỏ dấu + hạ chữ trước khi so khớp). Không ghi dữ liệu ứng viên.
 # Đổi file này -> phiên bản bộ đọc (metadata PDF) đổi theo mã băm.
 
-version = "8"   # 8: bậc học chỉ nhận cụm rõ nghĩa (không còn "master"/"intermediate"/"doctor" đơn lẻ), đếm doanh nghiệp
+version = "10"  # 10: từ đi kèm tiêu đề (heading_extra), chức danh "quản lý" không quản lý người, nhãn "Mô tả"; 9: "Kỹ sư" là bậc học riêng (khác "Cử nhân"), nhãn "(tiếp theo)" cuối trang; 8: bậc học chỉ nhận cụm rõ nghĩa (không còn "master"/"intermediate"/"doctor" đơn lẻ), đếm doanh nghiệp
                 #    theo school_only_words, sinh viên chưa tốt nghiệp, kinh nghiệm bóc đơn giản (bullet_company_starts)
                 #    tên mục Giới thiệu / Mục tiêu in hoa trong [intro_titles]
                 #    học vấn: tên trường xuống dòng (wrap_end_words), thành tích gạch đầu dòng là ghi chú (note_words)
@@ -21,12 +21,18 @@ version = "8"   # 8: bậc học chỉ nhận cụm rõ nghĩa (không còn "mas
 summary = ["GIỚI THIỆU BẢN THÂN", "SUMMARY"]
 objective = ["MỤC TIÊU NGHỀ NGHIỆP", "CAREER OBJECTIVE"]
 
+# Từ đi kèm một tiêu đề đã biết ("Kỹ năng" + "bản thân", "Personal" + "achievements"): dòng kiểu chữ
+# tiêu đề mà bỏ các từ này đi thì khớp bảng dưới -> vẫn là tiêu đề đó
+[heading_extra]
+after = ["cua ban than", "ban than", "cua toi", "ca nhan", "da co", "da dat duoc"]
+before = ["personal", "my", "other", "mot so", "cac"]
+
 [headings.summary]
 # Giới thiệu bản thân (mô tả mình là ai). Mục tiêu nghề nghiệp là mục riêng ([headings.objective]), không gộp chung
 type = "text"
 vi = ["gioi thieu ban than", "gioi thieu", "tom tat", "tom tat ban than", "tong quan", "ve toi", "thong tin chung",
       "tom tat nang luc", "tom tat kinh nghiem", "tom tat ho so", "gioi thieu chung", "tong quan ban than",
-      "gioi thieu ve ban than", "gioi thieu ngan", "gioi thieu chung ve ban than"]
+      "gioi thieu ve ban than", "gioi thieu ngan", "gioi thieu chung ve ban than", "doi net ve ban than", "vai net ve ban than", "doi net ve toi", "thong tin ve toi"]
 en = ["summary", "professional summary", "profile", "about me", "about", "career summary", "personal profile",
       "executive summary", "career profile", "professional profile", "overview", "professional overview",
       "profile summary", "personal summary", "personal statement", "biography", "bio", "who i am", "introduction"]
@@ -60,7 +66,7 @@ vi = ["ky nang", "ky nang chuyen mon", "ky nang mem", "cac ky nang", "ky nang la
       "ky nang khac", "ky nang ca nhan", "nang luc (ksa)", "ky nang nghiep vu", "ky nang nghe nghiep",
       "ky nang va kien thuc", "kien thuc va ky nang", "chuyen mon va ky nang", "ky nang chinh",
       "ky nang noi bat", "bo ky nang", "ky nang chuyen mon & ky nang mem", "ky nang chuyen mon va ky nang mem",
-      "ky nang va so thich", "ki nang", "ki nang mem", "ki nang chuyen mon"]
+      "ky nang va so thich", "ki nang", "ki nang mem", "ki nang chuyen mon", "ky nang lien quan"]
 en = ["skills", "skill", "top skills", "key skills", "soft skills", "personal skills", "professional skills", "skills and tools",
       "skills and competencies", "technical and soft skills", "areas of expertise", "key competencies",
       "key competencies & skills", "core competencies & skills", "technical competencies", "hard skills",
@@ -97,7 +103,7 @@ en = ["work experience", "experience", "employment history", "professional exper
 
 [headings.projects]
 type = "auto"
-vi = ["du an", "du an tieu bieu", "du an da tham gia", "du an da thuc hien", "du an ca nhan", "du an noi bat",
+vi = ["du an nhom", "du an", "du an tieu bieu", "du an da tham gia", "du an da thuc hien", "du an ca nhan", "du an noi bat",
       "du an thuc te", "du an tieu bieu da tham gia", "cac du an", "cac du an da tham gia", "san pham da lam"]
 en = ["projects", "key projects", "project experience", "featured projects", "personal projects",
       "selected projects", "case studies", "project portfolio", "portfolio"]
@@ -228,6 +234,8 @@ ignore = ["nganh nghe", "career", "linh vuc", "cap bac hien tai", "current level
 # Nhãn khối chữ ký cuối CV ("Ứng viên" / "Người viết đơn" rồi họ tên) -> bỏ cả nhãn lẫn dòng họ tên
 signature = ["ung vien", "nguoi viet don", "nguoi lam don", "nguoi khai", "ky ten", "chu ky", "ky va ghi ro ho ten",
              "applicant", "candidate", "signature", "yours sincerely", "sincerely"]
+# Ghi chú ngắt trang cuối dòng ("Công ty Mẫu (tiếp theo)"): dòng chỉ báo nội dung trang trước còn tiếp -> bỏ cả dòng
+continued = ["tiep theo", "tiep", "con tiep", "continued", "cont", "contd", "cont d"]
 
 # Tên loại ghi vào model_notes.removed (không ghi nội dung)
 [removed_kind]
@@ -327,6 +335,11 @@ non_company_words = ["ha noi", "ho chi minh", "tp ho chi minh", "tp hcm", "tphcm
                      "toan thoi gian", "ban thoi gian", "full time", "full-time", "part time", "part-time",
                      "remote", "hybrid", "onsite", "on-site", "thu viec", "chinh thuc"]
 # Có trong chức danh -> vị trí quản lý (dùng cho lưu ý tuyển dụng)
+# Chức danh có chữ "quản lý/manager" nhưng không quản lý người -> không tính vào số năm quản lý
+not_manager_words = ["relationship manager", "account manager", "quan ly media", "quan ly fanpage", "quan ly kenh",
+                     "quan ly page", "quan ly noi dung", "quan ly don hang"]
+# Nhãn mở đầu phần việc đã làm ("Mô tả: Thực hiện ..."): bỏ nhãn, giữ nội dung thành một ý
+body_labels = ["mo ta", "description"]
 manager_words = ["truong phong", "pho truong phong", "pho phong", "truong nhom", "truong bo phan", "giam doc",
                  "pho giam doc", "tong giam doc", "giam doc dieu hanh", "quan ly", "ke toan truong", "giam sat",
                  "to truong", "quan doc", "pho quan doc", "truong ca",
@@ -337,7 +350,7 @@ manager_words = ["truong phong", "pho truong phong", "pho phong", "truong nhom",
 role_words = ["agent", "real estate agent", "sales agent", "admin", "ke toan", "ke toan vien", "ke toan tong hop", "ke toan thue", "ke toan cong no", "ke toan kho",
               "ke toan noi bo", "nhan vien", "chuyen vien", "truong", "pho", "giam doc", "quan ly", "quan li",
               "tro ly", "thuc tap", "thu ky", "ky su", "lap trinh", "lap trinh vien", "kiem toan", "thu quy",
-              "giao vien", "giang vien", "tro giang", "hoc vu", "tu van", "tu van vien", "dieu phoi", "dai dien",
+              "giao vien", "giang vien", "tro giang", "gia su", "hoc vu", "tu van", "tu van vien", "dieu phoi", "dai dien",
               "nha sang lap", "sang lap", "cong tac vien", "ctv", "co-founder", "founder",
               "hanh chinh", "nhan su", "hanh chinh nhan su", "nhan su tong hop", "tuyen dung", "le tan", "van thu",
               "trinh duoc vien", "duoc si", "duoc sy", "bac si", "nha si", "dieu duong", "ky thuat", "ky thuat vien",
@@ -351,8 +364,8 @@ role_words = ["agent", "real estate agent", "sales agent", "admin", "ke toan", "
               "project manager", "business analyst", "data analyst", "data engineer", "data scientist",
               "ui", "ux", "ui/ux", "frontend", "backend", "fullstack", "full stack", "full-stack", "mobile",
               "sysadmin", "system admin", "network engineer", "solution architect", "it support", "technical support", "tech support", "customer support", "support specialist", "helpdesk",
-              "analyst", "consultant", "advisor", "pharmacist", "nurse", "doctor", "technician", "cashier",
-              "merchandiser", "promoter", "recruiter", "trainer", "lecturer", "architect", "planner", "cook", "teacher",
+              "analyst", "consultant", "banker", "advisor", "pharmacist", "nurse", "doctor", "technician", "cashier",
+              "merchandiser", "promoter", "recruiter", "trainer", "captain", "lecturer", "architect", "planner", "cook", "teacher",
               "tutor", "tour guide", "tour leader",
               "moderator", "creator", "streamer", "host", "kol", "koc", "freelancer", "excecutive",
               "copywriter", "editor", "media", "seo", "sem", "content", "digital marketing", "performance marketing",
@@ -379,8 +392,10 @@ degree_levels = [
   ["Chứng chỉ", ["chung chi", "certificate", "certification"], "Certificate"],
   ["Trung cấp", ["trung cap", "trung cap chuyen nghiep", "trung cap nghe", "vocational"], "Vocational"],
   ["Cao đẳng", ["cao dang", "college", "associate degree", "associate of", "advanced diploma"], "Associate"],
-  ["Cử nhân", ["cu nhan", "cu nhan tai nang", "bachelor", "dai hoc", "university", "ky su", "bachelor of engineering",
-               "bac si", "duoc si", "kien truc su", "undergraduate", "bba", "bsc", "beng", "llb"], "Bachelor"],
+  ["Cử nhân", ["cu nhan", "cu nhan tai nang", "bachelor", "dai hoc", "university",
+               "bac si", "duoc si", "kien truc su", "undergraduate", "bba", "bsc", "llb"], "Bachelor"],
+  # Kỹ sư là văn bằng riêng (khác Cử nhân); đứng sau Cử nhân để "Bachelor of Engineering" ra "Kỹ sư"
+  ["Kỹ sư", ["ky su", "bang ky su", "bachelor of engineering", "beng", "b.eng"], "Bachelor of Engineering"],
   ["Thạc sĩ", ["thac si", "thac sy", "master of", "master's", "masters", "master degree", "mba", "msc",
                "postgraduate"], "Master"],
   ["Tiến sĩ", ["tien si", "tien sy", "phd", "ph.d", "doctor of philosophy", "doctorate", "doctoral"], "PhD"],

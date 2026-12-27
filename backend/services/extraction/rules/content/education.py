@@ -3,9 +3,9 @@ import re
 from datetime import date
 
 from infra.text_utils import tidy_inline
-from services.extraction.rules import dates, rulebook
-from services.extraction.rules.content_base import Built, Item, cut_period, label_in, label_of
-from services.extraction.rules.sections import RawSection
+from services.extraction.rules.common import dates, rulebook
+from services.extraction.rules.content.items import Built, Item, cut_period, label_in, label_of
+from services.extraction.rules.structure.sections import RawSection
 
 # Dòng kết thúc bằng năm ("... 2024", "... (2024)")
 _ENDS_YEAR = re.compile(r"(?:19|20)\d{2}\)?\s*$")
@@ -15,6 +15,12 @@ _EDU_NOTE_RE = re.compile(
     r"hoan\s+thanh|honors?|awards?|scholarship|classification|grade|distinction|merit)\b",
     re.IGNORECASE,
 )
+
+
+# Dòng ghi đang học năm mấy ở trường nào ("Năm 2 ĐH X", "Sinh viên năm cuối Đại học Y")
+_STUDYING = re.compile(r"^\s*(?:sinh\s+viên\s+)?năm\s+(?:\d|nhất|hai|ba|tư|cuối)\s+(?:đh|đại\s+học|cđ|cao\s+đẳng|trường|học\s+viện)\b",
+                       re.IGNORECASE)
+_PIPE_PAREN = re.compile(r"\s*\|\s*(?=\))|\|\s*(?=\()")         # "|( BẢO LƯU|)": gạch đứng sát ngoặc chỉ để trang trí
 
 
 # Nhãn trong mục học vấn -> (loại degree | major | school, nhãn, nội dung)
@@ -55,7 +61,7 @@ def _split_at(text: str) -> tuple[str, str | None]:
 def _edu_parts(text: str) -> list[str]:
     edu = rulebook.rules()["education"]
     out: list[str] = []
-    for chunk in re.split(r"\s*(?:\t+|\s\|\s|\||·|•)\s*", text or ""):
+    for chunk in re.split(r"\s*(?:\t+|\s\|\s|\||·|•)\s*", _PIPE_PAREN.sub("", text or "")):
         chunk = chunk.strip(" ,;:")
         if not chunk:
             continue
@@ -251,6 +257,10 @@ def build_education(raw: RawSection, items: list[Item], today: date) -> Built:
     notes: dict[int, list[str]] = {}                       # gạch đầu dòng thành tích dưới văn bằng (theo số thứ tự mục)
     edu = rulebook.rules()["education"]
     for it in items:
+        # "Tốt nghiệp THPT 2018" / "Năm 2 ĐH X (bảo lưu)": đang học ở trường khác là một mục riêng
+        if entries and not it.bullet and _STUDYING.match(it.plain):
+            entries.append([it])
+            continue
         it_period = dates.find_period(it.plain, today)
         # Gạch đầu dòng thành tích/hoạt động nằm DƯỚI một văn bằng có dòng đầu không gạch ("2021 - 2024" /
         # "Thanh Loc High School" / "• First place - English competition (2022)") là ghi chú của văn bằng đó

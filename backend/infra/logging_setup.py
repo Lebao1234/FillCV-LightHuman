@@ -23,7 +23,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 _ROOT = Path(__file__).resolve().parent.parent
-_REPO_ROOT = _ROOT.parent if (_ROOT.parent / "system").exists() else _ROOT
+_REPO_ROOT = _ROOT.parent if (_ROOT.parent / "backend").exists() else _ROOT
 DEFAULT_LOG_DIR = _REPO_ROOT / "data" / "logs"   # gốc dự án / data / logs
 LOG_FILE_MAX_BYTES = int(os.getenv("LOG_MAX_BYTES") or 1_000_000)   # ~1 MB mỗi file
 LOG_BACKUP_COUNT = int(os.getenv("LOG_BACKUP_COUNT") or 5)          # giữ app.log.1 … app.log.5

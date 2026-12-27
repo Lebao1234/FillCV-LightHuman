@@ -6,8 +6,10 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
-from services.extraction.rules import content, ocr, personal, sections
-from services.extraction.rules.pdf_text import Line, Span
+from services.extraction.rules.content import dispatch as content
+from services.extraction.rules.ocr import tesseract as ocr
+from services.extraction.rules.reading.lines import Line, Span
+from services.extraction.rules.structure import personal, sections
 
 
 # Một từ OCR giả (toạ độ điểm ảnh) thuộc dòng (block, par, line) của lượt đọc `pass_no`
@@ -204,13 +206,12 @@ def test_mid_tone_heading_pill_detected():
 def test_line_ocr_gets_own_deadline_after_tesseract(monkeypatch):
     import pytest
 
-    from services.extraction.rules import line_ocr
-
+    from services.extraction.rules.ocr import line_ocr
     clock = [1000.0]
     got = {}
 
     # Tesseract giả: tốn 55 giây đồng hồ giả, trả các từ tiếng Việt
-    def fake_regions(img, boxes, deadline):
+    def fake_regions(img, boxes, deadline, color=None):
         got["tess_deadline"] = deadline
         clock[0] += 55
         return [_word(t, 10 + 80 * i, 10, 70) for i, t in enumerate(["Kinh", "nghiệm", "làm", "việc", "tại", "Hà", "Nội"])], None
@@ -320,8 +321,7 @@ def _tl_line(year, rest, y, size=8.0):
 
 # Phần A: cột năm dính cùng hàng nội dung (OCR) được tách, 2 năm liền nhau thành khoảng, "HƠN"/"7 NĂM" thành thời lượng
 def test_ocr_timeline_years_lifted_into_periods():
-    from services.extraction.rules import timeline
-
+    from services.extraction.rules.reading import timeline
     raw = [
         _tl_line("2023", "CÔNG TY ALPHA", 100),
         _tl_line("2025", "QUẢN LÝ ĐIỀU HÀNH", 112),
@@ -342,16 +342,15 @@ def test_ocr_timeline_years_lifted_into_periods():
 
 # Phần A (ca không kích hoạt): chỉ 2 dòng có năm ở ô đầu thì không phải cột mốc thời gian -> giữ nguyên
 def test_few_year_cells_not_split():
-    from services.extraction.rules import timeline
-
+    from services.extraction.rules.reading import timeline
     raw = [_tl_line("2023", "CÔNG TY ALPHA", 100), _tl_line("2024", "CÔNG TY BETA", 200)]
     assert [ln.text for ln in timeline.lift_timeline_dates(raw)] == ["2023\tCÔNG TY ALPHA", "2024\tCÔNG TY BETA"]
 
 
 # Phần B: vai trò con không tên được gộp về công việc của nó kèm cảnh báo; công việc khác giữ nguyên
 def test_unnamed_sub_role_folded_into_its_job():
-    from services.extraction.rules import content
-    from services.extraction.rules.content_base import Built
+    from services.extraction.rules.content import dispatch as content
+    from services.extraction.rules.content.items import Built
 
     jobs = [
         {"company": "Công ty A", "role": "Thực tập sinh", "groups": [{"title": None, "bullets": ["Viết bài"]}],
@@ -416,8 +415,7 @@ def _paint_word(img, text, x, y, color, scale=1.2):
 
 # Màu chữ: tiêu đề hồng là màu nổi bật; thân bài đen, chữ xám nhạt, chữ trắng trên ô màu đậm thì không
 def test_accent_words_by_ink_color():
-    from services.extraction.rules import ocr_color
-
+    from services.extraction.rules.ocr import color as ocr_color
     img = np.full((900, 1200, 3), 255, np.uint8)
     words = [_paint_word(img, "Education", 40, 60, (230, 90, 170))]
     for k in range(8):                                               # thân bài đen chiếm đa số ký tự
@@ -434,8 +432,7 @@ def test_accent_words_by_ink_color():
 
 # Một link xanh lẻ trong câu không làm cả dòng thành màu nổi bật; dòng toàn chữ màu thì có
 def test_accent_share_needs_most_of_line():
-    from services.extraction.rules import ocr_color
-
+    from services.extraction.rules.ocr import color as ocr_color
     sentence = [{"text": "Portfolio", "accent": False}, {"text": "at", "accent": False},
                 {"text": "example.com", "accent": True}, {"text": "and", "accent": False},
                 {"text": "LinkedIn", "accent": False}, {"text": "profile", "accent": False}]
@@ -463,3 +460,100 @@ def test_accent_headings_kept_and_body_lines_not_new_sections():
     ]
     _, raws = sections.split_sections(lines)
     assert [r.title for r in raws] == ["Education", "Achievements", "Tools", "Extracurricular Activities"]
+
+
+# Thanh bên màu xanh dương trung bình có ảnh chân dung sáng ở trên (tỉ lệ nền màu giảm còn ~65%) vẫn phải nhận ra để đảo màu OCR
+def test_dark_panels_detects_colored_sidebar_with_bright_portrait():
+    import numpy as np
+
+    from services.extraction.rules.ocr import tesseract
+
+    gray = np.full((800, 600), 255, dtype=np.uint8)
+    gray[:, :210] = 105                                     # thanh bên màu xanh dương trung bình (xám ~105 > PANEL_DARK_LEVEL)
+    gray[30:210, 30:180] = 225                              # ảnh chân dung sáng chiếm phần trên thanh bên
+    gray[260:280, 25:185] = 250                             # chữ trắng trên thanh bên
+    gray[310:325, 25:175] = 250
+    boxes = tesseract._dark_panels(gray)
+    assert any(x1 <= 225 and y1 - y0 >= 500 for x0, y0, x1, y1 in boxes)
+
+
+# Biểu tượng (huy chương) OCR đọc thành MỘT chữ cái đứng riêng một dòng, cao vống so với chữ của trang: bỏ;
+# chữ cái/số đơn cỡ thường, hay chữ cái cao nhưng đứng chung dòng với chữ khác thì giữ
+def test_lone_tall_letter_is_dropped_as_icon():
+    words = [_word("Chứng", 200, 745, 90, line=1), _word("chỉ", 300, 745, 40, line=1), _word("B2", 350, 745, 30, line=1),
+             _word("Ñ", 100, 730, 60, h=110, conf=90.0, line=2),
+             _word("A", 100, 900, 20, h=30, line=3),
+             _word("Q", 100, 1000, 60, h=110, line=4), _word("Lead", 180, 1000, 90, line=4)]
+    kept = [w["text"] for w in ocr._drop_icon_letters(words)]
+    assert kept == ["Chứng", "chỉ", "B2", "A", "Q", "Lead"]
+
+    # Họ tên cỡ lớn xuống dòng còn đúng một chữ: có dòng chữ lớn ngay trên thì là chữ thật, giữ lại
+    name = [_word("NGUYỄN", 100, 100, 300, h=90, line=1), _word("NHƯ", 420, 100, 150, h=90, line=1),
+            _word("Ý", 100, 205, 40, h=100, line=2), _word("Chuyên", 100, 400, 90, line=3), _word("viên", 200, 400, 60, line=3),
+            _word("kinh", 270, 400, 60, line=3), _word("doanh", 340, 400, 90, line=3)]
+    assert "Ý" in [w["text"] for w in ocr._drop_icon_letters(name)]
+
+
+# Thanh bên nền màu trung bình đọc yếu (quầng nền làm nhoè chữ): đọc lại bản chỉ đảo màu từ ảnh màu, nhận khi tốt hơn
+# hẳn và dán bản đó vào ảnh trang (để bước đọc lại từng dòng cắt đúng ảnh); thanh bên đọc tốt thì không đọc lại
+def test_weak_sidebar_is_reread_from_plain_inverted_colour(monkeypatch):
+    img = Image.new("L", (1000, 1400), 200)
+    color = np.zeros((1400, 1000, 3), np.uint8)
+    color[:, :400] = (40, 110, 170)                                    # thanh bên xanh dương
+    box = (0, 0, 400, 1400)
+    calls = []
+
+    # Giả Tesseract: phần còn lại của trang luôn đọc tốt; thanh bên đọc kém trên ảnh đã làm phẳng, tốt trên bản đảo màu
+    def fake_read(im, deadline, page_w=None, langs=None, recover=True, english=None):
+        calls.append(im.size)
+        if im.size == (1000, 1400):
+            return [_word("Kinh", 600, 50, 80)], False
+        plain = np.asarray(im)[ocr.BORDER + 5, ocr.BORDER + 5] == 255 - 40
+        n_good, n_bad = (30, 0) if plain else (sure, 8)
+        return [_word(f"w{k}", 40, 40 * k, 50, conf=95.0, line=k) for k in range(n_good)] + \
+               [_word("x", 40, 40 * k, 20, conf=20.0, line=k + 100) for k in range(n_bad)], False
+
+    monkeypatch.setattr(ocr, "_read_page", fake_read)
+    monkeypatch.setattr(ocr, "_mask_pictures", lambda crop, page_w: crop)
+    for sure, expect_reread in ((3, True), (40, False)):
+        calls.clear()
+        page = img.copy()
+        words, gutter = ocr._read_regions(page, [box], None, color=color)
+        side = [w for w in words if w.get("region") == 1]
+        assert (len(calls) == 3) is expect_reread
+        if expect_reread:
+            assert len(side) == 30 and page.getpixel((10, 10)) == 255 - 40     # bản đảo màu đã dán vào ảnh trang
+        else:
+            assert len(side) == 48 and page.getpixel((10, 10)) == 200
+        assert gutter == 400.0
+
+
+# Lượt đọc lại thanh bên là dự phòng: sắp hết hạn chót thì không đọc lại; đọc lại mà hết giờ thì giữ lượt đọc đầu,
+# không để lỗi "quá lâu" làm cả CV rơi về nhập tay
+def test_weak_sidebar_reread_never_breaks_the_page(monkeypatch):
+    import time
+
+    img = Image.new("L", (1000, 1400), 200)
+    color = np.zeros((1400, 1000, 3), np.uint8)
+    color[:, :400] = (40, 110, 170)
+    calls = []
+
+    # Giả Tesseract: thanh bên đọc yếu; lượt đọc lại (bản đảo màu) thì hết giờ
+    def fake_read(im, deadline, page_w=None, langs=None, recover=True, english=None):
+        calls.append(deadline)
+        if im.size == (1000, 1400):
+            return [_word("Kinh", 600, 50, 80)], False
+        if np.asarray(im)[ocr.BORDER + 5, ocr.BORDER + 5] == 255 - 40:
+            raise ocr.TextQualityError(ocr.TIMEOUT_MESSAGE)
+        return [_word("w", 40, 40, 50, conf=95.0)] + [_word("x", 40, 80, 20, conf=20.0, line=2)], False
+
+    monkeypatch.setattr(ocr, "_read_page", fake_read)
+    monkeypatch.setattr(ocr, "_mask_pictures", lambda crop, page_w: crop)
+    words, _gutter = ocr._read_regions(img.copy(), [(0, 0, 400, 1400)], time.monotonic() + 60, color=color)
+    assert len(calls) == 3 and calls[2] < calls[1]                    # lượt đọc lại có hạn riêng, ngắn hơn
+    assert [w["text"] for w in words if w.get("region") == 1] == ["w", "x"]
+
+    calls.clear()
+    ocr._read_regions(img.copy(), [(0, 0, 400, 1400)], time.monotonic() + 3, color=color)
+    assert len(calls) == 2                                             # còn 3 giây: không đọc lại
+

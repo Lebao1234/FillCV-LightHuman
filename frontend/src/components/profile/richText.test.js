@@ -1,36 +1,22 @@
 import { describe, expect, it } from 'vitest'
-import { clearMarks, stripMarks, toggleMark } from './richText.js'
-
-// Vùng chọn [đầu, cuối) của `word` trong `value`
-const sel = (value, word) => [value.indexOf(word), value.indexOf(word) + word.length]
+import { htmlToMarks, marksToHtml } from './richText.js'
 
 describe('richText: thanh định dạng ô soạn thảo', () => {
-  it('bật/tắt in đậm khi chọn chữ bên trong hoặc chọn cả dấu', () => {
-    expect(toggleMark('Làm việc nhóm tốt', ...sel('Làm việc nhóm tốt', 'nhóm'), 'bold').value).toBe('Làm việc **nhóm** tốt')
-    const bold = 'Làm việc **nhóm** tốt'
-    expect(toggleMark(bold, ...sel(bold, 'nhóm'), 'bold').value).toBe('Làm việc nhóm tốt')
-    expect(toggleMark(bold, ...sel(bold, '**nhóm**'), 'bold').value).toBe('Làm việc nhóm tốt')
+  it('"C++", "5*" không phải dấu định dạng', () => {
+    expect(marksToHtml('Lập trình C++ và C#, khách sạn 5*')).toBe('Lập trình C++ và C#, khách sạn 5*')
   })
 
-  it('đậm và nghiêng chồng nhau, gỡ từng kiểu không ảnh hưởng kiểu kia', () => {
-    const bold = 'Làm việc **nhóm** tốt'
-    expect(toggleMark(bold, ...sel(bold, 'nhóm'), 'italic').value).toBe('Làm việc ***nhóm*** tốt')
-    const both = 'Làm việc ***nhóm*** tốt'
-    expect(toggleMark(both, ...sel(both, 'nhóm'), 'italic').value).toBe('Làm việc **nhóm** tốt')
-    expect(toggleMark(both, ...sel(both, 'nhóm'), 'bold').value).toBe('Làm việc *nhóm* tốt')
+  it('đổi dấu đánh dấu <-> HTML trực quan không hiện ký hiệu **', () => {
+    expect(marksToHtml('Thiết kế **luồng onboarding** mới')).toBe('Thiết kế <strong>luồng onboarding</strong> mới')
+    expect(marksToHtml('***Đậm nghiêng*** và ++gạch++')).toBe('<strong><em>Đậm nghiêng</em></strong> và <u>gạch</u>')
+    const box = document.createElement('div')
+    box.innerHTML = 'Thiết kế <strong>luồng onboarding</strong> mới<br>Và <em>nghiêng</em> <u>chân</u>'
+    expect(htmlToMarks(box)).toBe('Thiết kế **luồng onboarding** mới\nVà *nghiêng* ++chân++')
   })
 
-  it('vùng chọn nhiều dòng định dạng từng dòng, dấu luôn sát chữ', () => {
-    const lines = 'Dòng một\nDòng hai\n\nDòng bốn '
-    expect(toggleMark(lines, 0, lines.length, 'underline').value).toBe('++Dòng một++\n++Dòng hai++\n\n++Dòng bốn++ ')
-    const spaced = 'chọn  có khoảng trắng '
-    expect(toggleMark(spaced, 5, spaced.length, 'bold').value).toBe('chọn  **có khoảng trắng** ')
-  })
-
-  it('bỏ định dạng gỡ mọi dấu nhưng giữ "C++", "5*"', () => {
-    const text = 'Biết **C++** và *Java* ++Go++'
-    expect(clearMarks(text, 0, text.length).value).toBe('Biết C++ và Java Go')
-    expect(clearMarks('Lập trình C++ và C#', 0, 19).value).toBe('Lập trình C++ và C#')
-    expect(stripMarks('***a*** ++b++ khách sạn 5* C++')).toBe('a b khách sạn 5* C++')
+  it('bôi đậm/nghiêng nhiều dòng một lúc: mỗi dòng có dấu riêng, không vắt qua xuống dòng', () => {
+    const box = document.createElement('div')
+    box.innerHTML = '<b>dòng 1<br>dòng 2</b><br><i><u> a <br><br>b</u></i>'
+    expect(htmlToMarks(box)).toBe('**dòng 1**\n**dòng 2**\n *++a++* \n\n*++b++*')
   })
 })

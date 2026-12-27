@@ -1,16 +1,25 @@
-"""Giai đoạn c) d) e) — điều phối dựng nội dung từng mục theo schema từ các module con (content_*).
+"""Giai đoạn c) d) e) — điều phối dựng nội dung từng mục theo schema từ các module con trong content/.
 
 Các nhóm phức tạp đã tách riêng:
-  - `content_base.py`: `Item`, `Built`, gộp dòng bị ngắt (`logical_items`), nhãn/mốc thời gian.
-  - `content_tables.py`: tách ô lưới (`split_grid`) và nhận diện bảng 2 cột (`parse_two_col_table`).
-  - `content_experience.py`: dựng kinh nghiệm làm việc (`build_experience`) và lộ trình (`build_career_path`).
-  - `content_education.py`: dựng học vấn / chứng chỉ (`build_education`, `build_education_table`).
+  - `items.py`: `Item`, `Built`, gộp dòng bị ngắt (`logical_items`), nhãn/mốc thời gian.
+  - `tables.py`: tách ô lưới (`split_grid`) và nhận diện bảng 2 cột (`parse_two_col_table`).
+  - `experience.py`: dựng kinh nghiệm làm việc (`build_experience`) và lộ trình (`build_career_path`).
+  - `education.py`: dựng học vấn / chứng chỉ (`build_education`, `build_education_table`).
 """
 import re
+from dataclasses import replace
 from datetime import date
 
-from services.extraction.rules import dates, rulebook
-from services.extraction.rules.content_base import (  # noqa: F401
+from services.extraction.rules.common import dates, rulebook
+from services.extraction.rules.content.education import build_education, build_education_table
+from services.extraction.rules.content.experience import (
+    build_career_path,
+    build_experience,
+    join_split_ranges,
+    key_table_lines,
+    sub_column_lines,
+)
+from services.extraction.rules.content.items import (  # noqa: F401
     Built,
     Item,
     cut_period,
@@ -22,17 +31,10 @@ from services.extraction.rules.content_base import (  # noqa: F401
     logical_items,
     parts_of,
 )
-from services.extraction.rules.content_education import build_education, build_education_table
-from services.extraction.rules.content_experience import (
-    build_career_path,
-    build_experience,
-    join_split_ranges,
-    sub_column_lines,
-)
-from services.extraction.rules.content_tables import long_right, split_grid
-from services.extraction.rules.content_tables import parse_two_col_table as _parse_two_col_table
-from services.extraction.rules.pdf_text import Line, Span
-from services.extraction.rules.sections import RawSection
+from services.extraction.rules.content.tables import long_right, split_grid
+from services.extraction.rules.content.tables import parse_two_col_table as _parse_two_col_table
+from services.extraction.rules.reading.lines import Line, Span, split_tabs
+from services.extraction.rules.structure.sections import RawSection
 
 _PHONE_ONLY_RE = re.compile(r"^(?:\+?84|0)[\d .\-]{7,}$")
 _INLINE_DASH_RE = re.compile(r"(?<=[.!?;])\s*[-–]\s*(?=[A-ZÀ-ỸĐ])")   # "năng động.- Tìm kiếm": hai ý dính nhau
@@ -66,14 +68,13 @@ def _merge_skill_ratings(lines: list[Line]) -> list[Line]:
 
 # Người tham chiếu xếp 2 cột cạnh nhau ("Anil Upreti<Tab>Maki Kubozono"): đọc hết cột trái rồi cột phải; không phải -> None
 def _column_items(lines: list[Line]) -> list[Item] | None:
-    from services.extraction.rules.pdf_text import _split_tabs
 
     tabbed = [ln for ln in lines if "\t" in ln.text]
     if len(tabbed) < 2 or len(tabbed) * 2 < len(lines):
         return None
     cols: dict[int, list[Line]] = {}
     for ln in lines:
-        for k, cell in enumerate(_split_tabs(ln)):
+        for k, cell in enumerate(split_tabs(ln)):
             cols.setdefault(k, []).append(cell)
     # mỗi ô một ý: dòng họ tên và dòng chức danh ngay dưới không được nối thành một câu
     return [it for k in sorted(cols) for cell in cols[k] for it in logical_items([cell])]
@@ -219,6 +220,7 @@ _BARE_LINK_LABEL = re.compile(r"^(?:link\s+)?(?:github|gitlab|bitbucket|behance|
 def build_cards(raw: RawSection, items: list[Item]) -> Built:
     cards: list[dict] = []
     skill_open = False
+    last: Item | None = None                                # ý vừa thêm vào thẻ cuối (để biết dòng sau có nối tiếp không)
     for k, it in enumerate(items):
         if _BARE_LINK_LABEL.match(it.plain.strip()):
             continue
@@ -227,14 +229,31 @@ def build_cards(raw: RawSection, items: list[Item]) -> Built:
         # Ngay sau tên nhóm kỹ năng chưa có ý nào, dòng "…:" (OCR đọc "." thành ":") là ý đầu của nhóm, không phải nhóm mới
         under_skill = bool(cards) and not cards[-1]["items"] and skill_open and not _skill_group_name(it)
         if _is_card_title(it, nxt) and not under_skill:
-            cards.append({"title": group_title(it), "items": []})
+            title = group_title(it)
+            if (cards and cards[-1]["title"] and not cards[-1]["items"] and it.plain.endswith(":")
+                    and items[k - 1].first.bold and not it.first.bold):
+                above = cards.pop()["title"]                   # "**Ngoại ngữ**" / "Tiếng Anh:": hai cấp của một nhóm
+                title = above if rulebook.contains_any(above, [rulebook.norm(title)]) else f"{above} – {title}"
+            cards.append({"title": title, "items": []})
             skill_open = _skill_group_name(it)
+            last = None
         elif lab and lab[1] and not it.bullet and it.words <= 30 and not under_skill:
             cards.append({"title": lab[0], "items": [x.strip() for x in re.split(r"\s*[,;]\s*", lab[1]) if x.strip()]})
+            last = None
+        elif (last is not None and cards[-1]["items"] and not it.bullet and it.plain[:1].islower()
+              and not cards[-1]["items"][-1].rstrip().endswith((".", ";", ":", "!", "?"))
+              and (last.bullet or len(cards[-1]["items"][-1].split()) >= 3)
+              and abs(it.first.x0 - last.lines[-1].x0) <= 3 and it.first.y0 >= last.lines[-1].y1 - 1):
+            # dòng ngắt giữa câu trong ô thẻ (ô lưới không tự nối dòng): nối vào ý trước — chỉ khi ý trước có gạch đầu dòng
+            # hoặc là câu (>= 3 từ), và dòng này nằm ngay dưới cùng lề; ô tên công cụ ("Git" | "npm") là các ý riêng
+            cards[-1]["items"][-1] = f"{cards[-1]['items'][-1].rstrip()} {it.text.lstrip()}"
+            last = replace(it, bullet=last.bullet)
         elif cards:
             cards[-1]["items"].append(it.text.rstrip(" :") if under_skill else it.text)
+            last = it
         else:
             cards.append({"title": "", "items": [it.text]})
+            last = it
     # Nhóm chỉ có tên, không có ý nào (CV để trống) -> bỏ khi mục còn nhóm khác có nội dung, tránh ô trống trên PDF
     keep = [c for c in cards if c["items"]] if any(c["items"] for c in cards) else [c for c in cards if c["title"]]
     return Built({"type": "cards", "title": raw.title, "cards": keep})
@@ -390,7 +409,7 @@ def build_section(raw: RawSection, today: date, removed: set[str]) -> Built:
     grid = raw.type in ("bullets", "tags") or (raw.type == "auto" and not any(has_range(ln.text) for ln in raw_lines))
     join_upper = raw.key not in ("skills", "tools", "languages", "competencies")
     if raw.type == "experience":
-        raw_lines = sub_column_lines(raw_lines) or join_split_ranges(raw_lines)
+        raw_lines = key_table_lines(raw_lines) or sub_column_lines(raw_lines) or join_split_ranges(raw_lines)
     items = logical_items(split_grid(raw_lines) if grid else raw_lines, join_upper=join_upper)
     typ, reason = raw.type, raw.reason
     if typ in ("experience", "auto"):

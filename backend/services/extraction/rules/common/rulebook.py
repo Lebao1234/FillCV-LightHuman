@@ -1,4 +1,4 @@
-# Gói services/extraction/rules/: bộ đọc CV dạng PDF theo luật (không AI, không mạng) — mỗi giai đoạn một module.
+# Nạp bảng luật config/extraction_rules.toml (từ khoá không dấu) dùng chung cho mọi thư mục con của services/extraction/rules/.
 """Bảng từ khoá (config/extraction_rules.toml) + hàm chuẩn hoá chữ để so khớp.
 
 So khớp luôn trên chữ đã bỏ dấu, hạ chữ, gọn khoảng trắng -> "KINH NGHIỆM LÀM VIỆC:" == "kinh nghiem lam viec".
@@ -100,6 +100,15 @@ def match_heading(text: str) -> tuple[str, str, str] | None:
     return None
 
 
+# Tiêu đề đã biết có thêm từ đi kèm ("KỸ NĂNG BẢN THÂN") -> phần tiêu đề gốc đã khớp; không có thì None
+def known_heading_part(text: str) -> str | None:
+    """Chỉ dùng cho dòng có kiểu chữ tiêu đề: trong thân bài "mục tiêu của tôi" có thể là một cụm từ thường."""
+    key, extra = norm(text), rules()["heading_extra"]
+    cuts = [key.removesuffix(" " + w) for w in extra["after"]] + [key.removeprefix(w + " ") for w in extra["before"]]
+    return next((c for c in cuts if c != key and c in rules()["_heading_index"]), None)
+
+
+# Chữ chuẩn hoá bỏ hết dấu cách để so khớp tiêu đề giãn chữ
 def _compact(text: str) -> str:
     return norm(text).replace(" ", "")
 

@@ -1,11 +1,10 @@
-# Dịch nội dung hồ sơ CV giữa tiếng Việt và tiếng Anh (dịch máy offline CTranslate2, không gọi dịch vụ ngoài)
+# Dịch nội dung hồ sơ CV giữa tiếng Việt và tiếng Anh bằng dịch máy EnViT5 chạy ngay trên máy chủ
 """Dịch phần chữ tự do của hồ sơ (gạch đầu dòng, đoạn văn, chức danh, dòng phụ...) sang ngôn ngữ đích ("en" | "vi").
 
-Chiều dịch: có EnViT5 (TRANSLATE_T5_MODEL_DIR) thì một mô hình dịch cả hai chiều; không thì mỗi mô hình Opus-MT dịch một
-chiều, có đủ cặp vi-en + en-vi thì dịch được cả hai chiều (supported_targets()).
+Bộ dịch: EnViT5 (CTranslate2), một mô hình dịch cả hai chiều; không gọi dịch vụ ngoài.
 
 Nguyên tắc (xem docs/dich-may-offline.md):
-- Chạy hoàn toàn trên máy chủ: mô hình CTranslate2 nạp từ thư mục cục bộ, không gọi dịch vụ ngoài.
+- Dịch máy chạy hoàn toàn trên máy chủ, không gửi nội dung ra ngoài, không ghi log nội dung.
 - KHÔNG đưa vào dịch máy: họ tên, tên công ty, tên trường, người tham chiếu, thời gian, thông tin liên hệ,
   tên công cụ/viết tắt kỹ thuật.
 - Thẻ kỹ năng, tiêu đề mục, dòng thông tin, giá trị ô số liệu: tra bảng trước; không có trong bảng và còn ở ngôn ngữ
@@ -29,8 +28,8 @@ from typing import Protocol
 
 from infra import logging_setup, settings
 from infra.text_utils import strip_marks, term_key
-from services.extraction.rules import rulebook
-from services.extraction.rules.translation import has_vi
+from services.extraction.rules.common import rulebook
+from services.extraction.rules.language.bilingual import has_vi
 from services.pdf import labels
 
 # Giữ tên logger "app" như các module khác -> dòng log vẫn dạng "[run_id] app: ..."
@@ -121,52 +120,6 @@ class Engine(Protocol):
 
     # Dịch một danh sách câu sang ngôn ngữ đích "en" | "vi" (cùng thứ tự)
     def translate(self, texts: list[str], target: str = "en") -> list[str]: ...
-
-
-# Bộ dịch thật loại Marian (Opus-MT): CTranslate2 (CPU, int8) + SentencePiece
-class Ct2Engine:
-    """Nạp mô hình Opus-MT đã chuyển sang CTranslate2 (model.bin + source.spm + target.spm). Dùng chung cả tiến trình."""
-
-    online = False
-
-    # Nạp mô hình và hai bộ tách từ; `target` = ngôn ngữ đích của mô hình ("en" cho opus-mt-vi-en, "vi" cho opus-mt-en-vi)
-    def __init__(self, model_dir, threads: int, target: str = "en") -> None:
-        import ctranslate2
-        import sentencepiece
-
-        self.name = f"{model_dir.name} (CTranslate2 int8)"
-        self.targets = (target,)
-        self._translator = ctranslate2.Translator(
-            str(model_dir), device="cpu", compute_type="int8", inter_threads=1, intra_threads=threads
-        )
-        self._src = sentencepiece.SentencePieceProcessor(model_file=str(model_dir / "source.spm"))
-        self._tgt = sentencepiece.SentencePieceProcessor(model_file=str(model_dir / "target.spm"))
-
-    # Dịch một lô câu theo chiều cố định của mô hình
-    def translate(self, texts: list[str], target: str = "en") -> list[str]:
-        if target not in self.targets:
-            raise TranslatorUnavailable("Mô hình dịch này không dịch theo chiều được yêu cầu.")
-        if target == "vi":
-            return self._translate_en_vi(texts)
-        # Bắt buộc có "</s>" cuối câu: thiếu thì mô hình không biết điểm dừng, dịch lặp từ đến hết 256 token (sai và chậm 30 lần)
-        sources = [self._src.encode(t, out_type=str) + ["</s>"] for t in texts]
-        results = self._translator.translate_batch(sources, beam_size=4, max_decoding_length=256)
-        return [self._tgt.decode(r.hypotheses[0]).strip() for r in results]
-
-    # Chiều Anh -> Việt (opus-mt-en-vi): mô hình lặp từ vô tận với cụm ngắn không có dấu câu (lỗi của chính mô hình gốc,
-    # đã đối chiếu bằng transformers) -> thêm dấu chấm tạm, chặn lặp n-gram, giới hạn độ dài theo câu nguồn, rồi bỏ dấu chấm tạm
-    def _translate_en_vi(self, texts: list[str]) -> list[str]:
-        added = [not t.rstrip().endswith((".", "!", "?", ":", ";")) for t in texts]
-        sources = [self._src.encode(t.rstrip() + ("." if a else ""), out_type=str) + ["</s>"] for t, a in zip(texts, added)]
-        max_len = min(256, 3 * max((len(s) for s in sources), default=1) + 10)
-        results = self._translator.translate_batch(
-            sources, beam_size=4, max_decoding_length=max_len, no_repeat_ngram_size=3, repetition_penalty=1.2
-        )
-        out = []
-        for r, a in zip(results, added):
-            text = self._tgt.decode(r.hypotheses[0]).strip()
-            out.append(text[:-1].rstrip() if a and text.endswith(".") else text)
-        return out
 
 
 # Bộ dịch EnViT5 (VietAI/envit5-translation, T5-base, OpenRAIL): MỘT mô hình dịch cả hai chiều Anh <-> Việt
@@ -318,39 +271,15 @@ def _t5_clean(out: str, source: str, target: str) -> str:
     return out
 
 
-# Ghép hai mô hình một chiều (vd Opus-MT vi-en + en-vi) thành một bộ dịch hai chiều
-class PairEngine:
-    """Chọn mô hình theo ngôn ngữ đích; mỗi mô hình chỉ dịch một chiều."""
-
-    online = False
-
-    # Nhận các bộ dịch con, mỗi bộ có thuộc tính targets
-    def __init__(self, *engines) -> None:
-        self._by_target = {t: e for e in engines for t in e.targets}
-        self.targets = tuple(self._by_target)
-        self.name = " + ".join(e.name for e in engines)
-
-    # Dịch bằng mô hình ứng với ngôn ngữ đích
-    def translate(self, texts: list[str], target: str = "en") -> list[str]:
-        if target not in self._by_target:
-            raise TranslatorUnavailable("Chưa có mô hình dịch cho chiều này trên máy chủ.")
-        return self._by_target[target].translate(texts, target)
-
-
-# Loại mô hình trong thư mục: "marian" (Opus-MT: model.bin + source.spm + target.spm) | "t5" (EnViT5: model.bin +
-# spiece.model) | None.
-# Không hỗ trợ NLLB-200 (CC-BY-NC 4.0) và VinAI mBART (AGPL-3.0) trên đường chạy production.
+# Thư mục EnViT5 dùng được (có mô hình T5) hay None -> khi đó không có dịch máy
 def model_kind(model_dir) -> str | None:
-    if not (model_dir / "model.bin").is_file():
-        return None
-    if (model_dir / "source.spm").is_file() and (model_dir / "target.spm").is_file():
-        return "marian"
-    if (model_dir / "spiece.model").is_file():
+    """"t5" khi thư mục có model.bin + spiece.model (EnViT5 đã chuyển sang CTranslate2), không thì None."""
+    if (model_dir / "model.bin").is_file() and (model_dir / "spiece.model").is_file():
         return "t5"
     return None
 
 
-# Thư mục EnViT5 dùng được (có mô hình T5) hay None -> khi đó dùng Opus-MT
+# Thư mục EnViT5 dùng được hay None
 def _t5_dir():
     d = settings.translate_t5_model_dir()
     return d if d is not None and model_kind(d) == "t5" else None
@@ -358,12 +287,14 @@ def _t5_dir():
 
 _engine: Engine | None = None
 _engine_lock = threading.Lock()
+_mt: Engine | None = None                     # EnViT5 đã nạp
+_mt_lock = threading.Lock()
 _slots = threading.BoundedSemaphore(settings.translate_max_concurrent())
 _cache: dict[str, str] = {}
 _cache_lock = threading.Lock()
 
 
-# Gắn bộ dịch (dùng cho test); None = quay về nạp mô hình thật
+# Gắn bộ dịch (dùng cho test); None = quay về nạp bộ dịch thật
 def set_engine(engine: Engine | None) -> None:
     global _engine
     with _engine_lock:
@@ -372,30 +303,29 @@ def set_engine(engine: Engine | None) -> None:
         _cache.clear()
 
 
-# Mô hình và thư viện đã đủ để dịch chưa (kiểm tra nhẹ, chưa nạp mô hình)
+# Có dịch máy EnViT5 dùng được không (có mô hình + thư viện; chưa nạp)
+def _mt_ready() -> bool:
+    return _t5_dir() is not None and all(importlib.util.find_spec(m) is not None for m in ("ctranslate2", "sentencepiece"))
+
+
+# Dịch đã sẵn sàng chưa (kiểm tra nhẹ, chưa nạp mô hình)
 def is_available() -> bool:
-    """True khi dịch máy được bật và (đã gắn bộ dịch HOẶC có mô hình EnViT5/Opus-MT + thư viện đã đủ)."""
+    """True khi dịch được bật và (đã gắn bộ dịch HOẶC có mô hình EnViT5 + thư viện)."""
     if settings.translator_name() == "none":
         return False
-    if _engine is not None:
-        return True
-    if _t5_dir() is None and model_kind(settings.translate_model_dir()) != "marian":
-        return False
-    return all(importlib.util.find_spec(m) is not None for m in ("ctranslate2", "sentencepiece"))
+    return _engine is not None or _mt_ready()
 
 
-# Các ngôn ngữ đích bộ dịch hiện tại dịch sang được: Opus-MT vi-en -> ("en",), có thêm en-vi -> ("en", "vi")
+# Các ngôn ngữ đích dịch được (EnViT5 dịch hai chiều)
 def supported_targets() -> tuple[str, ...]:
     if not is_available():
         return ()
     if _engine is not None:
         return tuple(getattr(_engine, "targets", ("en",)))
-    if _t5_dir() is not None:
-        return T5Engine.targets
-    return ("en", "vi") if model_kind(settings.translate_model_dir_en_vi()) == "marian" else ("en",)
+    return ("en", "vi")
 
 
-# Bộ dịch hiện tại có gửi nội dung ra ngoài máy chủ không (luôn False vì chỉ chạy offline)
+# Bộ dịch hiện tại có gửi nội dung ra ngoài máy chủ không (EnViT5: không)
 def is_online() -> bool:
     return bool(getattr(_engine, "online", False)) if _engine is not None else False
 
@@ -404,44 +334,41 @@ def is_online() -> bool:
 def engine_name() -> str:
     if _engine is not None:
         return _engine.name
-    return (_t5_dir() or settings.translate_model_dir()).name
+    d = _t5_dir()
+    return d.name if d is not None else ""
 
 
-# Lấy bộ dịch, nạp mô hình ở lần dùng đầu tiên
-def _get_engine() -> Engine:
-    global _engine
-    with _engine_lock:
-        if _engine is None:
-            if not is_available():
+# Nạp EnViT5 một lần cho cả tiến trình; không có mô hình/thư viện hoặc nạp lỗi -> TranslatorUnavailable
+def _load_mt() -> Engine:
+    global _mt
+    with _mt_lock:
+        if _mt is None:
+            if not _mt_ready():
                 raise TranslatorUnavailable(
-                    "Chưa bật dịch máy trên máy chủ (thiếu mô hình EnViT5/Opus-MT). Xem docs/dich-may-offline.md để cài."
-                )
-            t5_dir = _t5_dir()
-            model_dir = settings.translate_model_dir()
-            if t5_dir is None and model_kind(model_dir) != "marian":
-                raise TranslatorUnavailable(
-                    "Chỉ hỗ trợ mô hình Opus-MT (CTranslate2) trên máy chủ production."
+                    "Chưa có mô hình dịch máy EnViT5 trên máy chủ. Xem docs/dich-may-offline.md để cài."
                 )
             try:
-                if t5_dir is not None:
-                    _engine = T5Engine(t5_dir, settings.translate_threads())
-                    log.info("Đã nạp mô hình dịch máy: %s", _engine.name)
-                    return _engine
-                main = Ct2Engine(model_dir, settings.translate_threads())
-                envi_dir = settings.translate_model_dir_en_vi()
-                if model_kind(envi_dir) == "marian":
-                    # Thêm mô hình chiều Anh -> Việt nếu có (Opus-MT en-vi)
-                    _engine = PairEngine(main, Ct2Engine(envi_dir, settings.translate_threads(), target="vi"))
-                else:
-                    _engine = main
+                _mt = T5Engine(_t5_dir(), settings.translate_threads())
             except Exception as e:   # DLL bị chặn (Application Control), mô hình hỏng, thiếu RAM...
                 logging_setup.log_error(log, "TRANSLATE_MODEL_LOAD_FAILED", "Không nạp được mô hình dịch máy (%s)",
                                         type(e).__name__)
                 raise TranslatorUnavailable(
                     "Không nạp được mô hình dịch máy trên máy chủ (thư viện bị chặn hoặc mô hình hỏng). Hãy báo quản trị viên."
                 ) from e
-            log.info("Đã nạp mô hình dịch máy: %s", _engine.name)
-        return _engine
+            log.info("Đã nạp mô hình dịch máy: %s", _mt.name)
+        return _mt
+
+
+# Lấy bộ dịch: bản đã gắn (test) hoặc EnViT5
+def _get_engine() -> Engine:
+    with _engine_lock:
+        if _engine is not None:
+            return _engine
+    if not is_available():
+        raise TranslatorUnavailable(
+            "Chưa bật dịch trên máy chủ (thiếu mô hình EnViT5). Xem docs/dich-may-offline.md để cài."
+        )
+    return _load_mt()
 
 
 # Khoá tra bảng thuật ngữ: bỏ hoa/thường, khoảng trắng thừa, dấu ":" "." cuối; GIỮ dấu tiếng Việt
@@ -873,13 +800,18 @@ def _pre_normalize_vi(text: str) -> str:
     return out
 
 
-# Dịch danh sách đoạn (đã khử trùng, có nhớ tạm) bằng bộ dịch
+# Dịch danh sách đoạn (đã khử trùng, có nhớ tạm) bằng bộ dịch; trả bản dịch theo đoạn
 def _translate_texts(engine: Engine, texts: list[str], target: str = "en") -> dict[str, str]:
     out: dict[str, str] = {}
     pending: list[str] = []
+
+    # Khoá nhớ tạm gồm tên bộ dịch và ngôn ngữ đích
+    def cache_key(text: str) -> str:
+        return _key(f"{engine.name}:{target}:{text}")
+
     with _cache_lock:
         for t in dict.fromkeys(texts):
-            hit = _cache.get(_key(f"{target}:{t}"))
+            hit = _cache.get(cache_key(t))
             if hit is not None:
                 out[t] = hit
             else:
@@ -895,8 +827,10 @@ def _translate_texts(engine: Engine, texts: list[str], target: str = "en") -> di
             if len(_cache) > CACHE_MAX:
                 _cache.clear()
             for t, ps in pieces:
-                out[t] = " ".join(next(it) for _ in ps)
-                _cache[_key(f"{target}:{t}")] = out[t]
+                parts = [next(it) for _ in ps]
+                out[t] = "" if not all(p.strip() for p in parts) else " ".join(parts)
+                if out[t]:                                   # đoạn dịch hỏng (rỗng) không nhớ, lần sau dịch lại
+                    _cache[cache_key(t)] = out[t]
     return out
 
 
@@ -933,7 +867,7 @@ def _add_notes(cv: dict, result: TranslateResult, target: str = "en") -> None:
         if msg not in notes["self_created"]:
             notes["self_created"].append(msg)
     if kept:
-        msg = f"{kept} đoạn giữ nguyên {src_name} vì bản dịch máy không đạt kiểm tra (số liệu/độ dài) — cần tự dịch"
+        msg = f"{kept} đoạn giữ nguyên {src_name} vì bản dịch không đạt kiểm tra (số liệu/độ dài) — cần tự dịch"
         notes.setdefault("other", [])
         if msg not in notes["other"]:
             notes["other"].append(msg)
@@ -974,7 +908,7 @@ def preload() -> bool:
     try:
         _get_engine()
         return True
-    except TranslatorUnavailable:
+    except TranslatorUnavailable:      # _load_mt đã ghi log_error lúc nạp hỏng
         return False
 
 
@@ -1208,6 +1142,9 @@ def translate_cv(cv: dict, target: str = "en") -> TranslateResult:
             if target == "vi" and out == src:
                 # Sang tiếng Việt: tên riêng/thuật ngữ thường được giữ nguyên, không coi là lỗi
                 result.items.append({"path": slot.path, "status": "skipped", "reason": "giữ nguyên (tên riêng hoặc thuật ngữ)"})
+                continue
+            if any(part and not translated[part].strip() for _, part in plan):
+                result.items.append({"path": slot.path, "status": "kept", "reason": "bản dịch rỗng"})
                 continue
             if target == "en":
                 out = _fix_terms(_digits_back(out, src))

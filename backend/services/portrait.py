@@ -43,9 +43,21 @@ ROUND_AVATAR_TRANSPARENT_ALPHA = 32       # alpha <= 32 coi là trong suốt
 ROUND_AVATAR_SHRINK = 0.98                # thu khung trong elip thêm 2% cho chắc không chạm viền
 ROUND_FRAME_PER_FACE = (1.2, 6.0)         # khung ảnh tròn quanh mặt: bán kính 1.2–6 lần cỡ "mặt" dò được
 ROUND_FRAME_MIN_CIRCULARITY = 0.9         # đường viền phải gần tròn (diện tích / hình tròn bao ngoài)
+# Dự phòng khi viền tròn dính nét ảnh (không ra đường viền kín): dò vòng tròn (Hough), mặt chụp sát lấp gần kín khung
+ROUND_HOUGH_PER_FACE = (0.6, 3.0)         # bán kính 0.6–3 lần cỡ "mặt"
+ROUND_RING_GAPS = (1.06, 1.1)             # vành ngay ngoài vòng tròn (tỉ lệ bán kính) phải là nền một màu
+ROUND_RING_UNIFORM = 0.85                 # tỉ lệ điểm trên vành gần màu trung vị tối thiểu
+ROUND_RING_COLOR_TOL = 45                 # lệch màu (tổng |R|+|G|+|B|) còn coi là cùng màu nền
+ROUND_EDGE_GAPS = (0.9, 0.94)             # vành ngay trong vòng tròn (phần ảnh) ...
+ROUND_EDGE_CONTRAST = 0.6                 # ... khác màu nền ở ít nhất 60% điểm: có mép ảnh thật, không phải giấy/nền ảnh thẻ
+ROUND_HOUGH_REGION = 3.5                  # chỉ dò trong vùng quanh mặt: nửa cạnh = 3.5 lần cỡ "mặt" (đủ cho vành 1.1 x 3)
+ROUND_HOUGH_MAX_CANDIDATES = 30           # chỉ tinh chỉnh/kiểm 30 vòng tròn nhiều phiếu nhất (ảnh nhiễu ra hàng trăm vòng)
+ROUND_HOUGH_MAX_PX = 500                  # vùng dò thu về cạnh dài tối đa 500px (trang 200 DPI / ảnh 50MP không chậm)
 PHOTO_MAX_WIDTH_PX = 600                  # ảnh chân dung lưu tối đa 600px rộng
 RAW_PHOTO_MAX_WIDTH_PX = 1200             # ảnh gốc trích từ CV giữ tới 1200px để cắt nét trên giao diện
 PHOTO_JPEG_QUALITY = 90
+FLAT_COLORS = 8                           # hình vẽ (mũi tên, khối màu) chỉ có vài màu; ảnh chụp có hàng chục màu
+TILE_DPI = 200                            # độ phân giải khi chụp lại ảnh bị cắt thành nhiều dải
 PORTRAIT_ASPECT = (1.05, 1.9)             # cao/rộng của ảnh dọc — chỉ nhận khi KHÔNG tìm thấy mặt
 ACCEPTED_ASPECT = (0.55, 2.4)             # cao/rộng chấp nhận (vuông, tròn, dọc, toàn thân)
 BACKGROUND_IMAGE_PAGE_RATIO = 0.35        # ảnh hiển thị > 35% diện tích trang = ảnh nền / trang scan
@@ -208,9 +220,11 @@ def _box_in_ellipse(cx: float, cy: float, A: float, B: float) -> tuple[int, int,
 
 
 # Khung ảnh tròn bao quanh khuôn mặt trên trang CV dựng thành ảnh (avatar tròn Canva); trả (tâm x, tâm y, bán kính)
-def _round_frame_around(im: Image.Image, face: tuple[int, int, int, int]) -> tuple[float, float, float] | None:
+def _round_frame_around(im: Image.Image, face: tuple[int, int, int, int],
+                        page: bool = False) -> tuple[float, float, float] | None:
     """Bộ dò Haar hay chỉ bắt được một phần mặt nghiêng/tóc che (vùng miệng-cằm) -> khung cắt quanh "mặt" lệch hẳn.
-    Ảnh nằm trong khung tròn thì lấy đường viền tròn NHỎ NHẤT chứa tâm "mặt" (mép trong của viền) làm khung ảnh."""
+    Ảnh nằm trong khung tròn thì lấy đường viền tròn NHỎ NHẤT chứa tâm "mặt" (mép trong của viền) làm khung ảnh.
+    Dò Hough dự phòng chỉ khi `page` (ảnh cả trang CV): ảnh thẻ đã cắt sẵn dễ bị nhận nhầm vòng đầu/tóc là khung tròn."""
     import cv2
     import numpy as np
 
@@ -228,7 +242,92 @@ def _round_frame_around(im: Image.Image, face: tuple[int, int, int, int]) -> tup
             continue
         if best is None or r < best[2]:
             best = (cx, cy, r)
+    return best or (_round_frame_hough(np.asarray(im.convert("RGB")), gray, face) if page else None)
+
+
+# Vòng tròn avatar nằm trên nền một màu, chứa tâm "mặt" (dò Hough; vành ngoài phải đồng màu); trả (x, y, bán kính)
+def _round_frame_hough(rgb, gray, face: tuple[int, int, int, int]) -> tuple[float, float, float] | None:
+    """Chỉ dò vùng quanh mặt, thu nhỏ (Hough trên cả trang chữ vừa chậm hàng chục giây vừa ra vòng tròn giả giữa chữ),
+    rồi tinh chỉnh vòng tròn theo mép thật trên ảnh gốc và kiểm vành ở độ phân giải gốc."""
+    import cv2
+
+    x, y, w, h = face
+    fx, fy, size = x + w / 2, y + h / 2, max(w, h)
+    half = ROUND_HOUGH_REGION * size
+    x0, y0 = max(0, int(fx - half)), max(0, int(fy - half))
+    x1, y1 = min(gray.shape[1], int(fx + half)), min(gray.shape[0], int(fy + half))
+    scale = min(1.0, ROUND_HOUGH_MAX_PX / max(x1 - x0, y1 - y0, 1))
+    small = cv2.resize(gray[y0:y1, x0:x1], (max(1, round((x1 - x0) * scale)), max(1, round((y1 - y0) * scale))),
+                       interpolation=cv2.INTER_AREA)
+    s = size * scale
+    found = cv2.HoughCircles(cv2.medianBlur(small, 5), cv2.HOUGH_GRADIENT, dp=1.5, minDist=s / 4, param1=120,
+                             param2=60, minRadius=int(ROUND_HOUGH_PER_FACE[0] * s),
+                             maxRadius=int(ROUND_HOUGH_PER_FACE[1] * s))
+    smooth = cv2.GaussianBlur(gray[y0:y1, x0:x1], (5, 5), 0)
+    best = None
+    for c in (found[0][:ROUND_HOUGH_MAX_CANDIDATES] if found is not None else []):
+        cx, cy, r = c[0] / scale + x0, c[1] / scale + y0, c[2] / scale
+        if (fx - cx) ** 2 + (fy - cy) ** 2 >= (1.2 * r) ** 2:
+            continue
+        cx, cy, r = _refine_circle(smooth, cx - x0, cy - y0, r)
+        cx, cy = cx + x0, cy + y0
+        if (fx - cx) ** 2 + (fy - cy) ** 2 >= r * r or (best is not None and r >= best[2]):
+            continue
+        if _ring_is_frame(rgb, cx, cy, r):
+            best = (float(cx), float(cy), float(r))
     return best
+
+
+# Tinh chỉnh vòng tròn dò thô theo mép thật: mỗi tia tìm chỗ đổi sáng mạnh nhất quanh bán kính, rồi khớp lại đường tròn
+def _refine_circle(gray, cx: float, cy: float, r: float) -> tuple[float, float, float]:
+    import numpy as np
+
+    angles = np.linspace(0, 2 * np.pi, 90, endpoint=False)
+    radii = np.linspace(0.85 * r, 1.15 * r, 40)
+    xs, ys = cx + np.outer(np.cos(angles), radii), cy + np.outer(np.sin(angles), radii)
+    inside = ((xs >= 0) & (xs < gray.shape[1]) & (ys >= 0) & (ys < gray.shape[0])).all(axis=1)
+    if inside.sum() < 20:
+        return cx, cy, r
+    xs, ys = xs[inside], ys[inside]
+    vals = gray[ys.astype(int), xs.astype(int)].astype(float)
+    k = np.abs(np.diff(vals, axis=1)).argmax(axis=1)
+    ex, ey = xs[np.arange(len(k)), k], ys[np.arange(len(k)), k]
+    keep = np.ones(len(ex), bool)
+    for _ in range(2):                                      # khớp 2 lần, lần sau bỏ các tia lệch xa (nét mặt, tóc)
+        a = np.c_[2 * ex[keep], 2 * ey[keep], np.ones(keep.sum())]
+        (ax, ay, c), *_ = np.linalg.lstsq(a, ex[keep] ** 2 + ey[keep] ** 2, rcond=None)
+        rr = float(np.sqrt(max(c + ax * ax + ay * ay, 0.0)))
+        resid = np.abs(np.hypot(ex - ax, ey - ay) - rr)
+        keep = resid <= max(2.0, 2 * float(np.median(resid)))
+        if keep.sum() < 20:
+            return cx, cy, r
+    return (float(ax), float(ay), rr) if 0.85 * r <= rr <= 1.15 * r else (cx, cy, r)
+
+
+# Vòng tròn có phải khung avatar: vành ngay ngoài đồng màu nền ở cả nửa trên lẫn nửa dưới, mép ngay trong là ảnh
+def _ring_is_frame(rgb, cx: float, cy: float, r: float) -> bool:
+    """Vòng quanh đầu trong ảnh thẻ cắt qua cổ/vai ở nửa dưới; vòng giả giữa vùng chữ có hai phía cùng màu giấy."""
+    import numpy as np
+
+    angles = np.linspace(0, 2 * np.pi, 180, endpoint=False)
+
+    # Điểm ảnh trên các vành (tỉ lệ bán kính `gaps`) và cờ nửa dưới của từng điểm, bỏ điểm nằm ngoài ảnh
+    def sample(gaps):
+        px = np.concatenate([cx + k * r * np.cos(angles) for k in gaps]).astype(int)
+        py = np.concatenate([cy + k * r * np.sin(angles) for k in gaps]).astype(int)
+        lower = np.tile(np.sin(angles) > 0, len(gaps))
+        keep = (px >= 0) & (px < rgb.shape[1]) & (py >= 0) & (py < rgb.shape[0])
+        return rgb[py[keep], px[keep]].astype(float), lower[keep], keep.mean()
+
+    ring, lower, share = sample(ROUND_RING_GAPS)
+    if share < ROUND_RING_UNIFORM or not lower.any() or lower.all():
+        return False                                        # vòng tròn tràn ra ngoài ảnh: không kiểm được nền
+    bg = np.median(ring, axis=0)
+    near = np.abs(ring - bg).sum(axis=1) < ROUND_RING_COLOR_TOL
+    if near[lower].mean() < ROUND_RING_UNIFORM or near[~lower].mean() < ROUND_RING_UNIFORM:
+        return False
+    inner, _lower, _share = sample(ROUND_EDGE_GAPS)
+    return bool(len(inner)) and (np.abs(inner - bg).sum(axis=1) >= ROUND_RING_COLOR_TOL).mean() >= ROUND_EDGE_CONTRAST
 
 
 # Chuẩn hoá ảnh (xoay theo EXIF, thay nền trong suốt bằng trắng) và phát hiện avatar tròn nếu cần
@@ -270,13 +369,14 @@ def normalize_portrait(img_bytes: bytes, max_width: int = PHOTO_MAX_WIDTH_PX) ->
 
 
 # Cắt ảnh chân dung 29:38
-def crop_portrait(img_bytes: bytes) -> bytes:
-    """Cắt theo tỉ lệ 29:38 (quanh khuôn mặt nếu tìm thấy, không thì cắt giữa), KHÔNG mặt nạ tròn. Trả JPEG."""
+def crop_portrait(img_bytes: bytes, page: bool = False) -> bytes:
+    """Cắt theo tỉ lệ 29:38 (quanh khuôn mặt nếu tìm thấy, không thì cắt giữa), KHÔNG mặt nạ tròn. Trả JPEG.
+    `page`: đầu vào là ảnh cả trang CV (CV ảnh / PDF scan) -> cho phép dò khung avatar tròn bằng Hough."""
     im, round_box = _prepare_portrait_rgb(img_bytes, detect_round=True)
     w, h = im.size
     ratio = PHOTO_ASPECT
     face = None if round_box else _find_face(im)
-    frame = _round_frame_around(im, face) if face else None
+    frame = _round_frame_around(im, face, page) if face else None
     if round_box:
         box = round_box
     elif frame:
@@ -293,6 +393,13 @@ def crop_portrait(img_bytes: bytes) -> bytes:
     return _encode_portrait_jpeg(im.crop(box))
 
 
+# Hình vẽ vài màu phẳng (mũi tên, khối màu trang trí), không phải ảnh chụp
+def _flat_drawing(im: Image.Image) -> bool:
+    small = im.convert("RGBA").resize((64, 64))
+    pixels = zip(*[iter(small.tobytes())] * 4, strict=True)
+    return len({(r >> 4, g >> 4, b >> 4) for r, g, b, a in pixels if a > 200}) < FLAT_COLORS
+
+
 # Chọn ảnh chân dung tốt nhất và trả kèm bản gốc chưa cắt để người dùng tự căn chỉnh
 def _pick_photo_with_raw(candidates: list[tuple[bytes, float, int]]) -> tuple[bytes | None, bytes | None]:
     """Ưu tiên ảnh có khuôn mặt hoặc avatar tròn; trả về (ảnh cắt 29:38, ảnh gốc đủ khung)."""
@@ -307,7 +414,8 @@ def _pick_photo_with_raw(candidates: list[tuple[bytes, float, int]]) -> tuple[by
             continue
         has_face = _find_face(im) is not None
         has_round = _box_inside_round_avatar(im.split()[-1]) is not None if "A" in im.mode else False
-        if not has_face and not has_round and not (PORTRAIT_ASPECT[0] <= ratio <= PORTRAIT_ASPECT[1]):
+        if not has_face and not has_round and (
+                not PORTRAIT_ASPECT[0] <= ratio <= PORTRAIT_ASPECT[1] or _flat_drawing(im)):
             continue
         score = (has_face, has_round, priority, im.width * im.height)
         if best is None or score > best[0]:
@@ -323,6 +431,32 @@ def _pick_photo(candidates: list[tuple[bytes, float, int]]) -> bytes | None:
     return _pick_photo_with_raw(candidates)[0]
 
 
+# Ảnh bị phần mềm tạo CV cắt thành các dải sát nhau theo chiều dọc -> {xref của từng dải: khung của cả tấm ảnh}
+def _stacked_tiles(page, page_area: float) -> dict:
+    """Chỉ ghép dải mà tự nó đã quá dẹt để là ảnh chân dung; khung ghép phải có tỉ lệ và cỡ của ảnh chân dung."""
+    strips = []
+    for info in page.get_images(full=True):
+        rects = page.get_image_rects(info[0])
+        if len(rects) == 1 and rects[0].width > 0 and rects[0].height / rects[0].width < ACCEPTED_ASPECT[0]:
+            strips.append((info[0], rects[0]))
+    strips.sort(key=lambda s: (round(s[1].x0), s[1].y0))
+    groups: list[list] = []
+    for xref, r in strips:
+        last = groups[-1][-1][1] if groups else None
+        if last and abs(last.x0 - r.x0) <= 1 and abs(last.x1 - r.x1) <= 1 and abs(r.y0 - last.y1) <= 1.5:
+            groups[-1].append((xref, r))
+        else:
+            groups.append([(xref, r)])
+    out = {}
+    for g in groups:
+        box = g[0][1] | g[-1][1]
+        if (len(g) >= 2 and ACCEPTED_ASPECT[0] <= box.height / box.width <= ACCEPTED_ASPECT[1]
+                and min(box.width, box.height) >= PHOTO_DISPLAY_MIN_PT
+                and box.width * box.height <= BACKGROUND_IMAGE_PAGE_RATIO * page_area):
+            out.update({xref: box for xref, _ in g})
+    return out
+
+
 # Lấy ảnh chân dung (cả bản cắt 29:38 và bản gốc) từ PDF
 def extract_photo_from_pdf_with_raw(pdf_bytes: bytes) -> tuple[bytes | None, bytes | None]:
     """Tìm ảnh chân dung trong PDF gốc, trả về (ảnh cắt 29:38, ảnh gốc chưa cắt)."""
@@ -332,7 +466,13 @@ def extract_photo_from_pdf_with_raw(pdf_bytes: bytes) -> tuple[bytes | None, byt
     with fitz.open(stream=pdf_bytes, filetype="pdf") as doc:
         for page_no, page in enumerate(doc[:PHOTO_SEARCH_PAGES]):
             page_area = page.rect.width * page.rect.height
+            tiles = _stacked_tiles(page, page_area)
+            for rect in {tuple(r) for r in tiles.values()}:
+                pix = page.get_pixmap(clip=fitz.Rect(rect), dpi=TILE_DPI)
+                candidates.append((pix.tobytes("png"), pix.height / pix.width, -page_no))
             for info in page.get_images(full=True):
+                if info[0] in tiles:
+                    continue
                 xref, w, h = info[0], info[2], info[3]
                 rects = page.get_image_rects(xref)
                 r = max(rects, key=lambda rect: rect.width * rect.height) if rects else None
@@ -379,7 +519,7 @@ def extract_photo_from_image_with_raw(img_bytes: bytes) -> tuple[bytes | None, b
         im = ImageOps.exif_transpose(orig_img)
     if _find_face(im) is None:
         return None, None
-    cropped = crop_portrait(img_bytes)
+    cropped = crop_portrait(img_bytes, page=True)
     return cropped, cropped
 
 

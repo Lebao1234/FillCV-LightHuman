@@ -129,8 +129,8 @@ def markdown_table() -> str:
 
 # Sinh file CSS chứa biến token cho ứng dụng React web
 def write_web_tokens(path: Path | None = None) -> Path:
-    """Sinh web/src/tokens.css từ nguồn token duy nhất này."""
-    target = path or (Path(__file__).resolve().parent.parent.parent / "web" / "src" / "tokens.css")
+    """Sinh frontend/src/tokens.css từ nguồn token duy nhất này."""
+    target = path or (Path(__file__).resolve().parent.parent.parent / "frontend" / "src" / "tokens.css")
     target.parent.mkdir(parents=True, exist_ok=True)
     content = "/* Biến CSS tự động sinh từ infra/tokens.py — NGUỒN DUY NHẤT */\n" + css_vars("web") + "\n"
     target.write_text(content, encoding="utf-8")

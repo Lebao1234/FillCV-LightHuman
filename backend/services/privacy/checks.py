@@ -128,7 +128,7 @@ SKIP_FIELDS = {"model_notes", "expected_salary"}
 
 
 # Tên công nghệ có dạng "xxx.net/.io/..." — không phải đường link
-TECH_NAMES = {"asp.net", "vb.net", "ado.net", "f#.net", "c#.net", "socket.io", "node.io"}
+TECH_NAMES = {"asp.net", "vb.net", "ado.net", "f#.net", "c#.net", "socket.io", "node.io", "draw.io"}
 
 
 # Tách link thành tên miền + phần còn lại
@@ -161,7 +161,7 @@ def _is_allowed(kind: str, value: str) -> bool:
     if kind == "Email":
         return g in _allowed_emails()
     if kind == "Đường link":
-        if g.rstrip(".,;)") in TECH_NAMES:
+        if g.rstrip(".,;)") in TECH_NAMES:                  # g đã là chữ thường ("Draw.io" -> "draw.io")
             return True
         host, rest = _split_link(g)
         # So khớp đúng tên miền (hoặc tên miền con), không so chuỗi con

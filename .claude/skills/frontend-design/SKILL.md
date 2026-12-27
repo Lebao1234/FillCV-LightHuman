@@ -77,15 +77,15 @@ When working inside `e:\FillCV-LightHuman`, apply the design principles above wi
 - **Stack & Language**: React 19 + Vite 8 + **pure JavaScript/JSX** (no TypeScript) + Tailwind CSS v4 (`@tailwindcss/vite`), React Router DOM v7 (`BrowserRouter` with `/` route only). No TanStack Query, no Zustand, no external icon packs — use **1.5px stroke SVG icons** and **no emoji** anywhere in UI.
 - **Language & Copy**: All UI labels, CTAs, empty states, validation/error messages, and 1-line `//` comments above every JS function/component must be written in **Vietnamese** (`<html lang="vi">`).
 - **Typography**: One font family only — **Be Vietnam Pro** (`@fontsource/be-vietnam-pro`, self-hosted with Vietnamese subset, no Google Fonts, no monospace font; `pre`/`code` inherit Be Vietnam Pro). Use token scale `--fs-xs` (`12px`) through `--fs-xl` (`18px`). PDF uses its own serif font per `docs/SKILL.md`.
-- **Single Token Source (`system/infra/tokens.py` → `web/src/tokens.css`)**:
+- **Single Token Source (`backend/infra/tokens.py` → `frontend/src/tokens.css`)**:
   - **Navy (`--navy`: `#14285a`) is the sole accent color**; Gold (`--gold`: `#dca54b`, `--gold-text`: `#8a5e17`) is decorative/text only.
   - All text/background pairs must meet WCAG AA (≥ 4.5:1, verified by `tokens.TEXT_BG_PAIRS` and pytest).
-  - **No inline `style={{...}}` in JSX and no hardcoded hex/rgba colors in CSS** (enforced by `web/src/test/styles.test.js`). Use Tailwind v4 utilities mapped in `web/src/index.css` (`bg-navy`, `text-muted`, `rounded-md`, etc.) and component CSS in `web/src/styles/` under `layer(components)`.
-  - If tokens change in `system/infra/tokens.py`, run `cd system && python -B -m infra.tokens --write` and update `docs/design-system.md`.
+  - **No inline `style={{...}}` in JSX and no hardcoded hex/rgba colors in CSS** (enforced by `frontend/src/test/styles.test.js`). Use Tailwind v4 utilities mapped in `frontend/src/index.css` (`bg-navy`, `text-muted`, `rounded-md`, etc.) and component CSS in `frontend/src/styles/` under `layer(components)`.
+  - If tokens change in `backend/infra/tokens.py`, run `cd backend && python -B -m infra.tokens --write` and update `docs/design-system.md`.
 - **Mandatory Accessibility**:
-  - Form inputs use `<Field label="…">` (`web/src/components/Field.jsx`) for automatic `useId` label binding.
+  - Form inputs use `<Field label="…">` (`frontend/src/components/Field.jsx`) for automatic `useId` label binding.
   - Icon-only buttons require `aria-label`. Dynamic status regions use `role="status"`/`aria-live="polite"`; errors use `role="alert"`.
   - Tabs follow WAI-ARIA (`role="tablist"`/`tab`/`tabpanel` + arrow keys); preserve `:focus-visible` (2px navy ring) and `prefers-reduced-motion` in `styles.css`.
-- **API & Business Rules**: All network calls go through `web/src/api/client.js` (never scatter `fetch()` in components). Never duplicate `compute_status()` rules from `system/core/pdf_status.py` in the frontend.
-- **Verification**: Run `cd web && npm run lint && npm run test && npm run build` (and `cd system && python -B -m pytest -q` if tokens changed).
+- **API & Business Rules**: All network calls go through `frontend/src/api/client.js` (never scatter `fetch()` in components). Never duplicate `compute_status()` rules from `backend/core/pdf_status.py` in the frontend.
+- **Verification**: Run `cd frontend && npm run lint && npm run test && npm run build` (and `cd backend && python -B -m pytest -q` if tokens changed).
 

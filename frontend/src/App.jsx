@@ -81,7 +81,7 @@ export default function App() {
   // Ngôn ngữ của CV gốc ('en' nếu bộ đọc nhận là tiếng Anh, còn lại coi là tiếng Việt)
   const sourceLangOf = (cv) => (cv?.language === 'en' ? 'en' : 'vi')
 
-  // Bộ dịch trên máy chủ có dịch sang ngôn ngữ này được không (offline chỉ sang 'en', online cả hai chiều)
+  // Bộ dịch trên máy chủ có dịch sang ngôn ngữ này được không (EnViT5 dịch hai chiều)
   const canTranslateTo = (lang) =>
     Boolean(config?.translation?.available) && (config.translation.targets || ['en']).includes(lang)
   useEffect(() => {

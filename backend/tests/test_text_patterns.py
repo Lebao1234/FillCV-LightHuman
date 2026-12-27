@@ -1,7 +1,7 @@
-"""Kiểm tra các hàm định dạng ký tự trong infra.text_utils, mẫu regex trong text_patterns.py, và nhãn personal.py."""
+"""Kiểm tra các hàm định dạng ký tự trong infra.text_utils, mẫu regex trong rules/common/patterns.py, và nhãn rules/structure/personal.py."""
 from infra import text_utils as tu
-from services.extraction.rules import personal
-from services.extraction.rules import text_patterns as tp
+from services.extraction.rules.common import patterns as tp
+from services.extraction.rules.structure import personal
 
 
 # Các hàm chuẩn hoá dùng chung trong infra.text_utils
@@ -72,7 +72,7 @@ def test_collapse_letter_spacing_and_glued_punct():
 
 # Chặn tên/chức danh bị nhận nhầm từ câu văn xuôi hoặc cụm mô tả trong ngoặc
 def test_name_and_prose_title_guards():
-    from services.extraction.rules.pdf_text import Line, Span
+    from services.extraction.rules.reading.lines import Line, Span
     assert not personal._namelike("(tự kinh doanh)")
     ln_bold = Line("Sinh viên ngành Quản trị Kinh doanh có nền tảng kiến thức về", [], 0, 0, 100, 12, 0, 12.0, 0)
     ln_bold.spans = [Span("Sinh viên ngành Quản trị Kinh doanh có nền tảng kiến thức về", True, False)]
@@ -83,8 +83,9 @@ def test_name_and_prose_title_guards():
 
 # Tiêu đề giãn chữ phải khớp đúng mục (LIÊN HỆ -> personal, NGOẠI NGỮ -> tags) và bỏ nhãn link rỗng trong cards
 def test_spaced_headings_and_bare_link_card():
-    from services.extraction.rules import content, sections
-    from services.extraction.rules.pdf_text import Line, Span
+    from services.extraction.rules.content import dispatch as content
+    from services.extraction.rules.reading.lines import Line, Span
+    from services.extraction.rules.structure import sections
     h_contact = sections.heading_of(Line("LIÊN H Ệ", [Span("LIÊN H Ệ", True, False)], 0, 0, 50, 12, 0, 12.0))
     assert h_contact is not None and h_contact[1] == "personal"
     h_lang = sections.heading_of(Line("N G O Ạ I  N G Ữ", [Span("N G O Ạ I  N G Ữ", True, False)], 0, 0, 50, 12, 0, 12.0))
@@ -127,15 +128,17 @@ def test_scrub_cv_project_links_and_contact_icons():
 def test_education_groups_degree_and_note_under_school():
     from datetime import date
 
-    from services.extraction.rules import content_base, content_education, sections
-    from services.extraction.rules.pdf_text import Line, Span
+    from services.extraction.rules.content import education as content_education
+    from services.extraction.rules.content import items as content_items
+    from services.extraction.rules.reading.lines import Line, Span
+    from services.extraction.rules.structure import sections
     raw = sections.RawSection("HỌC VẤN", "education", "education", "vi")
     lines = [
         Line("ĐẠI HỌC VĂN HÓA TPHCM\t2009 - 2013", [Span("ĐẠI HỌC VĂN HÓA TPHCM", True, False), Span("\t"), Span("2009 - 2013", True, False)], 0, 0, 200, 12, 0, 11.0, 0, bullet=True),
         Line("Cử Nhân Kinh Doanh Xuất Bản Phẩm", [Span("Cử Nhân Kinh Doanh Xuất Bản Phẩm", True, False)], 0, 14, 200, 26, 0, 11.0, 0, bullet=True),
         Line("Loại tốt nghiệp: Trung bình khá", [Span("Loại tốt nghiệp: Trung bình khá", True, False)], 0, 28, 200, 40, 0, 11.0, 0, bullet=True),
     ]
-    b = content_education.build_education(raw, content_base.logical_items(lines), date(2026, 12, 6))
+    b = content_education.build_education(raw, content_items.logical_items(lines), date(2026, 12, 6))
     assert b.section["education"] == [{
         "title": "Cử Nhân Kinh Doanh Xuất Bản Phẩm",
         "detail": "ĐẠI HỌC VĂN HÓA TPHCM",
@@ -150,7 +153,7 @@ def test_education_groups_degree_and_note_under_school():
         Line("Cử Nhân Kinh Doanh Xuất Bản Phẩm", [Span("Cử Nhân Kinh Doanh Xuất Bản Phẩm", True, False)], 0, 14, 200, 26, 0, 11.0, 0, bullet=True),
         Line("Loại tốt nghiệp: Trung bình khá", [Span("Loại tốt nghiệp: Trung bình khá", True, False)], 0, 28, 200, 40, 0, 11.0, 0, bullet=True),
     ]
-    b_led = content_education.build_education(raw, content_base.logical_items(lines_led), date(2026, 12, 6))
+    b_led = content_education.build_education(raw, content_items.logical_items(lines_led), date(2026, 12, 6))
     assert b_led.section["education"] == [{
         "title": "Cử Nhân Kinh Doanh Xuất Bản Phẩm",
         "detail": "ĐẠI HỌC VĂN HÓA TPHCM",
@@ -163,8 +166,11 @@ def test_education_groups_degree_and_note_under_school():
 def test_experience_first_action_line_not_meta_and_skills_split():
     from datetime import date
 
-    from services.extraction.rules import content, content_base, content_experience, sections
-    from services.extraction.rules.pdf_text import Line, Span
+    from services.extraction.rules.content import dispatch as content
+    from services.extraction.rules.content import experience as content_experience
+    from services.extraction.rules.content import items as content_items
+    from services.extraction.rules.reading.lines import Line, Span
+    from services.extraction.rules.structure import sections
 
     exp_raw = sections.RawSection("KINH NGHIỆM LÀM VIỆC", "experience", "experience", "vi")
     exp_lines = [
@@ -175,7 +181,7 @@ def test_experience_first_action_line_not_meta_and_skills_split():
         Line(".", [Span(".", False, False)], 0, 56, 10, 68, 0, 11.0, 0, bullet=True),
         Line("Có hơn 3,000 khách hàng", [Span("Có hơn 3,000 khách hàng", False, False)], 0, 70, 150, 82, 0, 11.0, 0, bullet=True),
     ]
-    b_exp = content_experience.build_experience(exp_raw, content_base.logical_items(exp_lines), date(2026, 12, 6))
+    b_exp = content_experience.build_experience(exp_raw, content_items.logical_items(exp_lines), date(2026, 12, 6))
     job = b_exp.section["jobs"][0]
     assert job["meta"] == []
     assert job["groups"][0]["bullets"] == [
@@ -202,8 +208,8 @@ def test_experience_first_action_line_not_meta_and_skills_split():
 
 # Dòng tiếp nối bắt đầu bằng từ viết tắt in hoa hoặc liệt kê sau dấu ':' (vd "IOL, dao, nhầy...") phải nối vào bullet trên
 def test_bullet_acronym_and_colon_list_continuation():
-    from services.extraction.rules import content_base
-    from services.extraction.rules.pdf_text import Line, Span
+    from services.extraction.rules.content import items as content_items
+    from services.extraction.rules.reading.lines import Line, Span
 
     lines = [
         Line("Tư vấn các máy Phaco, Laser, siêu âm mắt, đo nhãn áp..., vật tư tiêu hao liên quan đến mổ phaco:",
@@ -213,15 +219,15 @@ def test_bullet_acronym_and_colon_list_continuation():
              [Span("IOL, dao, nhầy...", False, False)],
              20, 14, 100, 26, 0, 10.0, 0, bullet=False, left=20, right=280),
     ]
-    items = content_base.logical_items(lines)
+    items = content_items.logical_items(lines)
     assert len(items) == 1
     assert items[0].plain.endswith("mổ phaco: IOL, dao, nhầy...")
 
 
 # Chuẩn hoá viết tắt/thuật ngữ tiếng Việt trước dịch máy vi -> en và nhận diện tiêu đề song ngữ dài
 def test_vi_en_pre_normalize_glossary_and_bilingual_heading():
-    from services.extraction.rules import sections
-    from services.extraction.rules.pdf_text import Line, Span
+    from services.extraction.rules.reading.lines import Line, Span
+    from services.extraction.rules.structure import sections
     from services.translation import nmt
 
     assert nmt.glossary_lookup_to("Kế toán quản trị", "en") == "Management Accountant"
@@ -243,7 +249,7 @@ def test_vi_en_pre_normalize_glossary_and_bilingual_heading():
 
 # Lọc icon liên hệ (☎, ✉, ⌂, ✦) và giữ lại tên thành phố ("TP. Hồ Chí Minh") vào facts khi ẩn địa chỉ quận/phường
 def test_contact_icons_and_city_fact_from_address():
-    from services.extraction.rules.pdf_text import Line, Span
+    from services.extraction.rules.reading.lines import Line, Span
 
     store: dict[str, list[str]] = {}
     personal._capture(store, "address", "⌂ Gò Vấp, TP. Hồ Chí Minh ✦")
@@ -260,8 +266,10 @@ def test_contact_icons_and_city_fact_from_address():
 def test_career_path_preserves_dash_in_role_and_strips_circle_marker():
     from datetime import date
 
-    from services.extraction.rules import content_base, content_experience, sections
-    from services.extraction.rules.pdf_text import Line, Span
+    from services.extraction.rules.content import experience as content_experience
+    from services.extraction.rules.content import items as content_items
+    from services.extraction.rules.reading.lines import Line, Span
+    from services.extraction.rules.structure import sections
 
     raw = sections.RawSection("LỘ TRÌNH SỰ NGHIỆP", "career_path", "career_path", "vi")
     lines = [
@@ -272,7 +280,7 @@ def test_career_path_preserves_dash_in_role_and_strips_circle_marker():
              [Span("02/2026 – 09/2026", False, False), Span("\t"), Span("○ Phó phòng Tài chính – Nhân lực", True, False), Span("\t"), Span("Nail La Mos", False, True)],
              0, 14, 400, 26, 0, 10.0, 0),
     ]
-    b = content_experience.build_career_path(raw, content_base.logical_items(lines), date(2026, 12, 6))
+    b = content_experience.build_career_path(raw, content_items.logical_items(lines), date(2026, 12, 6))
     assert b.section["career_path"] == [
         {"period": "10/2026 – Nay", "title": "Trưởng phòng Tài chính – Kế toán", "company": "Nail La Mos", "current": True},
         {"period": "02/2026 – 09/2026", "title": "Phó phòng Tài chính – Nhân lực", "company": "Nail La Mos", "current": False},
@@ -283,8 +291,10 @@ def test_career_path_preserves_dash_in_role_and_strips_circle_marker():
 def test_two_col_table_single_line_rows_and_two_col_cards():
     from datetime import date
 
-    from services.extraction.rules import content, content_tables, sections
-    from services.extraction.rules.pdf_text import Line, Span
+    from services.extraction.rules.content import dispatch as content
+    from services.extraction.rules.content import tables as content_tables
+    from services.extraction.rules.reading.lines import Line, Span
+    from services.extraction.rules.structure import sections
 
     table_lines = [
         Line("Phần mềm\tMISA, ERP • Excel", [Span("Phần mềm", True, False, 0, 60), Span("\t"), Span("MISA, ERP • Excel", False, False, 150, 260)], 0, 0, 260, 12, 0, 10.0, 0),
@@ -314,8 +324,8 @@ def test_two_col_table_single_line_rows_and_two_col_cards():
 
 # Nhãn họ tên song ngữ có '&' hoặc '/' và giá trị song ngữ 'Tên Việt / English Name'; không nhận nhầm nhãn 'Tình trạng hôn nhân'
 def test_bilingual_name_label_and_marital_guard():
-    from services.extraction.rules import content
-    from services.extraction.rules.pdf_text import Line, Span
+    from services.extraction.rules.content import dispatch as content
+    from services.extraction.rules.reading.lines import Line, Span
 
     lab = content.label_of("Họ & tên / Full Name: Nguyễn Văn A / A Nguyen Van")
     assert lab == ("Họ & tên / Full Name", "Nguyễn Văn A / A Nguyen Van")

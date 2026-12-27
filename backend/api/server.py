@@ -2,7 +2,7 @@
 """Khởi tạo và cấu hình ứng dụng Starlette API server.
 
 Cấu hình các tuyến đường (routes), CORS middleware, quản lý vòng đời ứng dụng (lifespan)
-và phục vụ file tĩnh web/dist khi chạy production.
+và phục vụ file tĩnh frontend/dist khi chạy production.
 """
 import asyncio
 import logging
@@ -26,7 +26,7 @@ from starlette.staticfiles import StaticFiles
 
 from api import routes
 from infra import logging_setup, settings, storage
-from services.extraction.rules import line_ocr
+from services.extraction.rules.ocr import line_ocr
 from services.translation import nmt
 
 log = logging.getLogger("app")
@@ -95,18 +95,18 @@ class SpaStaticFiles(StaticFiles):
             raise
 
 
-# Kiểm tra thư mục web/dist để serve file tĩnh khi production
+# Kiểm tra thư mục frontend/dist để serve file tĩnh khi production
 possible_dirs = [
-    Path(__file__).resolve().parent.parent.parent / "web" / "dist",
-    Path("web/dist"),
-    Path("/web/dist"),
-    Path("/app/web/dist"),
+    Path(__file__).resolve().parent.parent.parent / "frontend" / "dist",
+    Path("frontend/dist"),
+    Path("/frontend/dist"),
+    Path("/app/frontend/dist"),
 ]
-web_dist = next((p for p in possible_dirs if p.exists() and p.is_dir()), None)
+frontend_dist = next((p for p in possible_dirs if p.exists() and p.is_dir()), None)
 
 all_routes = list(api_routes)
-if web_dist:
-    all_routes.append(Mount("/", app=SpaStaticFiles(directory=str(web_dist), html=True), name="static"))
+if frontend_dist:
+    all_routes.append(Mount("/", app=SpaStaticFiles(directory=str(frontend_dist), html=True), name="static"))
 
 # Chỉ bật CORSMiddleware khi cấu hình biến môi trường CORS_ORIGINS (mặc định dùng same-origin qua proxy/nginx)
 _cors_origins = settings.cors_origins()

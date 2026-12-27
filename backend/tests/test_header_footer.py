@@ -275,8 +275,7 @@ def test_date_ranges_at_page_top_are_not_contact_addresses():
 def test_redact_pdf_contacts_uses_ocr_on_picture_pdf(monkeypatch):
     from PIL import ImageDraw
 
-    from services.extraction.rules import ocr
-
+    from services.extraction.rules.ocr import tesseract as ocr
     img = Image.new("RGB", (600, 800), (250, 250, 250))
     draw = ImageDraw.Draw(img)
     # Dải nền tối (34, 38, 43) chứa ô chữ trắng giả lập SĐT/email trên ảnh scan

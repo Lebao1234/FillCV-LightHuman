@@ -13,12 +13,12 @@ Làm đúng quy trình trong skill `code-reviewer` (`.claude/skills/code-reviewe
 
 Kiểm thêm riêng cho repo này:
 - Mỗi hàm/lớp Python và hàm/component JS mới có đúng 1 dòng chú thích tiếng Việt ngay phía trên.
-- Mọi `except` trong `system/` gọi `logging_setup.log_error(...)`; `exc_info=False` khi lỗi có thể chứa nội dung CV hay đường dẫn.
+- Mọi `except` trong `backend/` gọi `logging_setup.log_error(...)`; `exc_info=False` khi lỗi có thể chứa nội dung CV hay đường dẫn.
 - Không gọi mạng hay AI ngoài; không log nội dung CV, họ tên, tên file gốc.
 - Đổi rulebook (`config/extraction_rules.toml`) thì phiên bản và test `test_cv_formats_regression.py` đi cùng.
 - Các cặp phải đồng bộ trong mục "Names That Must Stay In Sync" của `CLAUDE.md`.
 - Có file/thư mục mới hay hàm bị nhồi thêm nhánh mà chưa qua spec được duyệt (`.claude/rules/spec-driven-development.md`) thì nêu ra.
 
-Được chạy: `git diff`, `git show`, `git log`, `ruff check`, `python -B -m pytest -q -m "not slow" ...` (chạy từ `system/`), `npm run lint` (từ `web/`). Không sửa file, không commit, không push, không chạy lệnh có tác dụng ra ngoài repo.
+Được chạy: `git diff`, `git show`, `git log`, `ruff check`, `python -B -m pytest -q -m "not slow" ...` (chạy từ `backend/`), `npm run lint` (từ `frontend/`). Không sửa file, không commit, không push, không chạy lệnh có tác dụng ra ngoài repo.
 
 Kết quả trả về: phán quyết + danh sách lỗi (file:dòng, đã xác nhận hay có thể, kịch bản hỏng, cách sửa), cuối cùng là những gì chưa soát. Không chép nội dung CV thật vào báo cáo.

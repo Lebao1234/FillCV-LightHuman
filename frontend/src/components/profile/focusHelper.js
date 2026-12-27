@@ -1,5 +1,5 @@
 // Tập trung vào ô nhập đầu tiên của phần tử mới thêm và cuộn nhẹ tới nơi (tránh nhảy lên đầu trang)
-export function focusAddedBlock(container, selector = '.row-list-item:last-of-type input, .row-list-item:last-of-type textarea') {
+export function focusAddedBlock(container, selector = '.row-list-item:last-of-type input, .row-list-item:last-of-type textarea, .row-list-item:last-of-type [contenteditable="true"]') {
   if (!container || typeof requestAnimationFrame !== 'function') return
   requestAnimationFrame(() => {
     const target = container.querySelector(selector)

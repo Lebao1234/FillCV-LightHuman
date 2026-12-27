@@ -3,8 +3,8 @@ import itertools
 from dataclasses import replace
 from statistics import median
 
-from services.extraction.rules import rulebook
-from services.extraction.rules.pdf_text import _BULLET, Line, Span, _strip_bullet
+from services.extraction.rules.common import rulebook
+from services.extraction.rules.reading.lines import BULLET_RE, Line, Span, strip_bullet
 
 
 def _table_config() -> dict:
@@ -24,7 +24,7 @@ def split_grid(lines: list[Line]) -> list[Line]:
                 t = "".join(x.text for x in cur).strip()
                 if t:
                     cell = replace(ln, text=t, spans=cur, bullet=ln.bullet, cell=True)
-                    _strip_bullet(cell)                    # ô sau của lưới gạch đầu dòng ('A\t• B') còn ký hiệu
+                    strip_bullet(cell)                    # ô sau của lưới gạch đầu dòng ('A\t• B') còn ký hiệu
                     cell.text = cell.text.strip()
                     cells.append(cell)
                 cur = []
@@ -90,7 +90,7 @@ def parse_two_col_table(lines: list[Line]) -> list[dict] | None:
     if len(tab_entries) < 2:
         return None
     # Lưới gạch đầu dòng nhiều cột ('• A\t• B'): cả ô trái lẫn ô phải là ý -> không phải bảng "Nhãn | Nội dung"
-    if sum(ln.bullet and bool(_BULLET.match(ln.text.split("\t", 1)[1])) for ln, _ in tab_entries) * 2 > len(tab_entries):
+    if sum(ln.bullet and bool(BULLET_RE.match(ln.text.split("\t", 1)[1])) for ln, _ in tab_entries) * 2 > len(tab_entries):
         return None
     split_x = median(rx0 for _, rx0 in tab_entries)
     cfg = _table_config()

@@ -1,14 +1,14 @@
 # Chuyển mô hình VietOCR (vgg_transformer) sang dạng chạy không cần torch: CNN -> ONNX, transformer -> numpy (.npz)
 """Chạy MỘT LẦN trên máy dev (cần thêm torch + vietocr + onnx, KHÔNG cần trên máy chủ chạy app):
 
-    cd system
+    cd backend
     python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
     python -m pip install --no-deps vietocr einops gdown pyyaml onnx
     python -B scripts/convert_vietocr.py                      # -> data/models/vietocr
     python -B scripts/convert_vietocr.py --out data/models/vietocr --weights /duong/dan/vgg_transformer.pth
 
 Kết quả (khoảng 115 MB): cnn.onnx (phần VGG đọc ảnh), transformer.npz (trọng số transformer, float16),
-vocab.json (bảng ký tự + cỡ ảnh). App đọc bằng services/extraction/rules/line_ocr.py (onnxruntime + numpy).
+vocab.json (bảng ký tự + cỡ ảnh). App đọc bằng services/extraction/rules/ocr/line_ocr.py (onnxruntime + numpy).
 Mã nguồn VietOCR: Apache-2.0; giấy phép file trọng số phải được xác nhận trước khi dùng thật
 (xem docs/specs/vietocr-doc-lai-dong.md).
 """

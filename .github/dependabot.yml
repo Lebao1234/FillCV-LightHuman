@@ -1,9 +1,9 @@
 # Tự mở pull request khi có bản mới của thư viện, image Docker và action.
 version: 2
 updates:
-  # Thư viện Python (requirements*.txt nằm trong system/)
+  # Thư viện Python (requirements*.txt nằm trong backend/)
   - package-ecosystem: pip
-    directory: /system
+    directory: /backend
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
@@ -12,9 +12,9 @@ updates:
       - dependency-name: opencv-python-headless
         update-types: ["version-update:semver-major"]
 
-  # Image nền trong system/Dockerfile
+  # Image nền trong Dockerfile ở gốc repo
   - package-ecosystem: docker
-    directory: /system
+    directory: /
     schedule:
       interval: weekly
 

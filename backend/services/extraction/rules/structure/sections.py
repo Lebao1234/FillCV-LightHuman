@@ -13,8 +13,10 @@ from dataclasses import dataclass, field, replace
 from statistics import median
 
 from infra.text_utils import collapse_letter_spacing
-from services.extraction.rules import dates, rulebook
-from services.extraction.rules.pdf_text import Line, _strip_bullet
+from services.extraction.rules.common import dates, rulebook
+from services.extraction.rules.common.patterns import ADDRESS
+from services.extraction.rules.reading.lines import Line, strip_bullet
+from services.privacy import checks
 
 MAX_HEADING_WORDS = 8
 STANDOUT_SIZE = 1.15          # tiêu đề nổi bật: cỡ chữ >= 115% thân bài (hoặc in đậm / in hoa)
@@ -35,6 +37,32 @@ class RawSection:
     lines: list[Line] = field(default_factory=list)
     confidence: float = 0.9
     reason: str = ""           # lý do khi không chắc (do code soạn)
+
+
+# "Nhà hàng X (2015)", "Khách sạn Y (2016-2018)<Tab>Lễ tân", "Cửa hàng Z (since 2021)": tên nơi làm kèm năm trong ngoặc
+_NAME_YEARS = re.compile(r"^([^(\t]{3,80}?)\s*\(((?:since\s+|từ\s+)?(?:19|20)\d{2}(?:\s*[-–]\s*(?:(?:19|20)\d{2}|nay|present|now))?)\)"
+                         r"\s*(\t.*)?$", re.IGNORECASE)
+HEADLESS_JOBS_MIN = 3
+
+
+# CV đọc từ ảnh mất tiêu đề "Kinh nghiệm làm việc": từ 3 dòng "nơi làm (năm)" nằm ở phần đầu CV và không có mục kinh nghiệm
+# nào -> dựng mục từ dòng đầu tiên như vậy tới hết cột (nếu không, cả phần kinh nghiệm bị bỏ). Trả (phần đầu còn lại, mục)
+def headless_jobs(pre: list[Line], raws: list[RawSection]) -> tuple[list[Line], RawSection | None]:
+    """Dòng nơi làm được gắn `_job` = (nơi làm, năm, phần sau tab) để bộ dựng kinh nghiệm mở việc ngay tại đó."""
+    heads = [l for l in pre if not l.bullet and _NAME_YEARS.match(l.text.strip())]
+    if len(heads) < HEADLESS_JOBS_MIN or any(r.type == "experience" for r in raws):
+        return pre, None
+    first = min(heads, key=lambda l: (l.page, l.y0))
+    body = [l for l in pre if l.col == first.col and (l.page, l.y0) >= (first.page, first.y0)]
+    for l in heads:
+        if any(l is b for b in body):
+            name, years, rest = _NAME_YEARS.match(l.text.strip()).groups()
+            l._job = (name.strip(), years.strip(), (rest or "").strip())
+    lang = "en" if raws and all(r.lang == "en" for r in raws) else "vi"
+    title = "WORK EXPERIENCE" if lang == "en" else "KINH NGHIỆM LÀM VIỆC"
+    sec = RawSection(title, "experience", "experience", lang, body, 0.5,
+                     "không đọc được tiêu đề mục trong ảnh — hệ thống tự đặt tên mục, kiểm tra lại từng công việc")
+    return [l for l in pre if not any(l is b for b in body)], sec
 
 
 # Cỡ chữ thân bài (trung vị theo số ký tự)
@@ -62,7 +90,11 @@ def heading_of(line: Line) -> tuple[str, str, str, str] | None:
         return None
     if hit and len(text.split()) <= MAX_HEADING_WORDS:
         return (*hit, "")
-    for part in re.split(r"\s+[/|–—-]\s+|\s*/\s*", text):           # tiêu đề song ngữ
+    extra = rulebook.known_heading_part(text) if line.bold or upper or line.accent else None
+    if extra and not text.rstrip().endswith((".", ",", ";")):     # "KỸ NĂNG BẢN THÂN"
+        return (*rulebook.match_heading(extra), "")
+    # tiêu đề song ngữ; dòng mở đầu bằng chữ thường ("skills - gained ...") là phần giữa của một câu
+    for part in [] if text[:1].islower() else re.split(r"\s+[/|–—-]\s+|\s*/\s*", text):
         hit = rulebook.match_heading(part)
         if hit and len(text.split()) <= MAX_HEADING_WORDS * 2:
             return (*hit, "")
@@ -135,7 +167,9 @@ def _join_split_headings(lines: list[Line], body: float) -> list[Line]:
                 both_upper = line.upper and other.upper
                 # chữ in hoa đọc từ ảnh: hộp chữ có dấu cao hơn -> cỡ chữ hai nửa lệch nhau nhiều hơn chữ PDF
                 tolerance = max(0.5, SPLIT_HEADING_SIZE_RATIO * line.size) if both_upper else 0.5
-                if (j in used or other.page != line.page or abs(other.size - line.size) > tolerance
+                if (j in used or other.page != line.page or other.col != line.col
+                        or other.y0 < line.y0 - line.size * 0.5
+                        or abs(other.size - line.size) > tolerance
                         or other.y0 - line.y1 > line.size):
                     continue
                 # nửa đầu đã là tiêu đề ("MỤC TIÊU"): chỉ ghép nửa sau in hoa, ngắn, không tự là tiêu đề, ngay bên dưới
@@ -152,12 +186,44 @@ def _join_split_headings(lines: list[Line], body: float) -> list[Line]:
     return out
 
 
+# Nhãn ngắn ở ô đầu của hàng "Nhãn⇥Nội dung" (1-4 từ); dòng khác -> None
+def _row_label(line: Line) -> str | None:
+    label, sep, rest = line.text.partition("\t")
+    label = label.strip()
+    return label if sep and rest.strip() and 1 <= len(label.split()) <= 4 and not line.bullet else None
+
+
+# Hàng k thuộc bảng nhãn trong một mục: nằm trong dải >= 2 hàng "Nhãn⇥Nội dung" liền nhau (cùng trang, cùng lề trái)
+# có ít nhất một nhãn KHÔNG phải tiêu đề mục ("Tài liệu", "Công cụ AI") — khi đó "Công cụ"/"Ngoại ngữ" là nhãn hàng
+def _in_label_table(lines: list[Line], labels: list[str | None], k: int) -> bool:
+    if labels[k] is None:
+        return False
+
+    # Hàng j cùng dải với hàng liền trước nó
+    def same_run(j: int) -> bool:
+        return (labels[j] is not None and labels[j - 1] is not None and lines[j].page == lines[j - 1].page
+                and abs(lines[j].x0 - lines[j - 1].x0) < 3)
+
+    lo = k
+    while lo > 0 and same_run(lo):
+        lo -= 1
+    hi = k
+    while hi + 1 < len(lines) and same_run(hi + 1):
+        hi += 1
+    return hi > lo and any(not rulebook.match_heading(labels[j]) for j in range(lo, hi + 1))
+
+
 # CV kiểu "cột nhãn": tiêu đề mục bên trái, nội dung bắt đầu cùng hàng bên phải ('SUMMARY\tHaving worked...')
 def _split_label_rows(lines: list[Line]) -> list[Line]:
     """Tách thành dòng tiêu đề + dòng nội dung, giữ các mảnh chữ (in đậm, gạch đầu dòng) của phần nội dung.
-    Chỉ tách khi ô đầu viết HOA hoặc in đậm, khớp bảng tiêu đề, và phần sau không phải tiêu đề khác."""
+    Chỉ tách khi ô đầu viết HOA hoặc in đậm, khớp bảng tiêu đề, và phần sau không phải tiêu đề khác.
+    Không tách hàng của bảng nhãn trong một mục ("Công cụ⇥Jira · Figma" giữa "Tài liệu⇥..." và "Công cụ AI⇥...")."""
     out: list[Line] = []
-    for line in lines:
+    labels = [_row_label(ln) for ln in lines]
+    for k, line in enumerate(lines):
+        if _in_label_table(lines, labels, k):
+            out.append(line)
+            continue
         label, sep, rest = line.text.partition("\t")
         label = label.strip()
         cut = next((k for k, s in enumerate(line.spans) if s.text == "\t"), None)
@@ -176,7 +242,7 @@ def _split_label_rows(lines: list[Line]) -> list[Line]:
                     min((s.x0 for s in drawn), default=line.x0), line.y0, line.x1, line.y1, line.page, line.size,
                     line.col, left=line.left, right=line.right, accent=all(cell_accent[1:]))
         head.x1 = max((s.x1 for s in head_spans if s.x1 > s.x0), default=line.x0)
-        _strip_bullet(body)
+        strip_bullet(body)
         body.text = body.text.strip()
         out += [head, body]
     return out
@@ -278,7 +344,9 @@ def split_sections(lines: list[Line]) -> tuple[list[Line], list[RawSection]]:
         if carry is not None and not hit:
             carry.lines.append(line)
             continue
-        if (hit and out and not hit[3] and _style(line) != main_style
+        # "Kỹ năng mềm" cùng kiểu chữ với "Kỹ năng chuyên môn" đang mở: hai mục ngang hàng, không phải nhóm con
+        sibling = bool(out) and out[-1].type == "tags" and out[-1].lines and getattr(out[-1], "_style", None) == _style(line)
+        if (hit and out and not hit[3] and _style(line) != main_style and not sibling
                 and (out[-1].key == hit[0] or (out[-1].type == hit[1] and hit[1] in ("education", "experience")))):
             # Mục kỹ năng: tiêu đề phụ ("KỸ NĂNG MỀM" dưới "KỸ NĂNG") là tên nhóm -> giữ làm dòng tiêu đề thẻ
             if out[-1].type == "tags":
@@ -303,6 +371,7 @@ def split_sections(lines: list[Line]) -> tuple[list[Line], list[RawSection]]:
             out.append(RawSection(line.text.split(":")[0].strip() if inline else _clean_title(line.text),
                                   key, typ, lang))
             target_sec = out[-1]
+            target_sec._style = _style(line)
             if inline:
                 target_sec.lines.append(Line(inline, [], line.x0, line.y0, line.x1, line.y1, line.page, line.size,
                                              line.col))
@@ -337,7 +406,38 @@ def split_sections(lines: list[Line]) -> tuple[list[Line], list[RawSection]]:
         if line.col in (0, 1) and out:
             sec, left, _ = in_col.get(line.col, (None, line.x0, 0))
             in_col[line.col] = (target_sec, min(left, line.x0) if sec is target_sec else line.x0, line.page)
+    # CV 2 cột mà cột trái (col=0) liệt kê thẳng kinh nghiệm không có tiêu đề (chỉ cột phải có tiêu đề):
+    # tách phần col=0 có nhiều mốc thời gian thành mục Kinh nghiệm riêng, không để lẫn vào khối giới thiệu `pre`
+    # Cần ít nhất 2 dòng có mốc thời gian, trong đó có 1 khoảng thật ("2023 - 2025"): cột liên hệ chỉ có năm đơn (năm sinh,
+    # "IELTS 2021") không tính; dòng trông như liên hệ/địa chỉ ở lại `pre` để bước xoá thông tin cá nhân còn xử lý
+    if 0 not in in_col and out:
+        col0 = [l for l in pre if l.col == 0 and not _contact_like(l.text)]
+        dated = [l for l in col0 if dates.find_period(l.text) or re.search(r"\b(?:19|20)\d{2}\b", l.text)]
+        if len(col0) >= 4 and len(dated) >= 2 and any(_has_range(l.text) for l in dated):
+            pre = [l for l in pre if l not in col0]
+            exp_lang = "en" if any(s.lang == "en" for s in out) and not any(s.lang == "vi" for s in out) else "vi"
+            exp_title = "Work Experience" if exp_lang == "en" else "Kinh nghiệm làm việc"
+            out.insert(0, RawSection(exp_title, "experience", "experience", exp_lang, col0, 0.7,
+                                     "cột nội dung chính không có tiêu đề mục — hệ thống xếp vào Kinh nghiệm làm việc"))
+    # "Language: English - Korean" ở khối tên/liên hệ đầu cột phải: mục riêng đúng một dòng, không để rơi khỏi hồ sơ
+    for line in [l for l in pre if out and l.col > 0]:
+        hit = heading_of(line)
+        if hit and hit[0] == "languages" and hit[3]:
+            pre.remove(line)
+            out.append(RawSection(line.text.split(":")[0].strip(), *hit[:3], [
+                Line(hit[3], [], line.x0, line.y0, line.x1, line.y1, line.page, line.size, line.col)]))
     return pre, out
+
+
+# Dòng có khoảng thời gian thật ("01/2020 - 12/2022", "2019 - nay"), không tính mốc đơn
+def _has_range(text: str) -> bool:
+    period = dates.find_period(text)
+    return bool(period and period.is_range)
+
+
+# Dòng không có khoảng thời gian mà trông như liên hệ / ngày sinh / link / địa chỉ (không nhãn)
+def _contact_like(text: str) -> bool:
+    return not _has_range(text) and bool(checks.scan_text(text) or ADDRESS.search(text))
 
 
 # Tiêu đề hiển thị: bỏ dấu ':' cuối, số thứ tự đầu dòng, khoảng trắng thừa

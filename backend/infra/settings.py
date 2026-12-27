@@ -4,7 +4,7 @@
 - Thông tin công ty:  config/company.toml (A4)        -> company(), company_phone_digits()
 - Đuôi file hỗ trợ:   CV_EXTENSIONS, IMAGE_EXTENSIONS (A5)
 - Đường dẫn/timeout:  biến môi trường, mặc định giữ nguyên hành vi cũ
-- Bộ trích xuất CV:   CV_EXTRACTOR -> extractor_name()
+- Bộ trích xuất CV:   CV_EXTRACTOR -> extractor_name() ("rules" | "manual")
 - Mọi giá trị có mặc định ở đây; ghi đè bằng BIẾN MÔI TRƯỜNG của hệ điều hành (dự án không dùng file .env).
 
 Không import Streamlit hay module nặng ở đây để mọi nơi (kể cả render_worker) dùng được.
@@ -15,8 +15,8 @@ import tomllib
 from functools import lru_cache
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent   # gốc mã nguồn backend (system/)
-REPO_ROOT = PROJECT_ROOT.parent if (PROJECT_ROOT.parent / "system").exists() else PROJECT_ROOT
+PROJECT_ROOT = Path(__file__).resolve().parent.parent   # gốc mã nguồn backend (backend/)
+REPO_ROOT = PROJECT_ROOT.parent if (PROJECT_ROOT.parent / "backend").exists() else PROJECT_ROOT
 
 
 # Đọc đường dẫn từ biến môi trường
@@ -267,41 +267,26 @@ def extractor_name() -> str:
     return os.getenv("CV_EXTRACTOR", "").strip().lower() or "rules"
 
 
-# Dịch máy offline: bật/tắt
+# Dịch nội dung CV: bật/tắt
 def translator_name() -> str:
-    """Bộ dịch nội dung CV vi -> en. CV_TRANSLATOR; mặc định "nmt" (dịch máy offline, chỉ dùng được khi đã cài mô hình).
+    """Bật/tắt dịch nội dung CV. CV_TRANSLATOR; mặc định "nmt" (bật).
     "none" = tắt hẳn, giao diện ẩn nút dịch."""
     return os.getenv("CV_TRANSLATOR", "").strip().lower() or "nmt"
 
 
-# Thư mục chứa mô hình dịch máy đã chuyển sang CTranslate2
-def translate_model_dir() -> Path:
-    """Thư mục mô hình dịch Việt -> Anh (CTranslate2). TRANSLATE_MODEL_DIR; mặc định data/models/opus-mt-vi-en.
-    Mô hình NLLB-200 (hai chiều) cũng đặt ở đây được, nhưng giấy phép CC-BY-NC 4.0 cấm dùng thương mại."""
-    return _env_path("TRANSLATE_MODEL_DIR", REPO_ROOT / "data" / "models" / "opus-mt-vi-en")
-
-
-# Thư mục mô hình dịch hai chiều EnViT5 (ưu tiên hơn Opus-MT khi có)
+# Thư mục mô hình dịch hai chiều EnViT5 (bộ dịch máy duy nhất)
 def translate_t5_model_dir() -> Path | None:
     """Thư mục mô hình EnViT5 (VietAI/envit5-translation, OpenRAIL) đã chuyển sang CTranslate2 (model.bin + spiece.model):
-    một mô hình dịch cả hai chiều, tốt hơn Opus-MT rõ rệt. TRANSLATE_T5_MODEL_DIR; mặc định data/models/envit5.
-    Thiếu mô hình -> dùng Opus-MT như cũ. Đặt "off" để buộc dùng Opus-MT."""
+    một mô hình dịch cả hai chiều. TRANSLATE_T5_MODEL_DIR; mặc định data/models/envit5. Đặt "off" để tắt dịch máy."""
     if os.getenv("TRANSLATE_T5_MODEL_DIR", "").strip().lower() in {"off", "none", "0"}:
         return None
     return _env_path("TRANSLATE_T5_MODEL_DIR", REPO_ROOT / "data" / "models" / "envit5")
 
 
-# Thư mục mô hình dịch chiều Anh -> Việt (Opus-MT en-vi)
-def translate_model_dir_en_vi() -> Path:
-    """Thư mục mô hình dịch Anh -> Việt (CTranslate2, Opus-MT en-vi, Apache-2.0). TRANSLATE_MODEL_DIR_EN_VI;
-    mặc định data/models/opus-mt-en-vi. Không có thì chỉ dịch được Việt -> Anh."""
-    return _env_path("TRANSLATE_MODEL_DIR_EN_VI", REPO_ROOT / "data" / "models" / "opus-mt-en-vi")
-
-
 # Nạp sẵn mô hình dịch khi khởi động
 def translate_preload() -> bool:
     """Nạp mô hình dịch ngay khi app khởi động (nền) để lần dịch đầu không phải chờ nạp. TRANSLATE_PRELOAD=0 để tắt
-    (tiết kiệm ~0,7 GB RAM với VinAI nếu hiếm khi dùng)."""
+    (tiết kiệm RAM nếu hiếm khi dùng)."""
     return os.getenv("TRANSLATE_PRELOAD", "1").strip().lower() not in {"0", "false", "no", "off"}
 
 

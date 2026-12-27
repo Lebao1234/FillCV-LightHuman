@@ -7,7 +7,7 @@ Không ghi nội dung chữ vào log.
 """
 import math
 
-from services.extraction.rules import rulebook
+from services.extraction.rules.common import rulebook
 
 
 # Ngưỡng lấy từ [ocr] của extraction_rules.toml (có mặc định)

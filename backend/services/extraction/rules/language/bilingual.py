@@ -11,8 +11,8 @@ import re
 import unicodedata
 from dataclasses import replace
 
-from services.extraction.rules import dates, rulebook
-from services.extraction.rules.pdf_text import Line, Span, _strip_bullet
+from services.extraction.rules.common import dates, rulebook
+from services.extraction.rules.reading.lines import Line, Span, strip_bullet
 
 _VI = re.compile(r"[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]", re.IGNORECASE)
 _WORD = re.compile(r"[A-Za-z]+")
@@ -238,6 +238,6 @@ def clean_lines(lines: list[Line]) -> tuple[list[Line], bool, int]:
         nl = replace(l, text=text, spans=_respan(l, new), x1=x1)
         nl.__dict__.update({k: v for k, v in l.__dict__.items() if k.startswith("_")})   # giữ thuộc tính phụ (_cell_x ...)
         if not nl.bullet:
-            _strip_bullet(nl)                                     # "2012 year:\t9. Chứng chỉ" -> "9." là số thứ tự
+            strip_bullet(nl)                                     # "2012 year:\t9. Chứng chỉ" -> "9." là số thứ tự
         out.append(nl)
     return out, translated, dropped

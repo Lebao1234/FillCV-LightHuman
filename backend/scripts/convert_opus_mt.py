@@ -1,17 +1,16 @@
-# Chuyển mô hình dịch Opus-MT (HuggingFace) sang định dạng CTranslate2 để app chạy offline
+# Chuyển mô hình dịch (mặc định EnViT5 mà app dùng) từ HuggingFace sang định dạng CTranslate2 để app chạy offline
 """Chạy MỘT LẦN trên máy dev (cần thêm `transformers` và `torch`, KHÔNG cần trên máy chủ chạy app).
 
-    cd system
-    python -m pip install transformers torch
-    python scripts/convert_opus_mt.py                                   # Helsinki-NLP/opus-mt-vi-en -> data/models/opus-mt-vi-en
+    cd backend
+    python -m pip install "transformers<5" torch
+    python scripts/convert_opus_mt.py                                   # VietAI/envit5-translation -> data/models/envit5
     python scripts/convert_opus_mt.py --preset vinai                    # vinai/vinai-translate-vi2en-v2 -> data/models/vinai-vi2en
-    python scripts/convert_opus_mt.py --preset envit5                   # VietAI/envit5-translation -> data/models/envit5
-    python scripts/convert_opus_mt.py --model Helsinki-NLP/opus-mt-vi-en --out data/models/opus-mt-vi-en
+    python scripts/convert_opus_mt.py --preset opus                     # Helsinki-NLP/opus-mt-vi-en -> data/models/opus-mt-vi-en
 
 Opus-MT: model.bin + source.spm + target.spm (khoảng 80-100 MB, lượng tử hoá int8). Nhẹ, chất lượng vừa.
 VinAI (mBART, huấn luyện trên PhoMT): model.bin + sentencepiece.bpe.model (~0,4 GB, RAM ~1 GB). Dịch tốt hơn rõ rệt nhưng
 dùng giấy phép AGPL-3.0: phải được duyệt giấy phép trước khi dùng thật (xem docs/dich-may-offline.md). Chép thư mục này lên
-máy chủ (data/models/...) hoặc trỏ TRANSLATE_MODEL_DIR tới nó. Xem docs/dich-may-offline.md.
+máy chủ (data/models/...). App chỉ dùng EnViT5; các preset khác để đo so sánh. Xem docs/dich-may-offline.md.
 EnViT5 (VietAI, T5-base, OpenRAIL, MỘT mô hình hai chiều): model.bin + spiece.model (~265 MB int8, RAM ~0,5 GB); app dùng
 mô hình này khi có ở TRANSLATE_T5_MODEL_DIR. Cần `transformers<5` (bản 5.x làm bộ chuyển CTranslate2 4.x báo lỗi "vocab").
 """
@@ -45,8 +44,8 @@ def convert(model: str, out_dir: Path, quantization: str = "int8", copy_files: l
 # Điểm vào dòng lệnh
 def main() -> int:
     parser = argparse.ArgumentParser(description="Chuyển mô hình dịch vi -> en sang CTranslate2")
-    parser.add_argument("--preset", default="opus", choices=sorted(PRESETS),
-                        help="opus (Việt->Anh, CC-BY 4.0), opus-en-vi (Anh->Việt, Apache-2.0), vinai (AGPL-3.0), nllb (CC-BY-NC 4.0: CẤM thương mại)")
+    parser.add_argument("--preset", default="envit5", choices=sorted(PRESETS),
+                        help="envit5 (hai chiều, OpenRAIL — bộ app dùng), opus (Việt->Anh, CC-BY 4.0), opus-en-vi (Anh->Việt, Apache-2.0), vinai (AGPL-3.0), nllb (CC-BY-NC 4.0: CẤM thương mại)")
     parser.add_argument("--model", help="ghi đè tên mô hình trên HuggingFace hoặc thư mục cục bộ")
     parser.add_argument("--out", help="ghi đè thư mục xuất (mặc định data/models/<tên preset>)")
     parser.add_argument("--quantization", default="int8", choices=["int8", "int8_float16", "float16", "float32"])

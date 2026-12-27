@@ -142,7 +142,7 @@ def name_case(text: str) -> str:
     return text.title() if text.isupper() else text
 
 
-# Dấu định dạng nhân viên chèn bằng thanh công cụ soạn thảo (web/src/components/profile/richText.js):
+# Dấu định dạng nhân viên chèn bằng thanh công cụ soạn thảo (frontend/src/components/profile/richText.js):
 # **đậm**, *nghiêng*, ++gạch chân++. Dấu mở/đóng phải sát chữ; "C++", "5*" không bị hiểu nhầm (đứng sau chữ/số)
 BOLD_RE = re.compile(r"\*\*(.+?)\*\*(?!\*)")   # "***chữ***" = đậm bọc nghiêng, không cắt lệch thẻ
 UNDERLINE_RE = re.compile(r"(?<![\w+])\+\+(?=\S)(.+?)(?<=\S)\+\+(?![\w+])")

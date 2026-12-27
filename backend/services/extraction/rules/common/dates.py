@@ -26,15 +26,15 @@ _POINT = (rf"(?:(?:ngày\s*)?\d{{1,2}}\s*[/.\-]\s*\d{{1,2}}\s*[/.\-]\s*{_YEAR}"
           rf"|{_YEAR})")
 _PRESENT = r"(?:đến\s+nay|tới\s+nay|hiện\s+tại|hiện\s+nay|nay|present|now|current|today|hiện\s+giờ|đến)"
 # "2022 – Dự kiến tốt nghiệp 2026" / "2022 - expected 2026": chữ "dự kiến" sau dấu nối vẫn là khoảng a – b
-_SEP = (r"\s*(?:-|–|—|~|->|=>|>|→|đến|tới|to|until)\s*"
+_SEP = (r"\s*(?:-|–|—|~|->|=>|>|→|đến|tới|to|until)\s*(?:năm\s+)?"                    # "từ năm 2020 đến năm 2022"
         r"(?:(?:dự\s*kiến|expected)(?:\s+(?:tốt\s*nghiệp|ra\s*trường|graduation))?(?:\s+(?:năm|in))?\s*)?")
 # Không có chữ/số liền trước: chữ cái cuối tên công ty không được thành tiền tố "T" (tháng) của ngày
 # ("Công ty Tinasoft<Tab>06/2024" -> "t 06/2024"; "VNPT-IT<Tab>02/2024" -> "T 02/2024")
-_RANGE = re.compile(rf"(?<![\w/])(?:từ\s+|from\s+)?(?P<a>{_POINT}){_SEP}(?P<b>{_POINT}|{_PRESENT})(?![\w/])",
+_RANGE = re.compile(rf"(?<![\w/])(?:từ\s+|from\s+)?(?:năm\s+)?(?P<a>{_POINT}){_SEP}(?P<b>{_POINT}|{_PRESENT})(?![\w/])",
                     re.IGNORECASE)
 # "… | since 2025" / "… từ 03/2024" ở CUỐI dòng: đang làm từ mốc đó đến nay (chỉ xét khi không có khoảng "a – b";
 # giữa câu như "tăng doanh thu từ 2020 ..." thì không phải mốc làm việc)
-_SINCE = re.compile(rf"(?:^|[|\t(,–-])\s*(?P<w>since|từ)\s+(?P<a>{_POINT})\s*\)?\s*$", re.IGNORECASE)
+_SINCE = re.compile(rf"(?:^|[|\t(,–-])\s*(?P<w>since|từ)\s+(?:năm\s+)?(?P<a>{_POINT})\s*\)?\s*$", re.IGNORECASE)
 _SINGLE = re.compile(rf"(?<![\w/])(?P<a>{_POINT})(?![\w/])", re.IGNORECASE)
 _PRESENT_RE = re.compile(rf"^{_PRESENT}$", re.IGNORECASE)
 # Khoảng "a – b" nằm ở cuối dòng (ô ngày ghi 2 lần: lấy khoảng cuối)

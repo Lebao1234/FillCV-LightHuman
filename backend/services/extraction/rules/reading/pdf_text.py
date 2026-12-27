@@ -1,95 +1,48 @@
 """Giai đoạn a) — đọc chữ trong PDF bằng PyMuPDF: từng dòng kèm vị trí, cỡ chữ, in đậm/nghiêng, cột, ký hiệu đầu dòng.
 
 Không tự OCR: PDF không có lớp chữ (bản scan) hoặc chữ lỗi mã hoá -> TextQualityError; extractor.py bắt lỗi này và thử
-OCR (ocr.py) nếu máy chủ có Tesseract, không thì chuyển nhập tay. `layout_page` / `finalize_lines` dùng chung với OCR.
+OCR (ocr/tesseract.py) nếu máy chủ có Tesseract, không thì chuyển nhập tay. `layout_page` / `finalize_lines` dùng chung với OCR.
 """
 import itertools
 import logging
 import re
 import unicodedata
-from dataclasses import dataclass, field
 from statistics import median
 
 from infra.logging_setup import log_error
 from infra.text_utils import fix_glued_punct
-from services.extraction.rules import rulebook
+from services.extraction.rules.common import rulebook
+from services.extraction.rules.reading import timeline
+from services.extraction.rules.reading.lines import (
+    BULLET_CHARS,
+    BULLET_RE,
+    DATE_RANGE_RE,
+    PUA_RE,
+    Line,
+    Span,
+    TextQualityError,
+    TooManyPagesError,
+    is_bullet_only,
+    is_heading_line,
+    split_tabs,
+    strip_bullet,
+    tidy_punct_spacing,
+)
 
 log = logging.getLogger("app")
 
-BULLET_CHARS = "•●▪■◦○◆◇►▶➢➤➣✓✔✗✦★☐❖·‣⁃−–—-+*"
-_PUA = re.compile(r"[\ue000-\uf8ff]")                       # ký hiệu font Symbol/Wingdings của Word (vd \uf0b7)
 _ICON_SYMBOLS = re.compile(r"[\ue000-\uf8ff\u2600-\u27bf\ufe0f\U0001f000-\U0001faff\U000f0000-\U0010ffff]")  # ký hiệu/icon Unicode ngoài chữ viết thông thường
-_BULLET = re.compile(rf"^\s*(?:[{re.escape(BULLET_CHARS)}]|[-]|o(?=\s))\s*")
-_NUMBERED = re.compile(r"^\s*(?:\d{1,2}|[a-z])[.)]\s+(?=\S)")
 _PAGE_NO = re.compile(r"^\s*(?:trang|page)?\s*\d{1,2}\s*(?:/|of|trên)\s*\d{1,2}\s*$", re.IGNORECASE)
 _WATERMARK = re.compile(r"^\s*©")                 # dòng bản quyền của trang tạo CV ("© <tên trang>") — không phải nội dung
 MIN_COLUMN_REGION = 0.4        # vùng 2 cột phía dưới khối đầu trang phải chứa ít nhất tỉ lệ này số chữ của trang
 SUBCOLUMN_MIN_REGION = 0.08    # vùng 2 cột con trong một cột (Học vấn | Kỹ năng) chỉ cần tỉ lệ này, nhưng phải bắt đầu ở tiêu đề
 SUBCOLUMN_MIN_SIDE = 0.03      # ... và một bên được ngắn (Học vấn 3 dòng cạnh Thành tích dài): đã bắt buộc mỗi bên có tiêu đề
-HEADING_MAX_WORDS = 8          # dòng dài hơn thì không xét là tiêu đề mục khi kiểm tra 2 cột
 REGION_MAX_CROSSING = 1        # ... và gần như không dòng nào cắt ngang khe (lưới thẻ 2 cột giữa CV 1 cột thì có)
 REGION_MIN_SIDE = 0.06         # ... và sidebar hẹp ít chữ (liên hệ + sở thích) vẫn được: đã bắt buộc mỗi bên có tiêu đề
 LONE_EDGE_REACH = 0.03         # dòng cách mép phải của cột không quá tỉ lệ này thì tính là chạm mép
 LONE_EDGE_SLACK = 0.15         # chỉ một dòng chạm mép: nới mép phải ra tỉ lệ này (xem finalize_lines)
 MIN_CHARS = 80                 # ít hơn số ký tự này trên cả file -> coi như không có lớp chữ
 MAX_BAD_RATIO = 0.08           # tỉ lệ ký tự lỗi (�, ký tự điều khiển) vượt mức này -> chữ lỗi mã hoá
-
-
-# PDF không đọc tự động được (không có lớp chữ / chữ lỗi)
-class TextQualityError(Exception):
-    """Thông điệp là câu tiếng Việt cho người dùng."""
-
-
-# PDF dài quá số trang cho phép (không đọc tự động để khỏi giữ lượt đọc quá lâu)
-class TooManyPagesError(TextQualityError):
-    """Thông điệp là câu tiếng Việt cho người dùng."""
-
-
-# Một đoạn chữ cùng định dạng trong dòng
-@dataclass
-class Span:
-    text: str
-    bold: bool = False
-    italic: bool = False
-    x0: float = 0.0
-    x1: float = 0.0
-
-
-# Một dòng chữ trên trang (đã gộp các mảnh cùng hàng)
-@dataclass
-class Line:
-    text: str
-    spans: list[Span] = field(default_factory=list)
-    x0: float = 0.0
-    y0: float = 0.0
-    x1: float = 0.0
-    y1: float = 0.0
-    page: int = 0
-    size: float = 11.0
-    col: int = -1              # -1: toàn chiều ngang; 0/1: cột trái/phải
-    bullet: bool = False       # dòng bắt đầu bằng ký hiệu đầu dòng (đã bỏ ký hiệu khỏi text)
-    left: float = 0.0          # lề trái/phải của cột chứa dòng (tính trên cả trang) — để biết dòng có bị ngắt không
-    right: float = 0.0
-    cell: bool = False         # một ô tách ra từ bố cục dạng lưới (không bao giờ gộp với dòng khác)
-    accent: bool = False       # OCR: chữ có màu nổi bật so với thân bài (tiêu đề màu của CV thiết kế) — như chữ đậm
-
-    @property
-    def bold(self) -> bool:
-        """Cả dòng in đậm (bỏ qua khoảng trắng)."""
-        parts = [s for s in self.spans if s.text.strip()]
-        return bool(parts) and all(s.bold for s in parts)
-
-    @property
-    def italic(self) -> bool:
-        """Cả dòng in nghiêng."""
-        parts = [s for s in self.spans if s.text.strip()]
-        return bool(parts) and all(s.italic for s in parts)
-
-    @property
-    def upper(self) -> bool:
-        """Dòng viết HOA toàn bộ (có ít nhất 3 chữ cái)."""
-        letters = [c for c in self.text if c.isalpha()]
-        return len(letters) >= 3 and all(c.isupper() for c in letters)
 
 
 # Mảnh chữ có in đậm/nghiêng không (theo cờ font và tên font)
@@ -249,14 +202,6 @@ def _vector_bullets(page) -> list[tuple[float, float, float, float]]:
     return dots
 
 
-# Tách dấu câu/ký hiệu bị dính sát chữ khi PDF căn đều hoặc tách span ("CV,dao", "Sở thích:Du lịch", "Tham mưu&Phối hợp", "cơ sở(Hà Nội")
-def _tidy_punct_spacing(text: str) -> str:
-    text = re.sub(r"(?<=[A-Za-zÀ-Ỹà-ỹ0-9]),(?=[A-Za-zÀ-Ỹà-ỹ])", ", ", text)
-    text = re.sub(r"(?<!https)(?<!http):(?=[A-Za-zÀ-Ỹà-ỹ])", ": ", text)
-    text = re.sub(r"(?<=[A-Za-zÀ-Ỹà-ỹ]{2})&(?=[A-Za-zÀ-Ỹà-ỹ]{2})", " & ", text)
-    return re.sub(r"(?<=[A-Za-zÀ-Ỹà-ỹ0-9])\((?=[A-Za-zÀ-Ỹà-ỹ])", " (", text)
-
-
 # Các dòng thô của một trang (mỗi dòng PyMuPDF = 1 dòng, kèm mảnh chữ)
 def _raw_lines(page, page_no: int) -> list[Line]:
     out = []
@@ -303,12 +248,12 @@ def _raw_lines(page, page_no: int) -> list[Line]:
                 last_size = s["size"]
             x0, y0, x1, y1 = ln["bbox"]
             size = max(s["size"] for s, _ in spans)
-            out.append(Line(_tidy_punct_spacing(text), parts, x0, y0, x1, y1, page_no, round(size, 1)))
+            out.append(Line(tidy_punct_spacing(text), parts, x0, y0, x1, y1, page_no, round(size, 1)))
     dots = _vector_bullets(page)
     if dots:
         for ln in out:
             # icon tròn trước tiêu đề không phải chấm đầu dòng (xét cả phần trước tab: tiêu đề 2 cột gộp chung dòng)
-            if _BULLET.match(ln.text) or rulebook.match_heading(ln.text) or rulebook.match_heading(ln.text.split("\t")[0]):
+            if BULLET_RE.match(ln.text) or rulebook.match_heading(ln.text) or rulebook.match_heading(ln.text.split("\t")[0]):
                 continue
             ymid = (ln.y0 + ln.y1) / 2
             if any(-2.0 <= ln.x0 - dx1 <= 22.0 and abs((dy0 + dy1) / 2 - ymid) <= max(ln.size * 0.55, 5.0)
@@ -323,18 +268,9 @@ def _col_key(ln: Line) -> tuple[int, int]:
     return (ln.col, getattr(ln, "_subcol", -1))
 
 
-# Dòng chỉ gồm ký hiệu đầu dòng (tách riêng một hộp chữ ở lề trái trong Canva/Word)
-def _is_bullet_only(text: str) -> bool:
-    return bool(text.strip()) and all(c in BULLET_CHARS or _PUA.match(c) or c.isspace() for c in text)
-
-
-_DATE_RANGE = re.compile(r"^\s*(?:\d{1,2}\s*[/.]\s*)?(?:19|20)\d{2}\s*[-–—]\s*"
-                         r"(?:(?:\d{1,2}\s*[/.]\s*)?(?:19|20)\d{2}|nay|hiện\s*tại|present|now)\s*$", re.IGNORECASE)
-
-
 # Ô "4/2023 - 8/2023" canh phải, chữ nhỏ hơn và canh theo đỉnh tiêu đề (tâm lệch quá ngưỡng): cùng hàng khi 2 hộp chồng dọc >= 40%
 def _date_cell_row(a: Line, b: Line) -> bool:
-    if not (_DATE_RANGE.match(a.text) or _DATE_RANGE.match(b.text)):
+    if not (DATE_RANGE_RE.match(a.text) or DATE_RANGE_RE.match(b.text)):
         return False
     overlap = min(a.y1, b.y1) - max(a.y0, b.y0)
     if overlap >= 0.4 * min(a.y1 - a.y0, b.y1 - b.y0):
@@ -346,8 +282,8 @@ def _date_cell_row(a: Line, b: Line) -> bool:
 # Ô ngày ghép được vào dải đang gom: mỗi hàng một ô ngày; ô ngày nằm giữa hai dòng thì về dòng có tâm gần hơn
 # (ngang nhau -> dòng trên)
 def _date_joins_band(band: list[Line], ln: Line, nxt: Line | None) -> bool:
-    band_dates = [b for b in band if _DATE_RANGE.match(b.text)]
-    if _DATE_RANGE.match(ln.text):
+    band_dates = [b for b in band if DATE_RANGE_RE.match(b.text)]
+    if DATE_RANGE_RE.match(ln.text):
         if band_dates or not any(_date_cell_row(b, ln) for b in band):
             return False
         mid = (ln.y0 + ln.y1) / 2
@@ -420,7 +356,7 @@ def _merge_same_row(lines: list[Line]) -> list[Line]:
     out: list[Line] = []
     for ln in ordered:
         prev = out[-1] if out else None
-        bullet_pair = prev is not None and _is_bullet_only(prev.text)
+        bullet_pair = prev is not None and is_bullet_only(prev.text)
         wide_pair = prev is not None and ln.x0 - prev.x1 > 12
         y_tol = max(prev.size, ln.size) * 0.65 if (bullet_pair or wide_pair) else (min(prev.size, ln.size) * 0.45 if prev else 0.0)
         same_row = (prev is not None and _col_key(prev) == _col_key(ln)
@@ -485,10 +421,16 @@ def _find_columns(lines: list[Line], width: float, min_region: float = MIN_COLUM
     lưới thẻ 2 cột, bảng nhiều cột hay cột ngày tháng căn phải trong CV 1 cột thì không.
     `heading_top`: vùng chỉ được bắt đầu ở hàng có tiêu đề mục (dùng cho cột con, khi `min_region` thấp)."""
     gutter = _find_gutter(lines, width)
+    if gutter is not None and any(ln.x0 < gutter - 2 and ln.x1 > gutter + 2 for ln in lines):
+        # khe tốt nhất cắt ngang dòng (cột ngày timeline nằm giữa sidebar và nội dung): khe sạch có tiêu đề hai bên
+        # (sidebar ít chữ) đúng hơn
+        clean = _find_gutter(lines, width, 0, min_side)
+        if clean is not None and _both_columns_have_heading(lines, clean):
+            gutter = clean
     if gutter is not None or not lines:
         return gutter, float("-inf")
     if any("\t" in ln.text for ln in lines):
-        expanded = [p for ln in lines for p in _split_tabs(ln)]
+        expanded = [p for ln in lines for p in split_tabs(ln)]
         gutter = _find_gutter(expanded, width)
         if gutter is not None:
             return gutter, float("-inf")
@@ -497,29 +439,35 @@ def _find_columns(lines: list[Line], width: float, min_region: float = MIN_COLUM
         region = [ln for ln in lines if ln.y0 >= y - 1]
         if sum(len(ln.text) for ln in region) < total * min_region:
             break
-        if heading_top and not any(round(ln.y0) == y and _is_heading(ln) for ln in lines):
+        if heading_top and not any(round(ln.y0) == y and is_heading_line(ln) for ln in lines):
             continue
         gutter = _find_gutter(region, width, REGION_MAX_CROSSING, min_side)   # vùng nhỏ: 2 cột thật không có đoạn trải ngang
         if gutter is None and any("\t" in ln.text for ln in region):
-            gutter = _find_gutter([p for ln in region for p in _split_tabs(ln)], width, REGION_MAX_CROSSING, min_side)
+            gutter = _find_gutter([p for ln in region for p in split_tabs(ln)], width, REGION_MAX_CROSSING, min_side)
         # tiêu đề 2 cột cùng hàng bị gộp bằng tab ("Kinh nghiệm ⇥ Sở thích"): xét từng mảnh
-        if gutter is not None and _both_columns_have_heading([p for ln in region for p in _split_tabs(ln)], gutter):
+        if gutter is not None and _both_columns_have_heading([p for ln in region for p in split_tabs(ln)], gutter):
             return gutter, y - 1
     return None, float("-inf")
 
 
-# Dòng ngắn khớp bảng tiêu đề mục
-def _is_heading(ln: Line) -> bool:
-    return len(ln.text.split()) <= HEADING_MAX_WORDS and bool(rulebook.match_heading(ln.text))
-
-
-# Mỗi bên khe có ít nhất một dòng là tiêu đề mục (khớp bảng từ khoá)
+# Mỗi bên khe có ít nhất một dòng là tiêu đề mục (khớp bảng từ khoá),
+# hoặc một bên có tiêu đề và bên kia là cột nội dung dài (CV không đặt tiêu đề cho cột kinh nghiệm chính)
 def _both_columns_have_heading(lines: list[Line], gutter: float) -> bool:
     sides = set()
+    side_lines: dict[int, list[Line]] = {0: [], 1: []}
     for ln in lines:
-        if _is_heading(ln):
-            sides.add(0 if ln.x1 <= gutter + 2 else (1 if ln.x0 >= gutter - 2 else -1))
-    return {0, 1} <= sides
+        col = 0 if ln.x1 <= gutter + 2 else (1 if ln.x0 >= gutter - 2 else -1)
+        if col in (0, 1):
+            side_lines[col].append(ln)
+            if is_heading_line(ln):
+                sides.add(col)
+    if {0, 1} <= sides:
+        return True
+    # CV 2 cột dạng sidebar phải (vd Canva): cột phải có >= 2 tiêu đề mục, cột chính bên trái có nhiều dòng nội dung dài
+    # (chỉ thiếu tiêu đề đầu mục); bảng nhãn bên trái (sides == {0}) không bị nhận nhầm thành 2 cột
+    if sides == {1} and len(side_lines[0]) >= 6 and sum(len(l.text.strip()) for l in side_lines[0]) >= 150:
+        return any(l.x1 - l.x0 >= 120 for l in side_lines[0]) and sum(1 for l in side_lines[1] if is_heading_line(l)) >= 2
+    return False
 
 
 # Gán cột cho từng dòng theo khe dọc (không có khe -> mọi dòng là -1; dòng phía trên vùng 2 cột cũng là -1)
@@ -549,6 +497,14 @@ def _assign_cols(lines: list[Line], gutter: float | None, top: float = float("-i
 
 # Sắp thứ tự đọc: dòng toàn chiều ngang chia trang thành các đoạn; trong đoạn đọc hết cột trái rồi cột phải
 def _reading_order(lines: list[Line]) -> list[Line]:
+    table = [l for l in lines if getattr(l, "_table_row", None) is not None]
+    if table:
+        # Bảng cột khoá: đọc từng hàng (ô trái rồi khối phải), chèn ngay sau tiêu đề của bảng
+        out = _reading_order([l for l in lines if getattr(l, "_table_row", None) is None])
+        rows = sorted(table, key=lambda l: (l._table_row, l.col, l.y0, l.x0))
+        head = next((i for i, l in enumerate(out) if getattr(l, "_table_head", False)), None)
+        at = head + 1 if head is not None else next((i for i, l in enumerate(out) if l.y0 >= rows[0].y0), len(out))
+        return out[:at] + rows + out[at:]
     lines = sorted(lines, key=lambda l: (l.y0, l.x0))
     if all(l.col == -1 and getattr(l, "_subcol", -1) == -1 for l in lines):
         return lines
@@ -562,30 +518,65 @@ def _reading_order(lines: list[Line]) -> list[Line]:
     return out + sorted(chunk, key=lambda c: (*_col_key(c), c.y0, c.x0))
 
 
-# Bỏ ký hiệu đầu dòng / số thứ tự, đánh dấu dòng là gạch đầu dòng
-def _strip_bullet(ln: Line) -> None:
-    m = _BULLET.match(ln.text) or _NUMBERED.match(ln.text)
-    if not m or not ln.text[m.end():].strip():
-        return
-    lead = m.group(0).strip()
-    if lead in ("-", "–", "—") and re.match(r"\s*[-–—]\s*\d", ln.text):
-        return                                                     # "- 2019" không phải gạch đầu dòng
-    if lead == "+" and re.match(r"\s*\+\d[\d\s.\-]{5,}", ln.text):
-        return                                                     # "+84 912...", "+945 033 001": SĐT; "+ 3 năm..." vẫn là gạch đầu dòng
-    # icon font (PUA) đứng trước tiêu đề mục ("\uf0c0 Employment history/ ..."): chỉ bỏ icon, không phải gạch đầu dòng
-    ln.bullet = not (_PUA.match(lead) and rulebook.match_heading(ln.text[m.end():].split("\t")[0]))
-    cut = m.end()
-    ln.text = ln.text[cut:]
-    rest = []
-    for s in ln.spans:                                             # cắt đúng số ký tự khỏi các mảnh đầu
-        if cut <= 0:
-            rest.append(s)
-        elif len(s.text) <= cut:
-            cut -= len(s.text)
-        else:
-            rest.append(Span(s.text[cut:], s.bold, s.italic))
-            cut = 0
-    ln.spans = rest
+MIN_FRAMED_COLUMNS = 3     # bảng kẻ khung từ 3 cột, hàng đầu đậm: mỗi cột là một nhóm riêng
+
+
+# Hàng tiêu đề có thể của bảng kẻ khung: từ 3 dòng đậm ngắn cùng hàng (điều kiện rẻ, trước khi dò khung bằng find_tables)
+def _has_header_row(raw: list[Line]) -> bool:
+    bold = [ln for ln in raw if ln.bold and len(ln.text.split()) <= 5]
+    return any(sum(abs(o.y0 - ln.y0) <= 2 for o in bold) >= MIN_FRAMED_COLUMNS for ln in bold)
+
+
+# Chữ của một ô: nối các dòng bị ngắt vì hết bề rộng ô ("Good sales and" / "communication skills"); dòng còn chỗ mà vẫn
+# xuống hàng, hoặc dòng sau mở đầu bằng ký hiệu gạch đầu dòng, là ý mới
+def _join_cell_lines(cell: list[Line], right: float) -> list[Line]:
+    out: list[Line] = []
+    for ln in sorted(cell, key=lambda c: c.y0):
+        text = ln.text.strip()
+        prev = out[-1] if out else None
+        if prev and text and not BULLET_RE.match(text):
+            need = (ln.x1 - ln.x0) * (len(text.split()[0]) + 1) / max(len(ln.text), 1)
+            if text[:1].islower() or prev._cell_x1 + need > right - prev.size * 0.4:
+                prev.text = f"{prev.text.rstrip()} {text}"
+                prev.spans = [*prev.spans, Span(" "), *ln.spans]
+                prev._cell_x1 = ln.x1
+                continue
+        ln._cell_x1 = ln.x1
+        out.append(ln)
+    return out
+
+
+# Bảng kẻ khung một hàng tiêu đề đậm + một hàng nội dung, từ 3 cột ("Tin học | Kỹ năng mềm | Ngoại ngữ"): xếp các cột
+# nối nhau theo chiều dọc để đọc hết cột này mới sang cột kia; phần dưới bảng dời xuống tương ứng
+def _stack_framed_columns(page, raw: list[Line]) -> list[Line]:
+    if not _has_header_row(raw):
+        return raw
+    for table in page.find_tables().tables:
+        rows = [[c for c in r.cells if c] for r in table.rows]
+        if len(rows) != 2 or len(rows[0]) < MIN_FRAMED_COLUMNS or len(rows[0]) != len(rows[1]):
+            continue
+        cells = [[[ln for ln in raw if box[0] <= (ln.x0 + ln.x1) / 2 <= box[2] and box[1] <= (ln.y0 + ln.y1) / 2 <= box[3]]
+                  for box in row] for row in rows]
+        heads, bodies = cells
+        if (not all(len(h) == 1 and h[0].bold for h in heads) or not all(bodies)
+                or any(ln.bold for body in bodies for ln in body)):
+            continue
+        in_table = {id(ln) for cell in heads + bodies for ln in cell}
+        left, top, _, bottom = table.bbox
+        out = []
+        for k, (head, body) in enumerate(zip(heads, bodies, strict=True)):
+            dx, dy = left - rows[0][k][0], k * (bottom - top)
+            for ln in [*head, *_join_cell_lines(body, rows[1][k][2])]:
+                ln.x0, ln.x1, ln.y0, ln.y1 = ln.x0 + dx, ln.x1 + dx, ln.y0 + dy, ln.y1 + dy
+                out.append(ln)
+        extra = (len(heads) - 1) * (bottom - top)
+        for ln in raw:
+            if id(ln) not in in_table:
+                if ln.y0 >= bottom - 1:
+                    ln.y0, ln.y1 = ln.y0 + extra, ln.y1 + extra
+                out.append(ln)
+        raw = out
+    return raw
 
 
 # Đọc toàn bộ PDF thành danh sách dòng theo thứ tự đọc; kiểm tra chất lượng lớp chữ
@@ -603,47 +594,8 @@ def read_lines(pdf_bytes: bytes, max_pages: int | None = None) -> tuple[list[Lin
             raise TooManyPagesError(f"CV dài {doc.page_count} trang, vượt giới hạn {max_pages} trang của bộ đọc "
                                     "tự động — hãy nhập tay, đối chiếu tab CV gốc.")
         for i, page in enumerate(doc):
-            lines += layout_page(_raw_lines(page, i), page.rect.width, page.rect.height, info)
+            lines += layout_page(_stack_framed_columns(page, _raw_lines(page, i)), page.rect.width, page.rect.height, info)
     return finalize_lines(lines, info)
-
-
-# Tách dòng chứa "\t" thành các ô (ưu tiên toạ độ từng đoạn từ OCR nếu có, không thì chia đều)
-def _split_tabs(ln: Line) -> list[Line]:
-    if "\t" not in ln.text or ln.x1 <= ln.x0:
-        return [ln]
-    parts = [p.strip() for p in ln.text.split("\t") if p.strip()]
-    if len(parts) < 2:
-        return [ln]
-    tab_xs = getattr(ln, "_tab_xs", None)
-    if tab_xs and len(tab_xs) == len(parts):
-        # ô từ OCR mang (x0, x1[, cỡ chữ, y0, y1]) riêng; thiếu thì lấy của cả dòng
-        accents = getattr(ln, "_tab_accent", None) or [ln.accent] * len(parts)
-        return [Line(p, [Span(p, ln.bold, ln.italic, t[0], t[1])], t[0], t[3] if len(t) > 3 else ln.y0, t[1],
-                     t[4] if len(t) > 3 else ln.y1, ln.page, t[2] if len(t) > 3 else ln.size, ln.col, ln.bullet,
-                     accent=acc)
-                for p, t, acc in zip(parts, tab_xs, accents)]
-    groups: list[list[Span]] = [[]]
-    for sp in ln.spans:
-        if sp.text == "\t":
-            if groups[-1]:
-                groups.append([])
-        elif sp.text.strip():
-            groups[-1].append(sp)
-    groups = [g for g in groups if g]
-    if len(groups) == len(parts) and all(any(s.x1 > s.x0 for s in g) for g in groups):
-        out_parts: list[Line] = []
-        for p, g in zip(parts, groups):
-            xs0 = [s.x0 for s in g if s.x1 > s.x0]
-            xs1 = [s.x1 for s in g if s.x1 > s.x0]
-            out_parts.append(Line(p, g, min(xs0), ln.y0, max(xs1), ln.y1, ln.page, ln.size, ln.col, ln.bullet))
-        return out_parts
-    span_w = ln.x1 - ln.x0
-    step = span_w / len(parts)
-    return [Line(p, [Span(p, ln.bold, ln.italic)],
-                 ln.x0 + i * step + (2 if i > 0 else 0), ln.y0,
-                 ln.x0 + (i + 1) * step - (2 if i + 1 < len(parts) else 0), ln.y1,
-                 ln.page, ln.size, ln.col, ln.bullet)
-            for i, p in enumerate(parts)]
 
 
 # Phát hiện vùng 2 cột con nằm trong cùng một cột (vd Học vấn | Kỹ năng ở cuối trang, hoặc Tóm tắt | Liên hệ ở giữa trang)
@@ -651,7 +603,7 @@ def _split_subcolumns(raw: list[Line], width: float, info: dict) -> list[Line]:
     out: list[Line] = []
     for col_id in sorted({l.col for l in raw}):
         col_lines = sorted([l for l in raw if l.col == col_id], key=lambda l: (l.y0, l.x0))
-        expanded = [p for l in col_lines for p in _split_tabs(l)]
+        expanded = [p for l in col_lines for p in split_tabs(l)]
         sub_gutter, sub_top = _find_columns(expanded, width, SUBCOLUMN_MIN_REGION, heading_top=True,
                                             min_side=SUBCOLUMN_MIN_SIDE)
         band_ranges: list[tuple[float, float, float]] = []
@@ -659,8 +611,8 @@ def _split_subcolumns(raw: list[Line], width: float, info: dict) -> list[Line]:
         while idx < len(col_lines):
             ln = col_lines[idx]
             if "\t" in ln.text and (sub_gutter is None or ln.y0 < sub_top):
-                parts = _split_tabs(ln)
-                if len(parts) == 2 and _is_heading(parts[0]) and _is_heading(parts[1]) and parts[0].x1 < parts[1].x0:
+                parts = split_tabs(ln)
+                if len(parts) == 2 and is_heading_line(parts[0]) and is_heading_line(parts[1]) and parts[0].x1 < parts[1].x0:
                     bg = (parts[0].x1 + parts[1].x0) / 2
                     end_y = ln.y1
                     j = idx + 1
@@ -682,11 +634,11 @@ def _split_subcolumns(raw: list[Line], width: float, info: dict) -> list[Line]:
         for l in col_lines:
             matched_bg = next((bg for y0, y1, bg in band_ranges if y0 <= l.y0 <= y1), None)
             if matched_bg is not None:
-                for p in _split_tabs(l):
+                for p in split_tabs(l):
                     p._subcol = 0 if p.x1 <= matched_bg + 2 else (1 if p.x0 >= matched_bg - 2 else -1)
                     out.append(p)
             elif sub_gutter is not None and l.y0 >= sub_top:
-                for p in _split_tabs(l):
+                for p in split_tabs(l):
                     p._subcol = 0 if p.x1 <= sub_gutter + 2 else (1 if p.x0 >= sub_gutter - 2 else -1)
                     out.append(p)
             else:
@@ -701,7 +653,7 @@ def _split_cross_gutter_tabs(raw: list[Line], gutter: float | None, top: float) 
     out: list[Line] = []
     for ln in raw:
         if "\t" in ln.text and ln.y0 >= top and ln.x0 < gutter - 2 and ln.x1 > gutter + 2:
-            parts = _split_tabs(ln)
+            parts = split_tabs(ln)
             if len(parts) > 1:
                 out.extend(parts)
                 continue
@@ -709,13 +661,87 @@ def _split_cross_gutter_tabs(raw: list[Line], gutter: float | None, top: float) 
     return out
 
 
+# Bảng cột khoá (cột trái: ngày + tên công ty, cột phải: chức danh + gạch đầu dòng) nằm dưới một tiêu đề cột trái mà cột
+# phải không còn tiêu đề nào: đánh số hàng (`_table_row`) để đọc từng hàng thay vì hết cột trái rồi mới tới cột phải.
+# Bảng chạy tới cuối trang -> phần đầu trang sau (trước tiêu đề đầu tiên) tách theo cùng mốc x (`info["_table_split"]`).
+def _mark_key_table(raw: list[Line], gutter: float | None, info: dict) -> None:
+    split = info.pop("_table_split", None)
+    head, region, open_end = None, [], False
+    if split is not None:
+        first = min((l.y0 for l in raw if is_heading_line(l)), default=float("inf"))
+        region = [l for l in raw if l.y0 < first and getattr(l, "_subcol", -1) == -1]
+        if not region or any(split - 2 < l.x1 and l.x0 < split + 2 for l in region):
+            split, region = None, []
+        else:
+            open_end = first == float("inf")
+    if split is None and gutter is not None:
+        heads = sorted((l for l in raw if l.col == 0 and is_heading_line(l)), key=lambda l: l.y0)
+        right_heads = [l.y0 for l in raw if l.col == 1 and is_heading_line(l)]
+        head = None
+        for idx, h in enumerate(heads):
+            nxt = heads[idx + 1].y0 if idx + 1 < len(heads) else float("inf")
+            if not any(h.y0 - 2 <= ry < nxt for ry in right_heads):
+                head = h
+                break
+        if head is None:
+            return
+        region = [l for l in raw if head.y1 - 1 < l.y0 < nxt and l.col in (0, 1)]
+        open_end = nxt == float("inf")
+    sides = [0 if (l.x1 <= split + 2 if head is None else l.col == 0) else 1 for l in region]
+    left = sorted((l for l, s in zip(region, sides, strict=True) if s == 0), key=lambda l: l.y0)
+    right = sorted((l for l, s in zip(region, sides, strict=True) if s == 1), key=lambda l: l.y0)
+    if not left or not right or max(l.x1 for l in left) >= min(l.x0 for l in right):
+        return
+    if (not any(DATE_RANGE_RE.match(l.text) for l in left) or any(len(l.text.split()) > 8 for l in left)
+            or sum(len(l.text) for l in right) < 2 * sum(len(l.text) for l in left)):
+        return
+    tops = [left[0]] + [b for a, b in itertools.pairwise(left) if b.y0 - a.y1 > 1.5 * max(a.size, b.size)]
+
+    # Hàng bắt đầu ở `t` phải có một khối bên phải mở cùng hàng (dòng đầu, dòng đậm, hoặc cách dòng trên một khoảng),
+    # hoặc ngay phía trên khi cột trái bỏ trống chức danh và chỉ có dòng thời gian
+    def match_right(t: Line, min_y: float) -> Line | None:
+        tol = 1.5 * t.size
+        for k, r in enumerate(right):
+            if r.y0 < min_y:
+                continue
+            if abs(r.y0 - t.y0) <= tol and (k == 0 or r.bold or r.y0 - right[k - 1].y1 > 1.2 * r.size):
+                return r
+        if DATE_RANGE_RE.match(t.text):
+            for k, r in enumerate(right):
+                if r.y0 >= min_y and 0 < t.y0 - r.y0 <= 3.0 * t.size and (
+                    k == 0 or r.bold or r.y0 - right[k - 1].y1 > 1.2 * r.size
+                ):
+                    return r
+        return None
+
+    row_tops: list[float] = []
+    min_y = float("-inf")
+    for t in tops:
+        mr = match_right(t, min_y)
+        if mr is None:
+            return
+        row_tops.append(min(t.y0, mr.y0))
+        min_y = mr.y1
+
+    # Hàng đầu thẳng hàng hai bên; ngang tiêu đề bảng cột phải trống (sidebar thì cột phải chạy liền qua tiêu đề)
+    if abs(right[0].y0 - tops[0].y0) > 0.8 * tops[0].size:
+        return
+    if head is not None and any(l.col == 1 and l.y1 > head.y0 and l.y0 < head.y1 for l in raw):
+        return
+    for l, s in zip(region, sides, strict=True):
+        l.col = s
+        l._table_col = s
+        l._table_row = max(0, sum(1 for ry in row_tops if l.y0 >= ry - 1.5 * l.size) - 1)
+    if head is not None:
+        head.col, head._table_head = -1, True                  # tiêu đề bảng đứng sau cột phải phía trên nó
+    if open_end:
+        info["_table_split"] = (max(l.x1 for l in left) + min(l.x0 for l in right)) / 2
+
+
 # Xếp các dòng thô của MỘT trang theo thứ tự đọc: bỏ dòng bản quyền, nhận 2 cột, gộp mảnh cùng hàng, bỏ số trang
 def layout_page(raw: list[Line], width: float, height: float, info: dict, gutter: float | None = None) -> list[Line]:
     """Dùng chung cho PDF (dòng từ lớp chữ) và OCR (dòng từ Tesseract). `info["two_columns"]` được cập nhật.
     `gutter`: khe cột đã biết trước (OCR thấy thanh bên nền tối) -> dùng luôn, không dò khe theo chữ."""
-    # import muộn: timeline dùng Line của module này
-    from services.extraction.rules import timeline
-
     raw = [l for l in raw if not _WATERMARK.match(l.text)]
     gutter, top = (gutter, float("-inf")) if gutter is not None else _find_columns(raw, width, min_side=REGION_MIN_SIDE)
     if gutter is None and info.get("_gutter") is not None and raw:
@@ -730,11 +756,14 @@ def layout_page(raw: list[Line], width: float, height: float, info: dict, gutter
     info["two_columns"] |= gutter is not None
     raw = _split_cross_gutter_tabs(raw, gutter, top)
     _assign_cols(raw, gutter, top)
-    raw = timeline.lift_timeline_dates(raw)
+    raw = timeline.lift_timeline_dates(timeline.lift_reversed_dates(raw, info))
     raw = _split_subcolumns(raw, width, info)
+    _mark_key_table(raw, gutter, info)
     out = []
     for l in _reading_order(_fill_tab_gaps(_merge_same_row(raw))):
         l._edge = l.y0 < height * 0.08 or l.y1 > height * 0.92
+        if getattr(l, "_table_row", None) is not None:
+            l.col = -1                                     # bảng đã xếp theo hàng: một luồng đọc, không còn 2 cột
         if not _PAGE_NO.match(l.text):
             out.append(l)
     return out
@@ -765,7 +794,7 @@ def finalize_lines(lines: list[Line], info: dict, source: str = "pdf") -> tuple[
         raise TextQualityError("PDF không có lớp chữ (có thể là bản scan/ảnh) nên chưa đọc tự động được — "
                                "hãy nhập tay, đối chiếu tab CV gốc.")
     bad = sum(1 for c in text if c == "�" or (ord(c) < 32 and c not in "\t\n"))
-    pua = len(_PUA.findall(text))
+    pua = len(PUA_RE.findall(text))
     if (bad + max(0, pua - len(lines))) / max(len(text), 1) > MAX_BAD_RATIO:
         if source == "ocr":
             raise TextQualityError("Chữ nhận dạng từ ảnh có quá nhiều ký tự lỗi — hãy chụp/quét lại rõ nét, "
@@ -774,7 +803,7 @@ def finalize_lines(lines: list[Line], info: dict, source: str = "pdf") -> tuple[
                                "hoặc xuất lại CV thành PDF từ Word rồi gửi lại.")
     for l in lines:
         l.text = l.text.replace(" ", " ")
-        _strip_bullet(l)
+        strip_bullet(l)
         if _ICON_SYMBOLS.search(l.text):
             l.text = _ICON_SYMBOLS.sub("", l.text)
             for sp in l.spans:
@@ -783,6 +812,8 @@ def finalize_lines(lines: list[Line], info: dict, source: str = "pdf") -> tuple[
         l.text = fix_glued_punct(re.sub(r"[ ]{2,}", " ", l.text).strip(" "))
     lines = _attach_lone_bullets(lines)
     info.pop("_gutter", None)
+    info.pop("_last_reversed", None)
+    info.pop("_table_split", None)
     return [l for l in lines if l.text.strip()], info
 
 
@@ -791,7 +822,7 @@ def _attach_lone_bullets(lines: list[Line]) -> list[Line]:
     out = []
     for g in lines:
         t = g.text.strip()
-        if t and len(t) <= 2 and all(c in BULLET_CHARS or _PUA.match(c) for c in t):
+        if t and len(t) <= 2 and all(c in BULLET_CHARS or PUA_RE.match(c) for c in t):
             mid = (g.y0 + g.y1) / 2
             near = [l for l in lines if l is not g and l.page == g.page and l.col == g.col and 0 < l.x0 - g.x0 < 30
                     and abs((l.y0 + l.y1) / 2 - mid) < max(g.size, l.size) * 0.65
@@ -832,28 +863,3 @@ def _drop_running_lines(lines: list[Line]) -> list[Line]:
     ))]
 
 
-# Chữ của dòng có giữ cụm in đậm dạng **...** (quy ước schema), dùng cho nội dung
-def marked_text(ln: Line) -> str:
-    """Chỉ đánh dấu khi dòng có CẢ chữ thường lẫn chữ đậm (cả dòng đậm thì không đánh dấu)."""
-    parts = [s for s in ln.spans if s.text]
-    if not any(s.bold and s.text.strip() for s in parts) or ln.bold:
-        return ln.text
-    out, buf, cur = [], "", None
-    for s in parts:
-        b = s.bold and bool(s.text.strip())
-        if cur is None or b == cur or not s.text.strip():
-            buf += s.text
-            cur = b if cur is None or s.text.strip() else cur
-        else:
-            out.append((buf, cur))
-            buf, cur = s.text, b
-    out.append((buf, cur))
-    text = ""
-    for chunk, b in out:
-        core = chunk.strip()
-        if b and len(core) >= 2:
-            lead, trail = chunk[:len(chunk) - len(chunk.lstrip())], chunk[len(chunk.rstrip()):]
-            text += f"{lead}**{core}**{trail}"
-        else:
-            text += chunk
-    return _tidy_punct_spacing(re.sub(r"[ ]{2,}", " ", text.replace("\t", " ")).strip())

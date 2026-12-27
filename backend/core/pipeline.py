@@ -433,7 +433,7 @@ def _unpack_contact_fact(fact: dict) -> list[dict]:
         return [fact]
     emails = {v for k, v in found if k == "Email"}
     found_filtered = [(k, v) for k, v in found if not (k == "Đường link" and any(v in e for e in emails))]
-    from services.extraction.rules import personal
+    from services.extraction.rules.structure import personal
     cleaned = personal._scrub(val, set())
     cleaned = re.sub(r"^(?:phone|email|address|điện thoại|địa chỉ|dia chi|sdt)\s*:\s*", "", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"\s*[•·●▪|]\s*", ", ", cleaned)

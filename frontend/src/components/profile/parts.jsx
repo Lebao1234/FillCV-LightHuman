@@ -1,10 +1,9 @@
 // Các thành phần dùng chung của form chỉnh sửa hồ sơ: nút biểu tượng, ô văn bản tự giãn, bảng dòng (dựa trên shadcn UI)
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Textarea } from '@/components/ui/textarea'
 import { focusAddedBlock } from './focusHelper.js'
-import { clearMarks, toggleMark } from './richText.js'
+import { htmlToMarks, marksToHtml } from './richText.js'
 
 const ICON_PATHS = {
   up: <path d="M12 19V5M6 11l6-6 6 6" />,
@@ -67,14 +66,6 @@ export function AddButton({ children, onClick, className = '' }) {
   )
 }
 
-// Số dòng cần hiển thị để thấy hết nội dung (ước lượng cả dòng dài bị xuống hàng)
-function rowsFor(value, minRows) {
-  const wrapped = String(value || '')
-    .split('\n')
-    .reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / 72)), 0)
-  return Math.min(30, Math.max(minRows, wrapped))
-}
-
 const FORMAT_BUTTONS = [
   { kind: 'bold', label: 'In đậm (Ctrl+B)', text: 'B', className: 'font-bold' },
   { kind: 'italic', label: 'In nghiêng (Ctrl+I)', text: 'I', className: 'italic font-serif' },
@@ -106,17 +97,42 @@ function FormatToolbar({ pos, onFormat, onClear }) {
   )
 }
 
-// Ô văn bản nhiều dòng tự giãn theo nội dung dùng shadcn Textarea; bôi đen chữ thì hiện thanh định dạng
-// (**đậm**, *nghiêng*, ++gạch chân++ — PDF đổi các dấu này thành kiểu chữ), có phím tắt Ctrl+B / I / U
-export function AutoTextarea({ value, minRows = 2, className = '', onChange, onKeyDown, ...rest }) {
+// Ô văn bản nhiều dòng tự giãn theo nội dung, hiển thị trực tiếp chữ **đậm**, *nghiêng*, ++gạch chân++
+// (không hiện ký hiệu ** ra ngoài); có thanh định dạng nổi khi bôi đen và phím tắt Ctrl+B / I / U
+export function AutoTextarea({ value = '', minRows = 2, className = '', placeholder = '', onChange, onKeyDown, ...rest }) {
   const wrapRef = useRef(null)
   const areaRef = useRef(null)
+  const lastEmittedRef = useRef(null)
+  const draggingRef = useRef(false)                     // đang kéo chữ bắt đầu từ chính ô này
   const [toolbar, setToolbar] = useState(null)          // null = ẩn; { pos } = hiện (pos null -> góc phải trên)
+
+  // Đồng bộ khi value thay đổi từ bên ngoài (nạp CV, hoàn tác, dịch, AI sửa)
+  useEffect(() => {
+    const el = areaRef.current
+    if (!el) return
+    const strVal = String(value || '')
+    if (lastEmittedRef.current === strVal) return
+    lastEmittedRef.current = strVal
+    el.innerHTML = marksToHtml(strVal)
+    el.toggleAttribute('data-empty', !strVal)
+  }, [value])
+
+  // Đọc DOM hiện tại thành chuỗi đánh dấu và báo lên parent
+  const emitChange = () => {
+    const el = areaRef.current
+    if (!el || !onChange) return
+    const next = htmlToMarks(el)
+    el.toggleAttribute('data-empty', !next)             // xoá hết chữ, trình duyệt để lại <br> nên :empty không khớp
+    if (next === lastEmittedRef.current) return
+    lastEmittedRef.current = next
+    onChange({ target: { value: next } })
+  }
 
   // Hiện/ẩn thanh định dạng theo vùng chọn hiện tại; `point` = chỗ thả chuột để đặt thanh ngay trên đó
   const syncToolbar = (point) => {
     const el = areaRef.current
-    if (!el || el.selectionStart === el.selectionEnd || document.activeElement !== el) {
+    const sel = window.getSelection?.()
+    if (!el || !sel || sel.isCollapsed || !sel.rangeCount || !el.contains(sel.anchorNode) || document.activeElement !== el) {
       setToolbar(null)
       return
     }
@@ -129,48 +145,81 @@ export function AutoTextarea({ value, minRows = 2, className = '', onChange, onK
     setToolbar({ pos: { x, y: Math.max(point.y - box.top - 44, -36) } })
   }
 
-  // Áp một thay đổi định dạng: báo giá trị mới lên như sự kiện gõ phím, rồi chọn lại đúng đoạn vừa định dạng
-  const apply = (fn) => {
+  // Áp định dạng trực tiếp lên vùng chọn (bôi đậm/nghiêng/gạch chân hoặc xoá định dạng)
+  const applyCommand = (cmd) => {
     const el = areaRef.current
-    if (!el || !onChange) return
-    const res = fn(el.value, el.selectionStart, el.selectionEnd)
-    if (res.value === el.value) return
-    onChange({ target: { value: res.value } })
-    requestAnimationFrame(() => {
-      el.focus()
-      el.setSelectionRange(res.start, res.end)
-    })
+    if (!el) return
+    el.focus()
+    document.execCommand(cmd, false, null)
+    emitChange()
+    syncToolbar(null)
   }
 
   const handleKeyDown = (e) => {
     const kind = (e.ctrlKey || e.metaKey) && !e.altKey && SHORTCUTS[e.key.toLowerCase()]
-    if (kind && e.target.selectionStart !== e.target.selectionEnd) {
+    const sel = window.getSelection?.()
+    if (kind && sel && !sel.isCollapsed) {
       e.preventDefault()
-      apply((v, s, end) => toggleMark(v, s, end, kind))
+      applyCommand(kind)
     }
     onKeyDown?.(e)
   }
 
+  // Dán chỉ lấy chữ thuần để không kéo theo font/màu từ Word hoặc trang web khác
+  const handlePaste = (e) => {
+    const text = e.clipboardData?.getData('text/plain')
+    if (text == null) return
+    e.preventDefault()
+    document.execCommand('insertText', false, text)
+    emitChange()
+  }
+
+  // Thả từ ngoài vào cũng chỉ lấy chữ thuần, đúng chỗ thả; ảnh/file bị bỏ. Kéo chữ trong cùng ô thì để trình duyệt lo
+  const handleDrop = (e) => {
+    if (draggingRef.current) return
+    e.preventDefault()
+    const text = e.dataTransfer?.getData('text/plain')
+    if (!text) return
+    areaRef.current.focus()
+    const range = document.caretRangeFromPoint?.(e.clientX, e.clientY)
+    if (range && areaRef.current.contains(range.startContainer)) {
+      const sel = window.getSelection()
+      sel.removeAllRanges()
+      sel.addRange(range)
+    }
+    document.execCommand('insertText', false, text)
+    emitChange()
+  }
+
+  const minHeightClass = minRows >= 4 ? 'min-h-28' : minRows === 3 ? 'min-h-22' : 'min-h-16'
+
   return (
     <div ref={wrapRef} className="format-field">
-      <Textarea
+      <div
         ref={areaRef}
-        className={`bg-white leading-relaxed resize-none ${className}`.trim()}
-        rows={rowsFor(value, minRows)}
-        value={value}
-        onChange={onChange}
+        contentEditable
+        suppressContentEditableWarning
+        role="textbox"
+        aria-multiline="true"
+        data-slot="textarea"
+        data-placeholder={placeholder}
+        className={`rich-editor ${minHeightClass} w-full rounded-md border border-input bg-white px-3 py-2 text-base md:text-sm leading-relaxed shadow-xs transition-[color,box-shadow] outline-none ${className}`.trim()}
+        onInput={emitChange}
         onKeyDown={handleKeyDown}
+        onPaste={handlePaste}
+        onDragStart={() => { draggingRef.current = true }}
+        onDragEnd={() => { draggingRef.current = false }}
+        onDrop={handleDrop}
         onMouseUp={(e) => syncToolbar({ x: e.clientX, y: e.clientY })}
-        onKeyUp={(e) => e.key.startsWith('Arrow') || e.key === 'Shift' ? syncToolbar(null) : undefined}
-        onSelect={() => syncToolbar(null)}
+        onKeyUp={(e) => (e.key.startsWith('Arrow') || e.key === 'Shift' ? syncToolbar(null) : undefined)}
         onBlur={() => setToolbar(null)}
         {...rest}
       />
       {toolbar && (
         <FormatToolbar
           pos={toolbar.pos}
-          onFormat={(kind) => apply((v, s, end) => toggleMark(v, s, end, kind))}
-          onClear={() => apply(clearMarks)}
+          onFormat={(kind) => applyCommand(kind)}
+          onClear={() => applyCommand('removeFormat')}
         />
       )}
     </div>

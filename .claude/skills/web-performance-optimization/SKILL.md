@@ -27,9 +27,9 @@ Help developers optimize website and web application performance to improve user
 Establish baseline metrics before changing code:
 - Run Lighthouse / Chrome DevTools Performance audits
 - Measure Core Web Vitals (LCP, INP/FID, CLS) and TTFB
-- Inspect Vite production chunk sizes (`cd web && npm run build`)
+- Inspect Vite production chunk sizes (`cd frontend && npm run build`)
 - Analyze network waterfall (blocking scripts, redundant API calls, SSE `/api/cv/extract` latency)
-- Profile slow PDF rendering (`render_worker.py`), OCR (`ocr.py`), or offline translation (`nmt.py`) on the backend
+- Profile slow PDF rendering (`render_worker.py`), OCR (`rules/ocr/tesseract.py`), or offline translation (`nmt.py`) on the backend
 
 ### Step 2: Identify Issues
 
@@ -54,15 +54,15 @@ Focus on high-impact improvements:
 
 Apply improvements cleanly:
 - Optimize assets (WebP/AVIF, explicit dimensions, non-blocking font loading)
-- Keep `web/package.json` dependencies minimal and split non-critical code cleanly
+- Keep `frontend/package.json` dependencies minimal and split non-critical code cleanly
 - Tune `PREVIEW_CACHE_MAX`, `TRANSLATE_THREADS`, and `TRANSLATE_PRELOAD` safely
 - Optimize PDF/OCR/image processing without breaking `SKILL.md` fidelity
 
 ### Step 5: Verify Improvements
 
 Measure impact after changes:
-- Re-run `cd web && npm run lint && npm run test && npm run build` and compare chunk outputs
-- Re-run `cd system && ruff check && python -B -m pytest -q`
+- Re-run `cd frontend && npm run lint && npm run test && npm run build` and compare chunk outputs
+- Re-run `cd backend && ruff check && python -B -m pytest -q`
 - Check DevTools Network waterfall and backend extraction/PDF/translation latency
 - Confirm privacy rules, semaphores, and rate limits still work as intended
 
@@ -98,8 +98,8 @@ Measure impact after changes:
 ### 2. Reducing JavaScript Bundle Size (Vite / Rollup & React)
 
 - **Keep the initial entry lean:** Only statically import the immediate landing/auth screens (`Login`, `Register`) and core React runtime (`react`, `react-dom`, `react-router`, `react-router-dom`, `scheduler`).
-- **Keep the initial entry lean:** Avoid adding heavy third-party UI/utility libraries to `web/package.json` when native JS (`Intl.DateTimeFormat`, `Set`) or CSS suffices.
-- **Keep `web/src/tokens.css` and `web/src/styles/` lean:** Let Tailwind CSS v4 tree-shake unused utilities and keep component CSS under `layer(components)`.
+- **Keep the initial entry lean:** Avoid adding heavy third-party UI/utility libraries to `frontend/package.json` when native JS (`Intl.DateTimeFormat`, `Set`) or CSS suffices.
+- **Keep `frontend/src/tokens.css` and `frontend/src/styles/` lean:** Let Tailwind CSS v4 tree-shake unused utilities and keep component CSS under `layer(components)`.
 - **Selective imports & native APIs:** Prefer tree-shakeable ESM imports or native JS (`Set`, `Intl.DateTimeFormat`, `Intl.NumberFormat`) instead of heavy utility bundles (`moment`, full `lodash`).
 
 ```ts
@@ -121,11 +121,11 @@ const handleExportExcel = async () => {
 
 When optimizing performance in `e:\FillCV-LightHuman`, align with the existing architecture and preserve every privacy, rate-limit, and PDF-fidelity invariant:
 
-- **Vite Bundle & Fonts (`web/vite.config.js`, `web/src/main.jsx`, `web/src/styles/`)**:
-  - Keep `web/` in pure JavaScript/JSX (no TypeScript) with `@fontsource/be-vietnam-pro` self-hosted (never add Google Fonts).
-  - Keep `web/src/tokens.css` generated from `system/infra/tokens.py` and reserve async layout space with `.skeleton` / `StageScreen` to prevent CLS.
-  - Keep `web/src/api/client.js` as the sole HTTP/SSE client.
-- **Backend Concurrency & Caching (`system/infra/settings.py`, `system/api/state.py`)**:
+- **Vite Bundle & Fonts (`frontend/vite.config.js`, `frontend/src/main.jsx`, `frontend/src/styles/`)**:
+  - Keep `frontend/` in pure JavaScript/JSX (no TypeScript) with `@fontsource/be-vietnam-pro` self-hosted (never add Google Fonts).
+  - Keep `frontend/src/tokens.css` generated from `backend/infra/tokens.py` and reserve async layout space with `.skeleton` / `StageScreen` to prevent CLS.
+  - Keep `frontend/src/api/client.js` as the sole HTTP/SSE client.
+- **Backend Concurrency & Caching (`backend/infra/settings.py`, `backend/api/state.py`)**:
   - Single-process Starlette + Uvicorn (`127.0.0.1:8000` behind `nginx` port 80): tune rather than remove semaphores (`EXTRACT_MAX_CONCURRENT`, `EXTRACT_QUEUE_TIMEOUT`, `TRANSLATE_MAX_CONCURRENT`, `TRANSLATE_QUEUE_TIMEOUT`, `TRANSLATE_THREADS`, `TRANSLATE_PRELOAD`).
   - Preserve `PREVIEW_CACHE_MAX`, `RunStore` bounds (`MAX_RUNS`, `RUN_TTL_MINUTES`, `RUN_STORE_MAX_MB`), `OCR_TIMEOUT`, and `MAX_CV_PAGES`.
   - Keep `proxy_buffering off` for SSE `/api/cv/extract` and `client_max_body_size` ↔ `MAX_UPLOAD_MB` in `nginx/conf.d/fillcv.conf`.
@@ -136,7 +136,7 @@ When optimizing performance in `e:\FillCV-LightHuman`, align with the existing a
 
 ### ✅ Do This
 - **Measure First** — Establish baseline metrics and chunk sizes before optimizing
-- **Keep Core Chunks Lean** — Avoid unnecessary dependencies in `web/package.json`
+- **Keep Core Chunks Lean** — Avoid unnecessary dependencies in `frontend/package.json`
 - **Bound Memory & Concurrency** — Preserve `RunStore` limits and extraction/translation semaphores
 - **Cache Safely** — Immutable cache for hashed static assets; bounded `PREVIEW_CACHE_MAX` on backend
 - **Test on Throttled Networks & Mobile** — Verify with Chrome DevTools 3G/4G + 4x CPU slowdown
@@ -174,13 +174,13 @@ When optimizing performance in `e:\FillCV-LightHuman`, align with the existing a
 
 ```powershell
 # Inspect frontend production bundle, lint & Vitest
-cd web && npm run lint && npm run test && npm run build
+cd frontend && npm run lint && npm run test && npm run build
 
 # Verify backend lint & tests (use -B to avoid __pycache__)
-cd system && ruff check && python -B -m pytest -q
+cd backend && ruff check && python -B -m pytest -q
 
 # Preview built frontend locally
-cd web && npm run preview
+cd frontend && npm run preview
 ```
 
 ## Related Skills

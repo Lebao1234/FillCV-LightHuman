@@ -1,79 +1,96 @@
-// Định dạng chữ trong ô soạn thảo bằng dấu đánh dấu (PDF đổi thành kiểu chữ ở system/infra/text_utils.py):
-// **đậm**, *nghiêng*, ++gạch chân++. Mọi hàm là hàm thuần: nhận chữ + vùng chọn, trả chữ mới + vùng chọn mới.
-
-export const MARKS = { bold: '**', italic: '*', underline: '++' }
+// Định dạng chữ trong ô soạn thảo bằng dấu đánh dấu (PDF đổi thành kiểu chữ ở backend/infra/text_utils.py):
+// **đậm**, *nghiêng*, ++gạch chân++. Ô soạn thảo hiện HTML; file này đổi qua lại giữa HTML và chuỗi có dấu.
 
 // Cùng quy tắc với BOLD_RE / ITALIC_RE / UNDERLINE_RE phía server: dấu phải sát chữ, "C++" và "5*" không phải dấu
 const BOLD_RE = /\*\*(.+?)\*\*(?!\*)/gu
 const UNDERLINE_RE = /(?<![\p{L}\p{N}_+])\+\+(?=\S)(.+?)(?<=\S)\+\+(?![\p{L}\p{N}_+])/gu
 const ITALIC_RE = /(?<![\p{L}\p{N}_*])\*(?=\S)(.+?)(?<=\S)\*(?![\p{L}\p{N}_*])/gu
 
-// Bỏ mọi dấu định dạng trong một đoạn chữ, giữ nguyên chữ
-export function stripMarks(text) {
+// Escape ký tự HTML đặc biệt trước khi đổi dấu đánh dấu sang thẻ HTML
+function escapeHtml(text) {
   return String(text || '')
-    .replace(BOLD_RE, '$1')
-    .replace(UNDERLINE_RE, '$1')
-    .replace(ITALIC_RE, '$1')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
 }
 
-// Số ký tự `ch` liền nhau bắt đầu từ vị trí `from`, đi theo hướng `step` (-1: sang trái, 1: sang phải)
-function runOf(text, from, step, ch) {
-  let n = 0
-  for (let i = from; i >= 0 && i < text.length && text[i] === ch; i += step) n++
-  return n
+// Đổi chuỗi có dấu **đậm**, *nghiêng*, ++gạch chân++ thành HTML để hiển thị trực tiếp trong ô soạn thảo
+export function marksToHtml(text) {
+  const raw = String(text || '')
+  if (!raw) return ''
+  let html = escapeHtml(raw)
+  html = html.replace(BOLD_RE, '<strong>$1</strong>')
+  html = html.replace(UNDERLINE_RE, '<u>$1</u>')
+  html = html.replace(ITALIC_RE, '<em>$1</em>')
+  return html.replace(/\n/g, '<br>')
 }
 
-// Có dấu `kind` khi bên trái có `left` dấu "*" liền nhau và bên phải có `right` dấu: đậm cần >= 2,
-// nghiêng cần số lẻ ("***chữ***" vừa đậm vừa nghiêng; "**chữ**" chỉ đậm)
-function starMark(left, right, kind) {
-  return kind === 'bold' ? left >= 2 && right >= 2 : left % 2 === 1 && right % 2 === 1
+// Bọc dấu đánh dấu quanh phần lõi chữ của TỪNG dòng (đưa khoảng trắng hai đầu ra ngoài dấu): dấu không vắt qua
+// xuống dòng, vì mỗi dòng là một ý riêng và regex dấu phía server không khớp qua xuống dòng
+function wrapMark(text, mark) {
+  if (!text) return ''
+  return text
+    .split('\n')
+    .map((line) => {
+      const lead = line.match(/^\s*/)[0]
+      const trail = line.slice(lead.length).match(/\s*$/)[0]
+      const core = line.slice(lead.length, line.length - trail.length)
+      return core ? `${lead}${mark}${core}${mark}${trail}` : line
+    })
+    .join('\n')
 }
 
-// Dấu nằm ngay NGOÀI vùng chọn: cuối `before` và đầu `after`
-function markedOutside(before, after, kind) {
-  if (kind === 'underline') return before.endsWith('++') && after.startsWith('++')
-  return starMark(runOf(before, before.length - 1, -1, '*'), runOf(after, 0, 1, '*'), kind)
-}
-
-// Dấu nằm ngay TRONG hai mép của `core`
-function markedInside(core, kind) {
-  if (kind === 'underline') return core.length > 4 && core.startsWith('++') && core.endsWith('++')
-  const left = runOf(core, 0, 1, '*')
-  const right = runOf(core, core.length - 1, -1, '*')
-  return left + right < core.length && starMark(left, right, kind)
-}
-
-// Bọc / gỡ dấu cho phần lõi của một dòng (bỏ khoảng trắng hai đầu ra ngoài dấu để dấu luôn sát chữ)
-function toggleLine(line, kind) {
-  const m = MARKS[kind]
-  const lead = line.match(/^\s*/)[0]
-  const trail = line.slice(lead.length).match(/\s*$/)[0]
-  const core = line.slice(lead.length, line.length - trail.length)
-  if (!core) return line
-  return lead + (markedInside(core, kind) ? core.slice(m.length, core.length - m.length) : m + core + m) + trail
-}
-
-// Bật/tắt một kiểu chữ cho vùng chọn [start, end); vùng chọn nhiều dòng thì xử lý từng dòng (mỗi dòng là một ý)
-export function toggleMark(value, start, end, kind) {
-  const m = MARKS[kind]
-  const before = value.slice(0, start)
-  const selected = value.slice(start, end)
-  const after = value.slice(end)
-  // Dấu nằm ngay NGOÀI vùng chọn ("**|chữ|**") -> gỡ
-  if (!selected.includes('\n') && selected.trim() && markedOutside(before, after, kind)) {
-    const next = before.slice(0, -m.length) + selected + after.slice(m.length)
-    return { value: next, start: start - m.length, end: end - m.length }
+// Đọc một node DOM thành chuỗi dấu đánh dấu (**đậm**, *nghiêng*, ++gạch chân++)
+function nodeToMarks(node, active = { bold: false, italic: false, underline: false }) {
+  if (node.nodeType === 3) {
+    return node.nodeValue || ''
   }
-  const changed = selected.split('\n').map((line) => toggleLine(line, kind)).join('\n')
-  return { value: before + changed + after, start, end: start + changed.length }
+  if (node.nodeType !== 1) return ''
+  const tag = node.tagName.toUpperCase()
+  if (tag === 'BR') return '\n'
+
+  const style = node.style || {}
+  const fw = style.fontWeight
+  const isBold = tag === 'STRONG' || tag === 'B' || fw === 'bold' || Number(fw) >= 600
+  const isItalic = tag === 'EM' || tag === 'I' || style.fontStyle === 'italic'
+  const td = `${style.textDecoration || ''} ${style.textDecorationLine || ''}`
+  const isUnderline = tag === 'U' || td.includes('underline')
+
+  const next = {
+    bold: active.bold || isBold,
+    italic: active.italic || isItalic,
+    underline: active.underline || isUnderline,
+  }
+
+  let inner = ''
+  const children = Array.from(node.childNodes)
+  const isBlock = tag === 'DIV' || tag === 'P' || tag === 'LI'
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i]
+    const childText = nodeToMarks(child, next)
+    const childBlock = child.nodeType === 1 && /^(DIV|P|LI)$/i.test(child.tagName)
+    if (childBlock && inner && !inner.endsWith('\n')) inner += '\n'
+    inner += childText
+  }
+
+  // Áp dấu từ trong ra ngoài cho các kiểu mới bật ở node hiện tại
+  if (isUnderline && !active.underline) inner = wrapMark(inner, '++')
+  if (isItalic && !active.italic) inner = wrapMark(inner, '*')
+  if (isBold && !active.bold) inner = wrapMark(inner, '**')
+  if (isBlock && inner === '\n') return '\n'
+  return inner
 }
 
-// Bỏ mọi kiểu chữ trong vùng chọn (kể cả dấu dính sát hai mép vùng chọn)
-export function clearMarks(value, start, end) {
-  let s = start
-  let e = end
-  while (s > 0 && '*+'.includes(value[s - 1])) s--
-  while (e < value.length && '*+'.includes(value[e])) e++
-  const cleaned = stripMarks(value.slice(s, e))          // dấu lẻ không có cặp (vd "C++") được giữ nguyên
-  return { value: value.slice(0, s) + cleaned + value.slice(e), start: s, end: s + cleaned.length }
+// Chuyển nội dung HTML trong ô contentEditable về chuỗi dấu đánh dấu chuẩn của backend
+export function htmlToMarks(root) {
+  if (!root) return ''
+  let out = ''
+  const children = Array.from(root.childNodes)
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i]
+    const isBlock = child.nodeType === 1 && /^(DIV|P|LI)$/i.test(child.tagName)
+    if (isBlock && out && !out.endsWith('\n')) out += '\n'
+    out += nodeToMarks(child)
+  }
+  return out.replace(/\u00a0/g, ' ').replace(/\n+$/, (m) => (root.innerHTML.endsWith('<br>') ? m.slice(1) : m))
 }

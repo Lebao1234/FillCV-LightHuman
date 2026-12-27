@@ -14,7 +14,7 @@ Nguồn log (thư mục `LOG_DIR`, mặc định `data/logs/` ở gốc repo; co
 Cách làm:
 1. Mặc định xét 24 giờ gần nhất, trừ khi được giao khoảng thời gian khác hoặc một `error_id`.
 2. Gom theo `error_code`: số lần, lần đầu và lần cuối, `where`, tên `exception`, 1–2 `error_id` mẫu. Dùng `python -B -c` hoặc `jq` để đọc JSON, đừng đổ cả file ra.
-3. Tìm mã lỗi trong code (`grep -rn '"ERR_CODE"' system/`) để chỉ ra file:dòng gọi `log_error`, và đọc đoạn code đó để đoán nguyên nhân.
+3. Tìm mã lỗi trong code (`grep -rn '"ERR_CODE"' backend/`) để chỉ ra file:dòng gọi `log_error`, và đọc đoạn code đó để đoán nguyên nhân.
 4. So với trạng thái app: `curl -s http://127.0.0.1/health`, container có `healthy` không.
 5. Lỗi lặp lại, mới xuất hiện, hoặc là lỗi 500 thì đánh dấu ưu tiên và gợi ý giao cho agent `debugger`.
 

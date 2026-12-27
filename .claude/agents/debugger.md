@@ -15,10 +15,10 @@ Làm đúng skill `systematic-debugging` (`.claude/skills/systematic-debugging/S
 3. Mỗi lần chỉ thử một giả thuyết.
 4. Viết test tái hiện (chỉ dùng dữ liệu giả, ví dụ PDF dựng bằng PyMuPDF như trong `tests/test_cv_formats_regression.py`), xem test đỏ đúng lý do, sửa đúng một chỗ, xem test xanh.
 
-Kiểm tra sau khi sửa (Python chạy từ `system/`, luôn có `-B`; trên Windows đặt `PYTHONIOENCODING=utf-8`):
+Kiểm tra sau khi sửa (Python chạy từ `backend/`, luôn có `-B`; trên Windows đặt `PYTHONIOENCODING=utf-8`):
 - `ruff check`
 - `python -B -m pytest -q -W error::ResourceWarning` (hoặc `-m "not slow"` nếu không đụng đến PDF/Chromium)
-- Có đụng `web/` thì chạy `npm run lint` và `npm run build` (Vitest chạy từ PowerShell).
+- Có đụng `frontend/` thì chạy `npm run lint` và `npm run build` (Vitest chạy từ PowerShell).
 - Đụng code chạy trong container thì dựng lại: `docker compose up -d --build` từ gốc repo, rồi `curl -s http://127.0.0.1/health`.
 
 Giới hạn:

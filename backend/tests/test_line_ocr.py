@@ -2,7 +2,8 @@
 không cần file mô hình hay onnxruntime."""
 from PIL import Image
 
-from services.extraction.rules import line_ocr, ocr
+from services.extraction.rules.ocr import line_ocr
+from services.extraction.rules.ocr import tesseract as ocr
 
 
 # Một từ OCR giả của dòng (block 1, par 1, `line`)
@@ -46,8 +47,8 @@ def test_different_word_count_aligns_by_word():
 
 # Thông tin liên hệ (email/điện thoại/link) giữ bản Tesseract — bước xoá thông tin liên hệ dựa vào "@", chữ số
 def test_contact_segments_keep_tesseract():
-    mail = [_w("dtk.work@gmail.com", 0, 300)]
-    assert line_ocr.merge_segment(mail, "dtk.work Ogmail.com") == mail
+    mail = [_w("ung.vien@example.com", 0, 300)]
+    assert line_ocr.merge_segment(mail, "ung.vien Oexample.com") == mail
     phone = [_w("0912", 0, 60), _w("345", 70, 40), _w("678", 120, 40)]
     assert line_ocr.merge_segment(phone, "0912 846 678") == phone
 

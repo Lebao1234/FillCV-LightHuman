@@ -216,7 +216,9 @@ def test_extract_photo_with_raw_preserves_full_embedded_image():
     from services import portrait
 
     buf = io.BytesIO()
-    Image.new("RGB", (240, 260), (40, 120, 200)).save(buf, format="PNG")
+    photo = Image.new("RGB", (240, 260))                         # nhiều màu như ảnh chụp: hình một màu bị coi là hình vẽ
+    photo.putdata([(x % 256, y % 256, (x + y) % 256) for y in range(260) for x in range(240)])
+    photo.save(buf, format="PNG")
     img_bytes = buf.getvalue()
 
     with fitz.open() as doc:
@@ -250,3 +252,66 @@ def test_round_frame_around_partial_face():
     cx, cy, r = portrait._round_frame_around(Image.fromarray(page), (420, 560, 80, 80))
     assert abs(cx - 450) < 6 and abs(cy - 500) < 6 and 205 <= r <= 216
     assert portrait._round_frame_around(Image.fromarray(page), (20, 20, 60, 60)) is None   # "mặt" ngoài khung tròn
+
+
+# CV dựng thành ảnh, avatar tròn trên nền một màu, mặt chụp sát lấp gần kín khung (viền tròn dính nét ảnh nên không
+# ra đường viền kín): dò vòng tròn bằng Hough + vành ngoài đồng màu -> khung cắt nằm trong vòng tròn, không lấn ra
+# chữ bên dưới (tên/liên hệ); vành ngoài không đồng màu thì không nhận
+def test_round_avatar_frame_found_by_hough_on_flat_background():
+    import cv2
+    import numpy as np
+
+    from services import portrait
+
+    rng = np.random.default_rng(7)
+    page = np.zeros((900, 800, 3), np.uint8)
+    page[:] = (40, 110, 170)
+    disc = np.zeros((900, 800), np.uint8)
+    cv2.circle(disc, (400, 360), 220, 255, -1)
+    photo = rng.integers(60, 230, (900, 800, 3), dtype=np.uint8)
+    photo = cv2.GaussianBlur(photo, (0, 0), 6)
+    page[disc > 0] = photo[disc > 0]
+    gray = cv2.cvtColor(page, cv2.COLOR_RGB2GRAY)
+    face = (270, 230, 260, 260)                                         # "mặt" lớn: bán kính khung chỉ ~0.85 lần
+    found = portrait._round_frame_hough(page, gray, face)
+    assert found is not None
+    cx, cy, r = found
+    assert abs(cx - 400) <= 8 and abs(cy - 360) <= 8 and abs(r - 220) <= 10
+    x0, y0, x1, y1 = portrait._box_in_ellipse(cx, cy, r, r)
+    assert x0 >= 400 - 220 and y0 >= 360 - 220 and x1 <= 400 + 220 and y1 <= 360 + 220
+
+    stripes = page.copy()
+    stripes[::6] = (250, 250, 250)                                     # nền sọc: vành ngoài không đồng màu
+    assert portrait._round_frame_hough(stripes, cv2.cvtColor(stripes, cv2.COLOR_RGB2GRAY), face) is None
+
+
+# Ảnh thẻ chữ nhật nền một màu: vòng quanh đầu/tóc không phải khung avatar -> không nhận (cả khi coi là ảnh trang);
+# trang kín chữ: không nhận vòng tròn giả giữa vùng chữ (mép trong cùng màu giấy)
+def test_round_frame_rejects_id_photo_and_text_page():
+    import cv2
+    import numpy as np
+
+    from services import portrait
+
+    face = (200, 230, 200, 200)
+    for bg, shirt in (((250, 250, 250), (30, 40, 90)), ((70, 130, 200), (250, 250, 250)), ((70, 130, 200), (30, 40, 90))):
+        im = np.zeros((800, 600, 3), np.uint8)
+        im[:] = bg
+        cv2.ellipse(im, (300, 860), (300, 330), 0, 0, 360, shirt, -1)            # vai/áo
+        cv2.rectangle(im, (255, 420), (345, 560), (200, 160, 140), -1)          # cổ
+        cv2.ellipse(im, (300, 300), (150, 185), 0, 0, 360, (40, 30, 30), -1)    # tóc
+        cv2.ellipse(im, (300, 330), (120, 150), 0, 0, 360, (210, 170, 150), -1)  # mặt
+        assert portrait._round_frame_around(Image.fromarray(im), face) is None
+        assert portrait._round_frame_around(Image.fromarray(im), face, page=True) is None
+
+    page = np.full((1100, 800, 3), 255, np.uint8)
+    rng = np.random.default_rng(3)
+    for y in range(60, 1080, 36):
+        x = 40
+        while x < 700:
+            n = int(rng.integers(3, 10))
+            cv2.putText(page, "x" * n, (x, y), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (20, 20, 20), 2)
+            x += n * 20 + 18
+    for size in (60, 150):
+        assert portrait._round_frame_around(Image.fromarray(page), (350, 450, size, size), page=True) is None
+

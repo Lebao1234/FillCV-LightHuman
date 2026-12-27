@@ -7,7 +7,7 @@ import itertools
 import re
 from datetime import date
 
-from services.extraction.rules import dates, rulebook
+from services.extraction.rules.common import dates, rulebook
 
 _ONGOING = re.compile(r"\b(?:nay|hiện\s+(?:tại|nay)|present|now|current)\b", re.IGNORECASE)
 _VI_CHARS = re.compile(r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]", re.IGNORECASE)
@@ -40,6 +40,15 @@ def job_ranges(cv: dict) -> list[tuple[str, str, tuple[int, int], tuple[int, int
     return out
 
 
+# Chức danh có quản lý người không ("Relationship Manager", "Quản lý media" thì không)
+def _is_manager(role: str) -> bool:
+    exp = rulebook.rules()["experience"]
+    text = f" {' '.join(rulebook.tokens(role))} "
+    for w in exp["not_manager_words"]:
+        text = text.replace(f" {w} ", " ")
+    return rulebook.contains_any(text, exp["manager_words"])
+
+
 # Lập ô số liệu từ dữ liệu thật (tối đa 4); trả (stats, câu ghi vào self_created)
 def build_stats(cv: dict, today: date, lang: str) -> tuple[list[dict], list[str]]:
     """Kinh nghiệm (năm), kinh nghiệm quản lý, số doanh nghiệp, trình độ cao nhất — ô nào không tính được thì bỏ."""
@@ -53,8 +62,7 @@ def build_stats(cv: dict, today: date, lang: str) -> tuple[list[dict], list[str]
     elif total > 0:
         stats.append({"value": f"{total} {'months' if en else 'tháng'}",
                       "label": "Months of experience" if en else "Kinh nghiệm làm việc"})
-    mgr_words = rulebook.rules()["experience"]["manager_words"]
-    mgr = dates.total_months([(s, e) for _, role, s, e in jobs if rulebook.contains_any(role, mgr_words)], today)
+    mgr = dates.total_months([(s, e) for _, role, s, e in jobs if _is_manager(role)], today)
     if mgr >= 12:
         stats.append({"value": f"{mgr // 12} {'years' if en else 'năm'}",
                       "label": "Management experience" if en else "Kinh nghiệm quản lý"})
@@ -140,7 +148,7 @@ def recruiting_flags(cv: dict, today: date, has_education: bool, lang: str) -> l
         if role and rulebook.contains_any(role, r["experience"]["senior_words"]) and before < 48:
             flags.append(f"Chức danh \"{role}\" (từ {_ym(s)}) khi mới có khoảng {before // 12} năm "
                          f"{before % 12} tháng kinh nghiệm trước đó.")
-        if role and rulebook.contains_any(role, r["experience"]["manager_words"]) and e is not None:
+        if role and _is_manager(role) and e is not None:
             dur = dates.months(s, e, today)
             if dur < 12:
                 flags.append(f"Giữ vị trí quản lý \"{role}\" chỉ {dur} tháng ({_ym(s)} – {_ym(e)}).")

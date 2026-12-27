@@ -131,8 +131,7 @@ def _sample_bg_color(page, rect) -> tuple[float, float, float]:
 
 # Kiểm tra đoạn ngắn có phải địa chỉ liên hệ cá nhân không (tránh xoá nhầm tên trường/công ty hay câu mô tả dài)
 def _is_contact_address_segment(seg: str, page_idx: int, page_y_ratio: float, line_has_contact: bool) -> bool:
-    from services.extraction.rules import text_patterns as tp
-
+    from services.extraction.rules.common import patterns as tp
     cleaned = re.sub(r"^[•·●▪*\-–\s]+", "", seg).strip()
     if not cleaned or len(cleaned.split()) > 10:
         return False
@@ -254,8 +253,7 @@ def _find_contact_rects_from_words(
 # Cắt bỏ liên kết và thông tin liên hệ trên từng trang PDF gốc (hỗ trợ PDF chữ, PDF scan/ảnh và file ảnh)
 def _redact_pdf_contacts(doc, lang: str | None = None) -> None:
     """Xoá link liên hệ ngoài và redact SĐT, email, đường link, MXH, ngày sinh đầy đủ, địa chỉ liên hệ."""
-    from services.extraction.rules import ocr
-
+    from services.extraction.rules.ocr import tesseract as ocr
     for page_idx, page in enumerate(doc):
         # 1. Xoá hyperlink liên hệ
         for lnk in list(page.get_links()):
