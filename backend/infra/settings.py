@@ -4,7 +4,7 @@
 - Thông tin công ty:  config/company.toml (A4)        -> company(), company_phone_digits()
 - Đuôi file hỗ trợ:   CV_EXTENSIONS, IMAGE_EXTENSIONS (A5)
 - Đường dẫn/timeout:  biến môi trường, mặc định giữ nguyên hành vi cũ
-- Bộ trích xuất CV:   CV_EXTRACTOR -> extractor_name() ("rules" | "manual")
+- Bộ trích xuất CV:   CV_EXTRACTOR -> extractor_name() ("hybrid" = luật + AI bên ngoài, chỉ dùng thử; xem ai_*())
 - Mọi giá trị có mặc định ở đây; ghi đè bằng BIẾN MÔI TRƯỜNG của hệ điều hành (dự án không dùng file .env).
 
 Không import Streamlit hay module nặng ở đây để mọi nơi (kể cả render_worker) dùng được.
@@ -263,15 +263,25 @@ def ocr_line_threads() -> int:
 # Bộ trích xuất CV đang dùng (services/extraction/base.BACKENDS)
 def extractor_name() -> str:
     """Tên bộ trích xuất CV. CV_EXTRACTOR (biến môi trường); mặc định "rules" (đọc PDF theo luật).
-    "manual" = luôn dựng khung trống để nhập tay."""
+    "manual" = luôn dựng khung trống để nhập tay. "hybrid" = luật + AI bên ngoài rà soát cuối và trả lệnh sửa nhỏ (chỉ dùng thử,
+    gửi chữ CV đã che tên/liên hệ ra ngoài — xem docs/data-privacy-policy.md)."""
     return os.getenv("CV_EXTRACTOR", "").strip().lower() or "rules"
 
 
 # Dịch nội dung CV: bật/tắt
 def translator_name() -> str:
-    """Bật/tắt dịch nội dung CV. CV_TRANSLATOR; mặc định "nmt" (bật).
+    """Bật/tắt dịch nội dung CV. CV_TRANSLATOR; mặc định "nmt" (bật; bộ dịch chọn bằng TRANSLATE_ENGINE).
     "none" = tắt hẳn, giao diện ẩn nút dịch."""
     return os.getenv("CV_TRANSLATOR", "").strip().lower() or "nmt"
+
+
+# Bộ dịch nội dung CV: dịch máy trên máy chủ hay AI bên ngoài
+def translate_engine() -> str:
+    """TRANSLATE_ENGINE: "mt" (mặc định) = dịch máy EnViT5 chạy trên máy chủ; "ai" = gửi các đoạn cần dịch (đã che tên và
+    liên hệ) tới dịch vụ AI theo các biến AI_* — AI lỗi thì quay về EnViT5 nếu có. "ai" chỉ dùng thử ở máy local; bật trên
+    VPS cần duyệt riêng (docs/data-privacy-policy.md)."""
+    val = os.getenv("TRANSLATE_ENGINE", "").strip().lower()
+    return val if val in {"ai", "mt"} else "mt"
 
 
 # Thư mục mô hình dịch hai chiều EnViT5 (bộ dịch máy duy nhất)
@@ -336,3 +346,47 @@ def company() -> dict:
 def company_phone_digits() -> str:
     """Chỉ chữ số: '028 3842 5188' -> '02838425188' (dùng cho danh sách được phép của bộ lọc PII)."""
     return re.sub(r"\D", "", company()["company"]["phone"])
+
+
+# Khoá API của dịch vụ AI (chỉ dùng khi CV_EXTRACTOR=hybrid)
+def ai_api_key() -> str:
+    """AI_API_KEY (hoặc OPENROUTER_API_KEY). Trống -> bộ "hybrid" chỉ chạy phần luật. KHÔNG ghi khoá vào repo hay log."""
+    return (os.getenv("AI_API_KEY") or os.getenv("OPENROUTER_API_KEY") or "").strip()
+
+
+# Số token tối đa AI được trả lời (Workers AI mặc định chỉ 256 -> mô hình có bước suy luận bị cắt trước khi kịp trả JSON)
+def ai_max_tokens() -> int:
+    """AI_MAX_TOKENS; mặc định 8192."""
+    return _env_int("AI_MAX_TOKENS", 8192)
+
+
+# Mức suy luận của mô hình có bước suy luận (gpt-oss...): thấp -> nhanh, ít token nhưng hay đếm lệch chỉ số
+def ai_reasoning_effort() -> str:
+    """AI_REASONING_EFFORT: low | medium | high; mặc định "medium" (đo trên CV thật: low bỏ sót chức danh, đếm lệch
+    dòng khi nối). Đặt "none" để không gửi trường này (mô hình không hỗ trợ)."""
+    val = os.getenv("AI_REASONING_EFFORT", "").strip().lower() or "medium"
+    return "" if val == "none" else val
+
+
+# Tên mô hình AI (OpenRouter hoặc Cloudflare Workers AI dạng @cf/...)
+def ai_model() -> str:
+    """AI_MODEL; mặc định google/gemma-4-31b-it:free (gói free: nhà cung cấp có thể lưu dữ liệu — chỉ để thử)."""
+    return os.getenv("AI_MODEL", "").strip() or "google/gemma-4-31b-it:free"
+
+
+# Địa chỉ API tương thích OpenAI chat completions
+def ai_base_url() -> str:
+    """AI_BASE_URL; mặc định https://openrouter.ai/api/v1."""
+    return (os.getenv("AI_BASE_URL", "").strip() or "https://openrouter.ai/api/v1").rstrip("/")
+
+
+# Thời gian chờ tối đa một lần gọi AI (giây)
+def ai_timeout() -> int:
+    """AI_TIMEOUT; mặc định 180 giây (tổng cho một lượt gọi, kể cả chờ tới lượt). Quá giờ -> giữ kết quả bộ luật."""
+    return _env_int("AI_TIMEOUT", 180)
+
+
+# Số lượt gọi AI cùng lúc
+def ai_max_concurrent() -> int:
+    """AI_MAX_CONCURRENT; mặc định 1 (gói free giới hạn số yêu cầu mỗi phút)."""
+    return max(1, _env_int("AI_MAX_CONCURRENT", 1))

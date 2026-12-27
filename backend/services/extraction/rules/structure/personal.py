@@ -41,6 +41,7 @@ class Identity:
     intro: list[Line] = field(default_factory=list)       # đoạn văn dài ở đầu CV không có tiêu đề
     leftover: int = 0                                      # số dòng đầu CV chưa xếp được vào đâu
     used: set[int] = field(default_factory=set)            # id() các dòng đã dùng (tên, chức danh, nhãn)
+    name_ids: set[int] = field(default_factory=set)        # id() các dòng chứa họ tên đã ghép (để che khi gửi AI)
     contacts: dict[str, list[str]] = field(default_factory=dict)   # liên hệ bị cắt: loại -> các giá trị (chỉ dùng khi keep_contact)
 
 
@@ -264,6 +265,7 @@ def find_name_and_title(lines: list[Line], body: float, ident: Identity) -> None
                 if name_val:
                     ident.full_name = tp.name_case(name_val)
                     ident.name_conf = 0.9
+                    ident.name_ids.add(id(l))
                     if "\t" not in l.text:
                         ident.used.add(id(l))
                     else:
@@ -329,6 +331,9 @@ def find_name_and_title(lines: list[Line], body: float, ident: Identity) -> None
     ident.full_name = text.title() if win_upper else text
     ident.name_conf = 0.9 if win_sz >= body * 1.3 else 0.6
     for l in group:
+        # Nếu là cột phải hoặc dòng không có tab/cột phải rỗng, giữ id(l) trong name_ids để che khi gửi AI
+        if win_side == "right" or "\t" not in l.text or not l.text.split("\t", 1)[1].strip() or _junk_tab(l.text):
+            ident.name_ids.add(id(l))
         _consume_left_segment(l, ident)
 
     # Tìm chức danh mục tiêu ở dòng ngay sau họ tên (bỏ qua các dòng liên hệ xen kẽ theo y0 ở cột bên phải)

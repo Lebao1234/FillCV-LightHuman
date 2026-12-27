@@ -388,7 +388,14 @@ Không đặt thì dùng mặc định. Dự án **không đọc** file `.env`; 
 | `PREVIEW_CACHE_MAX` | `64` | Số trang ảnh xem trước PDF tối đa lưu trong cache RAM |
 | `LOG_MAX_BYTES` | `1000000` | Dung lượng tối đa mỗi file log trước khi xoay vòng (bytes) |
 | `LOG_BACKUP_COUNT` | `5` | Số file log xoay vòng được giữ lại |
-| `CV_EXTRACTOR` | `rules` | `rules` (đọc PDF theo luật) hoặc `manual` (luôn khung trống nhập tay) |
+| `CV_EXTRACTOR` | `rules` | `rules` (đọc PDF theo luật), `manual` (luôn khung trống nhập tay) hoặc `hybrid` (luật + AI rà soát cuối trả lệnh sửa nhỏ, **chỉ thử ở local**, xem `docs/data-privacy-policy.md` §3a) |
+| `AI_API_KEY` / `OPENROUTER_API_KEY` | trống | Khoá API cho `hybrid`; trống thì `hybrid` chỉ chạy phần luật. Không commit, không đặt trên VPS khi chưa duyệt |
+| `AI_MODEL` | `google/gemma-4-31b-it:free` | Mô hình gọi qua API (gói `:free` có thể bị lưu dữ liệu — chỉ để thử) |
+| `AI_BASE_URL` | `https://openrouter.ai/api/v1` | API tương thích OpenAI chat completions; Cloudflare Workers AI: `https://api.cloudflare.com/client/v4/accounts/<account_id>/ai/v1` (khoá = API token quyền Workers AI, `AI_MODEL` dạng `@cf/...`) |
+| `AI_TIMEOUT` | `180` | Giây chờ tối đa mỗi lần gọi AI; quá giờ giữ kết quả bộ luật |
+| `AI_REASONING_EFFORT` | `medium` | Mức suy luận gửi cho mô hình có bước suy luận (`low`/`medium`/`high`; `none` = không gửi). `low` nhanh hơn nhưng hay bỏ sót và đếm lệch dòng |
+| `AI_MAX_TOKENS` | `8192` | Số token tối đa AI được trả lời (Workers AI mặc định chỉ 256, không đủ cho một CV) |
+| `AI_MAX_CONCURRENT` | `1` | Số lượt gọi AI cùng lúc |
 | `EXTRACT_MAX_CONCURRENT` | `2` | Số lượt đọc CV chạy cùng lúc; người tới sau xếp hàng |
 | `EXTRACT_QUEUE_TIMEOUT` | `300` | Giây chờ tối đa khi xếp hàng đọc CV |
 | `MAX_UPLOAD_MB` | `20` | Dung lượng tối đa file tải lên; **phải khớp** `client_max_body_size` trong `nginx/conf.d/fillcv.conf` |
@@ -408,6 +415,7 @@ Không đặt thì dùng mặc định. Dự án **không đọc** file `.env`; 
 | `RENDER_MAX_CONCURRENT` | `2` | Số lượt dựng PDF cùng lúc (mỗi lượt khoảng 300–400 MB RAM) |
 | `RENDER_QUEUE_TIMEOUT` | `300` | Giây tối đa chờ tới lượt dựng PDF |
 | `CV_TRANSLATOR` | `nmt` | `nmt` = bật dịch; `none` = tắt dịch (giao diện chỉ đổi nhãn) |
+| `TRANSLATE_ENGINE` | `mt` | `mt` = dịch máy EnViT5 offline trên máy chủ; `ai` = dịch qua AI theo cấu hình `AI_*` (gửi đoạn đã che tên/liên hệ; AI lỗi thì dùng EnViT5). `ai` chỉ dùng thử ở máy local |
 | `TRANSLATE_T5_MODEL_DIR` | `data/models/envit5` | Mô hình EnViT5 dịch hai chiều (`model.bin`, `spiece.model`; OpenRAIL); `off` để tắt dịch máy |
 | `TRANSLATE_MAX_CONCURRENT` | `1` | Số lượt dịch cùng lúc |
 | `TRANSLATE_QUEUE_TIMEOUT` | `120` | Giây tối đa chờ tới lượt dịch |
@@ -547,7 +555,7 @@ Chính sách xử lý dữ liệu cá nhân: [`docs/data-privacy-policy.md`](doc
 | Frontend | [React 19](https://react.dev/) + [Vite](https://vitejs.dev/) + [Tailwind CSS v4](https://tailwindcss.com/), font Be Vietnam Pro tự host |
 | Kiểm thử frontend | [Vitest](https://vitest.dev/) + [React Testing Library](https://testing-library.com/) |
 | Đọc PDF | [PyMuPDF](https://pymupdf.readthedocs.io/); OCR bằng [Tesseract](https://github.com/tesseract-ocr/tesseract); DOCX → PDF bằng LibreOffice |
-| Dịch máy offline | [CTranslate2](https://github.com/OpenNMT/CTranslate2) + EnViT5 (VietAI, OpenRAIL, hai chiều) |
+| Dịch máy offline | [CTranslate2](https://github.com/OpenNMT/CTranslate2) + EnViT5 (VietAI, OpenRAIL, hai chiều); dịch qua AI khi bật thử (`TRANSLATE_ENGINE=ai`) |
 | Cấu trúc dữ liệu | [Pydantic](https://docs.pydantic.dev/) |
 | Template PDF | [Jinja2](https://jinja.palletsprojects.com/) |
 | Dựng PDF | [Playwright](https://playwright.dev/python/) (Chromium) |

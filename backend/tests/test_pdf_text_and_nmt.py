@@ -1,4 +1,5 @@
 """Kiểm thử sửa lỗi dính chữ trong pdf_text và sót tiếng Anh khi dịch en -> vi trong nmt."""
+import json
 
 import pymupdf as fitz
 
@@ -732,6 +733,143 @@ def test_school_official_names_t_dates_and_singular_year():
 def test_t5_clean_drops_unknown_token_mark():
     from services.translation.nmt import _t5_clean
     assert _t5_clean("\u2047  Tôi đang tìm việc.", "I am looking for a job.", "vi") == "Tôi đang tìm việc."
+
+
+# Hồ sơ giả có tên ứng viên trong một gạch đầu dòng và một số điện thoại trong đoạn văn
+def _ai_cv():
+    return {"full_name": "Trần Thị Bích", "sections": [
+        {"type": "bullets", "title": "THÀNH TÍCH", "bullets": ["Trần Thị Bích đạt giải nhân viên xuất sắc năm 2023",
+                                                              "Quản lý nhóm 5 người bán hàng"]},
+        {"type": "text", "title": "MỤC TIÊU", "paragraphs": ["Liên hệ qua số 0912 345 678 để trao đổi thêm"]}]}
+
+
+# Dịch bằng AI: tên và SĐT được che trước khi gửi, AI giữ chỗ giữ thì trả lại đúng; ghi chú nói rõ dịch bằng AI
+def test_ai_engine_masks_name_and_contact_then_restores(monkeypatch):
+    import json
+
+    from services.extraction import ai_assist
+
+    sent = []
+
+    # AI giả: ghi lại phần gửi đi, "dịch" bằng cách thêm tiền tố EN, giữ nguyên chỗ giữ
+    def fake_call(text, system=ai_assist.PROMPT, timeout=None):
+        sent.append((text, system))
+        return {k: f"EN {v}" for k, v in json.loads(text).items()}
+
+    monkeypatch.setattr(ai_assist, "call_model", fake_call)
+    nmt.set_engine(nmt.AiEngine())
+    try:
+        res = nmt.translate_cv(_ai_cv(), "en")
+    finally:
+        nmt.set_engine(None)
+    payload = " ".join(t for t, _ in sent)
+    assert "Bích" not in payload and "0912" not in payload and "[[1]]" in payload
+    assert "tiếng Anh" in sent[0][1]
+    assert res.online and not res.fallback
+    assert res.cv["sections"][0]["bullets"][0] == "EN Trần Thị Bích đạt giải nhân viên xuất sắc năm 2023"
+    assert res.cv["sections"][1]["paragraphs"][0] == "EN Liên hệ qua số 0912 345 678 để trao đổi thêm"
+    assert any("Dịch bằng AI" in m for m in res.cv["model_notes"]["self_created"])
+
+
+# AI làm mất chỗ giữ, bỏ sót khoá hoặc đổi số -> đoạn đó giữ bản gốc; đoạn khác vẫn dịch
+def test_ai_engine_bad_segments_keep_source(monkeypatch):
+    import json
+
+    from services.extraction import ai_assist
+
+    # AI giả: mất chỗ giữ ở đoạn 1, đổi số ở đoạn 2, bỏ sót đoạn 3
+    def fake_call(text, system=ai_assist.PROMPT, timeout=None):
+        keys = list(json.loads(text))
+        return {keys[0]: "Won the best employee award in 2023", keys[1]: "Managed a sales team of 6"}
+
+    monkeypatch.setattr(ai_assist, "call_model", fake_call)
+    nmt.set_engine(nmt.AiEngine())
+    try:
+        res = nmt.translate_cv(_ai_cv(), "en")
+    finally:
+        nmt.set_engine(None)
+    assert res.cv["sections"][0]["bullets"] == _ai_cv()["sections"][0]["bullets"]
+    assert res.cv["sections"][1]["paragraphs"] == _ai_cv()["sections"][1]["paragraphs"]
+    assert res.summary()["kept"] == 3
+
+
+# AI lỗi -> dùng dịch máy dự phòng (chữ gốc, không che) và ghi chú; không có dự phòng -> báo lỗi, không trả bản lẫn tiếng
+# Dịch AI quá hạn tổng (AI_TOTAL_SECONDS) -> không gọi AI nữa, chuyển sang dịch máy offline
+def test_ai_engine_total_deadline_falls_back_to_mt(monkeypatch):
+    from services.extraction import ai_assist
+
+    class FakeMt:
+        name, targets, online = "envit5-fake", ("en", "vi"), False
+
+        # Trả bản "dịch" giả
+        def translate(self, texts, target="en"):
+            return [f"MT {t}" for t in texts]
+
+    monkeypatch.setattr(ai_assist.urllib.request, "urlopen",
+                        lambda req, timeout: (_ for _ in ()).throw(AssertionError("không được gửi")))
+    monkeypatch.setattr(nmt, "AI_TOTAL_SECONDS", 0)
+    monkeypatch.setattr(nmt, "_fallback_engine", lambda: FakeMt())
+    nmt.set_engine(nmt.AiEngine())
+    try:
+        res = nmt.translate_cv(_ai_cv(), "en")
+        assert res.fallback and res.engine == "envit5-fake"
+    finally:
+        nmt.set_engine(None)
+
+
+def test_ai_engine_failure_falls_back_to_mt(monkeypatch):
+    import pytest
+
+    from services.extraction import ai_assist
+
+    # AI giả luôn lỗi mạng
+    def failing_call(text, system=ai_assist.PROMPT, timeout=None):
+        raise ai_assist.AIError("không kết nối được dịch vụ AI hoặc quá thời gian chờ")
+
+    seen = []
+
+    class FakeMt:
+        name, targets, online = "envit5-fake", ("en", "vi"), False
+
+        # Ghi lại chữ nhận được và trả bản "dịch" giả
+        def translate(self, texts, target="en"):
+            seen.extend(texts)
+            return [f"MT {t}" for t in texts]
+
+    monkeypatch.setattr(ai_assist, "call_model", failing_call)
+    monkeypatch.setattr(nmt, "_fallback_engine", lambda: FakeMt())
+    nmt.set_engine(nmt.AiEngine())
+    try:
+        res = nmt.translate_cv(_ai_cv(), "en")
+        assert res.fallback and not res.online and res.engine == "envit5-fake"
+        assert any("Trần Thị Bích" in t for t in seen)
+        assert any("dịch máy offline" in m for m in res.cv["model_notes"]["other"])
+
+        # AI chạy lại được: không lấy bản dịch máy đã nhớ tạm rồi ghi nhãn "Dịch bằng AI"
+        monkeypatch.setattr(ai_assist, "call_model", lambda text, system="", timeout=None: {
+            k: f"AI {v}" for k, v in json.loads(text).items()})
+        again = nmt.translate_cv(_ai_cv(), "en")
+        assert again.online and "MT " not in json.dumps(again.cv, ensure_ascii=False)
+        monkeypatch.setattr(ai_assist, "call_model", failing_call)
+        monkeypatch.setattr(nmt, "_fallback_engine", lambda: None)
+        with pytest.raises(nmt.TranslatorUnavailable):
+            nmt.translate_cv({**_ai_cv(), "target_title": "Nhân viên kinh doanh khu vực"}, "en")
+    finally:
+        nmt.set_engine(None)
+
+
+# TRANSLATE_ENGINE=ai cần khoá AI mới bật; mặc định "mt" không gửi ra ngoài
+def test_translate_engine_setting(monkeypatch):
+    monkeypatch.delenv("TRANSLATE_ENGINE", raising=False)
+    monkeypatch.setenv("AI_API_KEY", "test-key")
+    assert not nmt._ai_ready() and not nmt.is_online()
+    monkeypatch.setenv("TRANSLATE_ENGINE", "ai")
+    assert nmt.is_available() and nmt.is_online()
+    assert nmt.supported_targets() == ("en", "vi")
+    assert isinstance(nmt._get_engine(), nmt.AiEngine)
+    monkeypatch.setenv("AI_API_KEY", "")
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    assert not nmt._ai_ready()
 
 
 # CV 2 cột kiểu Canva: khối đầu bên phải rộng (cắt qua khe), nửa dưới cột trái là kinh nghiệm không tiêu đề, cột phải có HỌC VẤN + KỸ NĂNG + liên hệ

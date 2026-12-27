@@ -17,7 +17,7 @@ Starlette Single-Process Server (backend/api/server.py, port 8000)
   └── core/pipeline.py & core/pdf_status.py
         ├── services/extraction/ (rules + tesseract OCR + LibreOffice DOCX)
         ├── services/portrait.py (OpenCV Haar cascade <5, 29:38 crop)
-        ├── services/translation/nmt.py (EnViT5 T5Engine offline)
+        ├── services/translation/nmt.py (EnViT5 T5Engine offline; opt-in AiEngine)
         ├── services/pdf/ (Jinja2 + Playwright Chromium + header/footer mask)
         └── services/privacy/checks.py (PII scan + SKILL.md checklist)
 ```
@@ -28,7 +28,7 @@ Starlette Single-Process Server (backend/api/server.py, port 8000)
 - **Concurrency**: Protected by `EXTRACT_MAX_CONCURRENT`, `EXTRACT_QUEUE_TIMEOUT`, `EXTRACT_RATE_LIMIT_PER_MIN`, `OCR_TIMEOUT`, and `MAX_CV_PAGES`.
 
 ## 3. Offline Translation Flow (`services/translation/nmt.py`)
-- **Engines**: `T5Engine` (EnViT5, `TRANSLATE_T5_MODEL_DIR`, both directions, offline). Opus-MT was removed.
+- **Engines**: `T5Engine` (EnViT5, `TRANSLATE_T5_MODEL_DIR`, both directions, offline) by default; `AiEngine` when `TRANSLATE_ENGINE=ai` (local trial only) sends masked segments through `ai_assist.call_model` and falls back to EnViT5 on `AIError`. Opus-MT was removed.
 - **Selective Translation**:
   - `kind="text"` segments go to CTranslate2; skill tags, metrics, info lines, gender, and section headings check the terminology glossary first, falling back to `nmt._machine_ok` only if still in source language.
   - Dates only swap `"Nay" ↔ "Present"`. Company names use `translate_company()` (`"Công ty Cổ phần X" ↔ "X Joint Stock Company"`), keeping proper name `X` untouched.

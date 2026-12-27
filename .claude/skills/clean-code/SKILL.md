@@ -94,7 +94,7 @@ metadata:
   - Identifiers in English; UI labels, validation/error messages, PDF text, and comments in **Vietnamese**.
   - **Every** Python function/class and **every** JS function/component must have a 1-line Vietnamese `#` or `//` comment directly above it.
   - Never delete existing domain *why* comments (e.g., `opencv-python-headless<5`, `mask_filename`, OCR rules, `nmt._machine_ok`).
-- **Zero External AI/API**: Never call OpenAI, Google Translate, or any external network service. All CV extraction, OCR (`tesseract`), DOCX conversion (`soffice`), and translation (`ctranslate2` EnViT5) run locally on the server.
+- **Zero External AI/API**: Never call OpenAI, Google Translate, or any external network service. All CV extraction, OCR (`tesseract`), DOCX conversion (`soffice`), and translation (`ctranslate2` EnViT5) run locally on the server. Exception: `services/extraction/ai_assist.py`, the single opt-in gateway for the `hybrid` extractor and `TRANSLATE_ENGINE=ai` (masked text only, off by default, local trial only, never logs prompts/replies).
 - **Privacy & Structured Error Logging (`backend/`)**:
   - Never log CV content, candidate names, or original filenames; always use `mask_filename()` (`pdf#<sha8>`).
   - Every `except` block in `backend/` must log via `logging_setup.log_error(log, "MÃ_LỖI", "câu mô tả", ...)` — never swallow exceptions silently or use bare `log.exception`. Set `exc_info=False` when the exception may contain CV text or file paths. Never return `str(e)` to users.

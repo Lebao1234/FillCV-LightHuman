@@ -57,7 +57,7 @@ def main() -> int:
 
     files = [Path(f) for f in args.files] or [BACKEND_DIR / "tests" / "fixtures" / "fake_candidate.json"]
     if not nmt.is_available():
-        print("Dịch máy chưa sẵn sàng: thiếu mô hình EnViT5 (TRANSLATE_T5_MODEL_DIR) hoặc thư viện ctranslate2/sentencepiece.", file=sys.stderr)
+        print("Dịch máy chưa sẵn sàng: thiếu mô hình EnViT5 (TRANSLATE_T5_MODEL_DIR) / khoá AI hoặc thư viện ctranslate2/sentencepiece.", file=sys.stderr)
         return 2
 
     before = rss_mb()

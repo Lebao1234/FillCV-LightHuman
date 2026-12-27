@@ -150,7 +150,7 @@ export async function validateCv(cv, project = '', position = '', runId = '', la
   return handleJson(res)
 }
 
-// Dịch nội dung hồ sơ Việt ↔ Anh trên máy chủ (dịch máy offline)
+// Dịch nội dung hồ sơ Việt ↔ Anh trên máy chủ (dịch máy offline, hoặc AI khi bật thử)
 export async function translateCv(cv, runId = '', target = 'en') {
   const res = await fetch(`${BASE_URL}/api/cv/translate`, {
     method: 'POST',

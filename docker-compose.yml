@@ -24,14 +24,26 @@ services:
       - ./data/models:/app/data/models:ro
     environment:
       - PYTHONDONTWRITEBYTECODE=1
-      # Bộ trích xuất: "rules" (đọc PDF theo luật) hoặc "manual" (nhập tay)
-      - CV_EXTRACTOR=rules
+      # Bộ trích xuất: "rules" (đọc PDF theo luật), "manual" (nhập tay) hoặc "hybrid" (luật + AI bên ngoài — CHỈ THỬ Ở
+      # LOCAL, gửi chữ CV đã che tên/liên hệ ra ngoài; xem docs/data-privacy-policy.md mục 3a). Đặt trong .env ở gốc repo:
+      # CV_EXTRACTOR=hybrid và AI_API_KEY=... (AI rà soát cuối mọi CV) (file .env đã gitignore; không đặt trên VPS khi chưa duyệt)
+      - CV_EXTRACTOR=${CV_EXTRACTOR:-rules}
+      # AI_BASE_URL: OpenRouter (mặc định) hoặc Cloudflare Workers AI .../accounts/<id>/ai/v1
+      - AI_API_KEY=${AI_API_KEY:-${OPENROUTER_API_KEY:-}}
+      - AI_BASE_URL=${AI_BASE_URL:-}
+      - AI_MODEL=${AI_MODEL:-}
+      - AI_REASONING_EFFORT=${AI_REASONING_EFFORT:-}
+      - AI_TIMEOUT=${AI_TIMEOUT:-}
+      - AI_MAX_TOKENS=${AI_MAX_TOKENS:-}
+      - AI_MAX_CONCURRENT=${AI_MAX_CONCURRENT:-}
       # Hàng đợi
       - RENDER_MAX_CONCURRENT=2
       - EXTRACT_MAX_CONCURRENT=2
-      # Dịch hai chiều offline bằng EnViT5 (OpenRAIL, một mô hình cho cả hai chiều)
+      # Dịch hai chiều: TRANSLATE_ENGINE trống/"mt" = EnViT5 offline (OpenRAIL, một mô hình hai chiều); "ai" = dịch qua AI
+      # (cấu hình AI_* ở trên, gửi đoạn đã che tên/liên hệ; AI lỗi thì dùng EnViT5) — "ai" chỉ đặt ở .env máy local.
       # Không dùng NLLB-200 (CC-BY-NC: cấm thương mại)
       - CV_TRANSLATOR=nmt
+      - TRANSLATE_ENGINE=${TRANSLATE_ENGINE:-}
       - TRANSLATE_T5_MODEL_DIR=data/models/envit5
       # Đọc lại chữ CV ảnh bằng VietOCR (onnxruntime + numpy); thiếu thư mục mô hình thì tự tắt, chỉ dùng Tesseract
       - OCR_LINE_MODEL_DIR=data/models/vietocr

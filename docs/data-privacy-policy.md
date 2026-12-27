@@ -29,13 +29,68 @@ liên hệ của ứng viên (quét cả dữ liệu lẫn chính file PDF), Chr
 
 - Từ 11/2026 công cụ **đã gỡ OpenAI**: CV được đọc bằng bộ trích xuất chạy trên chính máy chủ của app, không gọi
   dịch vụ AI hay API bên ngoài (`services/extraction/`).
-- **Dịch Việt ↔ Anh** dùng dịch máy **offline** (CTranslate2 + EnViT5) chạy ngay trên máy chủ: nội
-  dung CV không gửi đi đâu, mô hình chỉ là file nằm trong `data/models/`. Họ tên, công ty, trường, thời gian, thông
+- **Dịch Việt ↔ Anh** mặc định dùng dịch máy **offline** (CTranslate2 + EnViT5) chạy ngay trên máy chủ: nội
+  dung CV không gửi đi đâu, mô hình chỉ là file nằm trong `data/models/`. Dịch qua AI là thử nghiệm riêng, xem §3b. Họ tên, công ty, trường, thời gian, thông
   tin liên hệ không đưa vào dịch máy; bản dịch chỉ là bản nháp, nhân viên phải đọc lại; log không ghi nội dung đoạn
   dịch (`services/translation/`, `docs/dich-may-offline.md`). (Ngày 25/11/2026 có thử dịch online qua Google Translate
   bằng deep-translator trên máy phát triển với hồ sơ giả; đã gỡ, không triển khai.)
 - CV đã gửi tới OpenAI **trước thời điểm này** vẫn chịu điều khoản lưu trữ của OpenAI lúc đó [cần xác minh: thời hạn
   lưu phía OpenAI, có cần yêu cầu xoá không].
+
+## 3a. Thử nghiệm AI hỗ trợ bóc CV (12/2026 — chỉ ở máy phát triển, chưa triển khai lên VPS)
+
+Ngày 21/12/2026 người dùng quyết định **thử** cho AI bên ngoài hỗ trợ bóc CV để đánh giá chất lượng trước khi cân
+nhắc đưa lên VPS. Phạm vi và ràng buộc:
+
+- Bộ trích xuất `hybrid` (`services/extraction/ai_assist.py`) **mặc định tắt**; chỉ chạy khi có khoá
+  `AI_API_KEY`/`OPENROUTER_API_KEY` (khoá chỉ nằm trong `.env` hoặc biến môi trường, không commit) và đặt
+  `CV_EXTRACTOR=hybrid`. Khi đó AI là **bước rà soát cuối** trong quy trình bóc của mọi CV: AI nhận chữ CV đã che và kết
+  quả bộ luật, trả "ổn" (không sửa), lệnh sửa nhỏ, hoặc **sắp xếp lại các dòng của một mục có sẵn** (từ 22/12/2026,
+người dùng duyệt): AI có thể trỏ số dòng hoặc chép thẳng chữ từ chính mục đó của CV gốc (hoặc chuyển dòng sang từ
+mục khác / dòng đầu CV chưa xếp mục có cờ `free` qua `take`, và bỏ mục rỗng bằng `remove`), app kiểm từng từ (chữ
+chép lệch nhẹ được nắn về đúng chữ gốc; dòng bị quên trọn được app tự gắn lại theo thứ tự gốc kèm cảnh báo); chỉ được
+bỏ dòng toàn ký hiệu. Không đạt thì giữ mục của bộ luật (cả nhóm mục liên quan nếu có `take`). Module
+  `ai_assist.py` là chỗ **duy nhất** trong app gửi dữ liệu CV ra ngoài, dùng cho hai việc thử nghiệm: bóc CV (mục này)
+  và dịch bằng AI (§3b). VPS vẫn chạy `rules`, dịch offline và không có khoá.
+- Dữ liệu gửi đi: **chỉ chữ** đã đọc từ CV và các trường chữ bộ luật đã bóc (cùng mức che), đã che họ tên (`[HỌ TÊN]` — nếu bộ luật không nhận diện được họ tên thì
+  **không gửi** ra AI), SĐT/email/link/ngày sinh/năm sinh (`[ĐÃ CHE]`), bỏ dòng địa chỉ phần đầu CV, che địa chỉ nhà viết đủ (số nhà + đường + tỉnh/thành) ở mọi chỗ khác,
+  bỏ mọi dòng bộ luật đã lọc là thông tin cá nhân, mục thông tin cá nhân và mục Người tham chiếu. CV rơi về khung nhập
+  tay thì không gọi AI. Không gửi ảnh, không gửi file gốc. Quá trình làm việc, học vấn,
+  kỹ năng và danh sách chỗ bộ luật nghi sai (cùng mức che) **vẫn được gửi đi** (địa chỉ không có số nhà trong thân bài có thể vẫn còn).
+- Nơi nhận (theo `AI_BASE_URL`): đang thử **Cloudflare Workers AI** (`@cf/openai/gpt-oss-120b`, chạy trên hạ tầng
+  Cloudflare — bên vốn đã nhận dữ liệu qua Cloudflare Tunnel) [cần xác minh điều khoản dữ liệu của Workers AI]; trước
+  đó thử OpenRouter và nhà cung cấp mô hình (`nvidia/nemotron-3.5-super-vl:free`, từng dùng `google/gemma-4-31b-it:free`).
+  **Gói `:free` có thể bị nhà cung cấp lưu/ghi log hoặc dùng để huấn luyện** [cần xác minh theo chính sách dữ liệu của
+  model trên OpenRouter]. Trước khi dùng với khách thật phải chuyển sang gói có cam kết không lưu dữ liệu (zero data
+  retention) và có sự đồng ý của ứng viên cho việc chuyển dữ liệu ra nước ngoài (mục 1, mục 4).
+- Dữ liệu thử: CV thật trong thư mục QA ngoài repo, đã che như trên (người dùng đồng ý ngày 21/12/2026).
+- Log: dòng `AI_REVIEW` chỉ có con số (ổn hay không, số lệnh áp dụng/bỏ, số mục dựng lại và mã lý do bị bỏ, số token,
+  thời gian) và mã lỗi
+  `AI_ASSIST_FAILED`; **không** ghi prompt hay câu trả lời của AI.
+- AI không tự viết nội dung mới; mọi chữ AI đưa vào phải có trong CV gốc. Các thao tác AI được làm:
+  - `set`: thay một trường bằng chữ có trong CV gốc. Không được bỏ từ phủ định ("không", "chưa", "no", "not"...) và
+    không được bỏ quá một từ của chữ cũ, trừ khi các từ đó vẫn còn ở trường bên cạnh (vd tách "Ngành, Trường" thành
+    ngành + trường);
+  - `join`: nối các dòng liền nhau của cùng một câu; `move`: chuyển một dòng sang trường đang trống (kể cả dòng thông tin
+    không nhãn của một công việc);
+  - `rebuild`: sắp xếp lại các dòng của một mục có sẵn như mô tả ở trên (gồm cả thẻ kỹ năng), kể cả chuyển dòng giữa các mục (`take`) và bỏ
+    mục đã hết dòng (`remove`); dòng bị quên được gắn lại, chỉ dòng toàn ký hiệu được bỏ.
+
+  App kiểm từng lệnh, lệnh sai bị bỏ riêng (vd thay bằng từ khác, lấy công ty/chức danh/thời gian của công việc khác, hoặc chép tên công ty vào ô chức danh). Họ tên/liên hệ/ảnh luôn do bộ luật lấy; mục AI đã sửa có nhãn "Cần xem" và
+  ghi chú "AI đã sửa N chỗ — đối chiếu CV gốc", nhân viên duyệt trước khi xuất PDF.
+
+
+## 3b. Thử nghiệm dịch bằng AI (12/2026 — chỉ ở máy phát triển, chưa triển khai lên VPS)
+
+- Bật bằng `TRANSLATE_ENGINE=ai` (mặc định `mt` = dịch máy offline). Dùng cùng dịch vụ và cùng cổng gọi với §3a
+  (`services/extraction/ai_assist.call_model`, cấu hình `AI_*`).
+- Chỉ gửi các đoạn bảng thuật ngữ không dịch được (gạch đầu dòng, đoạn văn, chức danh...). Không gửi họ tên ứng viên, tên
+  người tham chiếu, thông tin liên hệ, thời gian, tên trường (chức danh và công ty của người tham chiếu vẫn có thể được
+  gửi); trong đoạn được gửi, họ tên ứng viên và SĐT/email/link/ngày
+  sinh được thay bằng chỗ giữ `[[n]]` trước khi gửi và chỉ được trả lại trên máy chủ. Bản dịch làm mất chỗ giữ thì giữ bản gốc.
+- Log chỉ ghi số đoạn, số ký tự, thời gian và số token; không ghi đoạn gửi đi hay bản dịch nhận về.
+- AI lỗi thì dịch bằng EnViT5 offline; không có EnViT5 thì báo lỗi và hồ sơ giữ nguyên ngôn ngữ gốc.
+- Bật trên VPS cần được duyệt riêng.
 
 ## 4. Sự đồng ý của ứng viên [cần xác minh]
 

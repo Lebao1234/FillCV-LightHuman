@@ -1,6 +1,12 @@
 # Dịch máy offline (vi ↔ en)
 
-> **Cập nhật 22/12/2026: EnViT5 (`T5Engine`) là bộ dịch duy nhất, đã bỏ Opus-MT.**
+> **Cập nhật 22/12/2026: AI là bộ dịch chính khi bật thử, EnViT5 là dịch máy duy nhất, đã bỏ Opus-MT.**
+> - `TRANSLATE_ENGINE=mt` (mặc định, VPS): dịch bằng EnViT5 (`T5Engine`) như mô tả bên dưới.
+> - `TRANSLATE_ENGINE=ai` (chỉ máy local): `AiEngine` gửi các đoạn cần dịch qua `ai_assist.call_model` (cấu hình `AI_*`),
+>   mỗi lần tối đa `AI_CHUNK_CHARS` ký tự, dạng JSON `{"số": "đoạn"}`. Họ tên ứng viên và liên hệ thay bằng `[[n]]` trước
+>   khi gửi, trả lại sau; mất chỗ giữ hoặc AI bỏ sót đoạn thì đoạn đó giữ bản gốc. Bảng thuật ngữ và mọi bước kiểm tra
+>   (số liệu, độ dài, thương hiệu, tên trường) áp dụng y như dịch máy. AI lỗi (mạng, hết hạn mức, sai khuôn) thì dịch bằng
+>   EnViT5; không có EnViT5 thì báo lỗi, hồ sơ giữ nguyên ngôn ngữ gốc. Chính sách dữ liệu: `docs/data-privacy-policy.md` §3b.
 > - Opus-MT (`Ct2Engine`, `PairEngine`, `TRANSLATE_MODEL_DIR`, `TRANSLATE_MODEL_DIR_EN_VI`) đã gỡ khỏi code. Các mục
 >   "Cập nhật" cũ bên dưới giữ lại làm lịch sử đo đạc.
 
@@ -134,7 +140,7 @@ Kiểm tra: `GET /api/config` có `"translation": {"available": true, ...}`. T�
 
 Mô hình được **nạp sẵn ở nền ngay khi app khởi động** (lần dịch đầu không phải chờ nạp 15-45 giây, tránh Cloudflare Tunnel cắt kết nối ở 100 giây); đặt `TRANSLATE_PRELOAD=0` để tắt (tiết kiệm ~0,5 GB RAM). Khi đang dịch, giao diện hiện thanh tiến độ + số giây đã chờ.
 
-Biến môi trường: `CV_TRANSLATOR`, `TRANSLATE_PRELOAD`, `TRANSLATE_T5_MODEL_DIR`, `TRANSLATE_MAX_CONCURRENT` (mặc định 1), `TRANSLATE_QUEUE_TIMEOUT`,
+Biến môi trường: `CV_TRANSLATOR`, `TRANSLATE_ENGINE`, `TRANSLATE_PRELOAD`, `TRANSLATE_T5_MODEL_DIR`, `TRANSLATE_MAX_CONCURRENT` (mặc định 1), `TRANSLATE_QUEUE_TIMEOUT`,
 `TRANSLATE_THREADS` (mặc định 2, chừa CPU cho Chromium) — bảng đầy đủ ở [README](../README.md).
 
 ## Kết quả thử nghiệm (23/11/2026 — lịch sử, trước khi chuyển sang EnViT5)

@@ -68,7 +68,7 @@ Dịch máy chỉ dùng **EnViT5** (`data/models/envit5`, Opus-MT đã bỏ từ
 scp -r E:\FillCV-LightHuman\data\models\envit5 root@<IP-VPS>:/opt/fillcv-lighthuman/data/models/
 ```
 
-Thư mục mô hình phải có đủ `model.bin`, `spiece.model`. Nếu thiếu, app vẫn chạy bình thường nhưng nút dịch trên giao diện sẽ ẩn.
+Thư mục mô hình phải có đủ `model.bin`, `spiece.model`. VPS giữ `TRANSLATE_ENGINE` mặc định (`mt`); dịch qua AI chỉ bật khi được duyệt riêng. Tương tự, không đặt `CV_EXTRACTOR` hay các biến `AI_*` trên VPS (kể cả trong `.env` cạnh `docker-compose.yml`): bỏ trống thì compose dùng `rules`. Nếu thiếu, app vẫn chạy bình thường nhưng nút dịch trên giao diện sẽ ẩn.
 
 ### 3.2. Cấu hình biến môi trường qua `docker-compose.override.yml`
 Dự án **không đọc file `.env`**. Tạo file `docker-compose.override.yml` ngay trên VPS (không commit):

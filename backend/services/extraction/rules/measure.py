@@ -87,13 +87,16 @@ def counts(res) -> dict:
 
 # Chạy từ dòng lệnh: đọc một PDF, in con số (và điểm nếu có đáp án)
 def main(argv: list[str]) -> int:
-    """Không in nội dung CV — chỉ con số và đường dẫn trường (vd sections[2].jobs[0].role)."""
+    """Không in nội dung CV — chỉ con số và đường dẫn trường (vd sections[2].jobs[0].role).
+    `--extractor hybrid` đo bộ luật + AI (cần AI_API_KEY; gửi chữ CV đã che ra ngoài — chỉ dùng thử)."""
     sys.stdout.reconfigure(encoding="utf-8")
     from services.extraction import base
-    from services.extraction.rules.extractor import RulesExtractor
     from services.privacy import checks
     pdf = Path(argv[0])
-    res = RulesExtractor().extract(base.SourceDoc(pdf.read_bytes(), pdf.name, today=date.today()), lambda k: None)
+    name = argv[argv.index("--extractor") + 1] if "--extractor" in argv else "rules"
+    res = base.get_extractor(name).extract(base.SourceDoc(pdf.read_bytes(), pdf.name, today=date.today()),
+                                           lambda k: None)
+    print(f"{'bo_trich_xuat':32} {res.backend or name} ({res.stages[-1].key}: {res.stages[-1].status})")
     cv = base.validate(res.cv)
     out = counts(res)
     out["so_cho_con_thong_tin_lien_he"] = len(checks.scan_pii(cv))            # phải bằng 0

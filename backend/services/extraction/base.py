@@ -1,7 +1,8 @@
 # Gói services/: xử lý chuyên môn — trích xuất CV (extraction/), cấu trúc hồ sơ (ai/models.py), dựng PDF (pdf/),
 # lọc thông tin nhạy cảm (privacy/).
 # Gói services/extraction/: ranh giới trích xuất CV — mọi bộ trích xuất (theo luật, nhập tay...) cắm vào đây.
-"""Interface bộ trích xuất CV. Trích xuất chạy hoàn toàn trên máy chủ, KHÔNG gọi dịch vụ ngoài.
+"""Interface bộ trích xuất CV. Trích xuất chạy trên máy chủ, KHÔNG gọi dịch vụ ngoài — trừ bộ thử nghiệm "hybrid"
+(services/extraction/ai_assist.py, mặc định tắt) gửi chữ CV đã che tên/liên hệ cho AI bên ngoài.
 
 core/pipeline.py chỉ gọi `get_extractor().extract(...)` (qua tên module) và không biết bên dưới là bộ nào.
 Kết quả LUÔN gồm:
@@ -31,6 +32,7 @@ REVIEW_THRESHOLD = 0.7
 BACKENDS = {
     "rules": ("services.extraction.rules.extractor", "RulesExtractor"),
     "manual": ("services.extraction.manual", "ManualExtractor"),
+    "hybrid": ("services.extraction.ai_assist", "HybridExtractor"),   # thử nghiệm: luật + AI bên ngoài
 }
 
 

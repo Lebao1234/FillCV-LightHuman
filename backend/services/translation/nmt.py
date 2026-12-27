@@ -1,10 +1,12 @@
-# Dịch nội dung hồ sơ CV giữa tiếng Việt và tiếng Anh bằng dịch máy EnViT5 chạy ngay trên máy chủ
+# Dịch nội dung hồ sơ CV giữa tiếng Việt và tiếng Anh (AI bên ngoài khi bật thử, hoặc dịch máy EnViT5 trên máy chủ)
 """Dịch phần chữ tự do của hồ sơ (gạch đầu dòng, đoạn văn, chức danh, dòng phụ...) sang ngôn ngữ đích ("en" | "vi").
 
-Bộ dịch: EnViT5 (CTranslate2), một mô hình dịch cả hai chiều; không gọi dịch vụ ngoài.
+Bộ dịch (TRANSLATE_ENGINE): "mt" (mặc định) = EnViT5 chạy trên máy chủ, một mô hình dịch cả hai chiều;
+"ai" = gửi các đoạn cần dịch tới AI qua cổng duy nhất services/extraction/ai_assist.call_model — tên ứng viên và thông tin
+liên hệ được thay bằng chỗ giữ [[n]] trước khi gửi và trả lại sau; AI lỗi thì dùng EnViT5 nếu có (_run_engine).
 
 Nguyên tắc (xem docs/dich-may-offline.md):
-- Dịch máy chạy hoàn toàn trên máy chủ, không gửi nội dung ra ngoài, không ghi log nội dung.
+- Dịch máy chạy hoàn toàn trên máy chủ; dịch AI chỉ gửi đoạn đã che, không gửi người tham chiếu, không ghi log nội dung.
 - KHÔNG đưa vào dịch máy: họ tên, tên công ty, tên trường, người tham chiếu, thời gian, thông tin liên hệ,
   tên công cụ/viết tắt kỹ thuật.
 - Thẻ kỹ năng, tiêu đề mục, dòng thông tin, giá trị ô số liệu: tra bảng trước; không có trong bảng và còn ở ngôn ngữ
@@ -16,9 +18,11 @@ Nguyên tắc (xem docs/dich-may-offline.md):
 import copy
 import hashlib
 import importlib.util
+import json
 import logging
 import re
 import threading
+import time
 import tomllib
 from collections import Counter
 from collections.abc import Iterator
@@ -28,9 +32,11 @@ from typing import Protocol
 
 from infra import logging_setup, settings
 from infra.text_utils import strip_marks, term_key
+from services.extraction import ai_assist
 from services.extraction.rules.common import rulebook
 from services.extraction.rules.language.bilingual import has_vi
 from services.pdf import labels
+from services.privacy import checks
 
 # Giữ tên logger "app" như các module khác -> dòng log vẫn dạng "[run_id] app: ..."
 log = logging.getLogger("app")
@@ -39,6 +45,22 @@ MAX_SEGMENTS = 600            # số đoạn tối đa một lượt dịch (CV 
 MAX_SEGMENT_CHARS = 400       # đoạn dài hơn thì tách theo câu trước khi dịch (mô hình giới hạn độ dài câu)
 LENGTH_RATIO_MIN, LENGTH_RATIO_MAX = 0.3, 3.0   # tỉ lệ độ dài bản dịch / bản gốc, ngoài khoảng này coi là dịch hỏng
 CACHE_MAX = 2000              # số đoạn nhớ trong bộ nhớ tiến trình (không ghi ra đĩa)
+AI_TOTAL_SECONDS = 150        # tổng thời gian dịch AI một CV (nginx chờ 300s; chừa thời gian cho EnViT5 dự phòng)
+AI_CHUNK_CHARS = 3000         # số ký tự tối đa một lần gửi AI dịch (bản dịch + phần suy luận phải lọt AI_MAX_TOKENS)
+
+AI_LANG = {"en": "tiếng Anh (English)", "vi": "tiếng Việt"}
+AI_PROMPT = """Bạn dịch nội dung hồ sơ ứng viên (CV) sang {lang} cho công ty tuyển dụng.
+Đầu vào là một đối tượng JSON {{"số thứ tự": "đoạn cần dịch"}}. Trả về DUY NHẤT một đối tượng JSON có ĐÚNG các khoá đó,
+giá trị là bản dịch của đoạn tương ứng. Không giải thích, không thêm khoá.
+
+Quy tắc:
+- Dịch đủ ý từng đoạn, không thêm, không bớt, không gộp hay tách đoạn.
+- Giữ nguyên mọi con số, phần trăm, số tiền, ngày tháng và đơn vị; không đổi tiền tệ.
+- Giữ nguyên tên riêng: tên công ty, sản phẩm, dự án, công cụ, phần mềm, chứng chỉ và viết tắt kỹ thuật (SAP, Excel, KPI, ERP...).
+- Giữ nguyên các chỗ giữ dạng [[1]], [[2]] đúng như trong đoạn gốc.
+- Văn phong CV: ngắn gọn, chuyên nghiệp; gạch đầu dòng mở đầu bằng động từ, không thêm chủ ngữ ("Tôi", "I").
+- Chức danh dịch theo tên chức danh thông dụng trong ngành tuyển dụng.
+- Đoạn đã ở {lang} thì trả lại nguyên văn."""
 
 GLOSSARY_FILE = settings.PROJECT_ROOT / "config" / "translation_glossary.toml"
 
@@ -271,6 +293,80 @@ def _t5_clean(out: str, source: str, target: str) -> str:
     return out
 
 
+# Bộ dịch qua AI bên ngoài (OpenAI-compatible, cùng cấu hình AI_* với bộ bóc "hybrid") — CHỈ DÙNG THỬ
+class AiEngine:
+    """Gửi cả lô đoạn dưới dạng JSON {"số": "đoạn"} (chia lô theo AI_CHUNK_CHARS), nhận lại JSON cùng khoá.
+    Đoạn AI bỏ sót hoặc trả sai kiểu -> chuỗi rỗng (về sau không qua kiểm tra, giữ bản gốc). Không lô nào khớp khoá -> AIError.
+    Chữ gửi đi đã được _run_engine che tên/liên hệ; lớp này không tự ghi log nội dung."""
+
+    online = True
+    targets = ("en", "vi")
+
+    # Tên hiển thị gồm mô hình AI đang dùng
+    def __init__(self) -> None:
+        self.name = f"AI ({settings.ai_model()})"
+
+    # Dịch một lô đoạn sang ngôn ngữ đích, giữ đúng thứ tự
+    def translate(self, texts: list[str], target: str = "en") -> list[str]:
+        if target not in self.targets:
+            raise TranslatorUnavailable("Bộ dịch AI không dịch theo chiều được yêu cầu.")
+        out = [""] * len(texts)
+        system = AI_PROMPT.format(lang=AI_LANG[target])
+        deadline = time.monotonic() + AI_TOTAL_SECONDS          # hạn tổng cho mọi lô: quá hạn -> AIError -> EnViT5
+        for chunk in _ai_chunks(texts):
+            payload = {str(n): texts[i] for n, i in enumerate(chunk, 1)}
+            reply = ai_assist.call_model(json.dumps(payload, ensure_ascii=False), system=system,
+                                         timeout=deadline - time.monotonic())
+            if len(reply) == 1 and isinstance(next(iter(reply.values())), dict):   # {"translations": {...}}
+                reply = next(iter(reply.values()))
+            hits = 0
+            for n, i in enumerate(chunk, 1):
+                val = reply.get(str(n))
+                if isinstance(val, str) and val.strip():
+                    out[i] = val.strip()
+                    hits += 1
+            if not hits:
+                raise ai_assist.AIError("câu trả lời dịch của AI không khớp khoá nào")
+        return out
+
+
+# Chia các đoạn thành các lô (danh sách chỉ số) để mỗi lần gọi AI không quá dài
+def _ai_chunks(texts: list[str]) -> list[list[int]]:
+    chunks: list[list[int]] = []
+    size = 0
+    for i, t in enumerate(texts):
+        if chunks and size + len(t) <= AI_CHUNK_CHARS:
+            chunks[-1].append(i)
+            size += len(t)
+        else:
+            chunks.append([i])
+            size = len(t)
+    return chunks
+
+
+# Thay tên ứng viên và thông tin liên hệ trong một đoạn bằng chỗ giữ [[1]], [[2]]... trước khi gửi AI
+def _mask_for_ai(text: str, names: tuple[str, ...]) -> tuple[str, dict[str, str]]:
+    """Trả (đoạn đã che, {chỗ giữ: chữ gốc}). Tên so không phân biệt hoa/thường; liên hệ dò bằng privacy.checks.scan_text."""
+    values = [m.group(0) for n in names if n and n.strip() for m in re.finditer(re.escape(n.strip()), text, re.IGNORECASE)]
+    values += [v for _, v in checks.scan_text(text)]
+    mapping: dict[str, str] = {}
+    for v in sorted(set(values), key=len, reverse=True):
+        if v in text:
+            token = f"[[{len(mapping) + 1}]]"
+            text = text.replace(v, token)
+            mapping[token] = v
+    return text, mapping
+
+
+# Trả chữ gốc vào các chỗ giữ; bản dịch làm mất chỗ giữ nào -> chuỗi rỗng (không dùng được)
+def _unmask_from_ai(text: str, mapping: dict[str, str]) -> str:
+    for token, value in mapping.items():
+        if token not in text:
+            return ""
+        text = text.replace(token, value)
+    return text
+
+
 # Thư mục EnViT5 dùng được (có mô hình T5) hay None -> khi đó không có dịch máy
 def model_kind(model_dir) -> str | None:
     """"t5" khi thư mục có model.bin + spiece.model (EnViT5 đã chuyển sang CTranslate2), không thì None."""
@@ -287,7 +383,7 @@ def _t5_dir():
 
 _engine: Engine | None = None
 _engine_lock = threading.Lock()
-_mt: Engine | None = None                     # EnViT5 đã nạp
+_mt: Engine | None = None                     # EnViT5 đã nạp (bộ chính khi TRANSLATE_ENGINE=mt, dự phòng khi =ai)
 _mt_lock = threading.Lock()
 _slots = threading.BoundedSemaphore(settings.translate_max_concurrent())
 _cache: dict[str, str] = {}
@@ -308,15 +404,20 @@ def _mt_ready() -> bool:
     return _t5_dir() is not None and all(importlib.util.find_spec(m) is not None for m in ("ctranslate2", "sentencepiece"))
 
 
+# Đang chọn dịch bằng AI và đã có khoá API
+def _ai_ready() -> bool:
+    return settings.translate_engine() == "ai" and bool(settings.ai_api_key())
+
+
 # Dịch đã sẵn sàng chưa (kiểm tra nhẹ, chưa nạp mô hình)
 def is_available() -> bool:
-    """True khi dịch được bật và (đã gắn bộ dịch HOẶC có mô hình EnViT5 + thư viện)."""
+    """True khi dịch được bật và (đã gắn bộ dịch HOẶC bật AI có khoá HOẶC có mô hình EnViT5 + thư viện)."""
     if settings.translator_name() == "none":
         return False
-    return _engine is not None or _mt_ready()
+    return _engine is not None or _ai_ready() or _mt_ready()
 
 
-# Các ngôn ngữ đích dịch được (EnViT5 dịch hai chiều)
+# Các ngôn ngữ đích dịch được (AI và EnViT5 đều dịch hai chiều)
 def supported_targets() -> tuple[str, ...]:
     if not is_available():
         return ()
@@ -325,15 +426,19 @@ def supported_targets() -> tuple[str, ...]:
     return ("en", "vi")
 
 
-# Bộ dịch hiện tại có gửi nội dung ra ngoài máy chủ không (EnViT5: không)
+# Bộ dịch hiện tại có gửi nội dung ra ngoài máy chủ không (True khi dịch bằng AI)
 def is_online() -> bool:
-    return bool(getattr(_engine, "online", False)) if _engine is not None else False
+    if _engine is not None:
+        return bool(getattr(_engine, "online", False))
+    return _ai_ready()
 
 
 # Tên bộ dịch đang dùng (để báo trên giao diện)
 def engine_name() -> str:
     if _engine is not None:
         return _engine.name
+    if _ai_ready():
+        return f"AI ({settings.ai_model()})" + (" — dự phòng EnViT5" if _mt_ready() else "")
     d = _t5_dir()
     return d.name if d is not None else ""
 
@@ -359,16 +464,48 @@ def _load_mt() -> Engine:
         return _mt
 
 
-# Lấy bộ dịch: bản đã gắn (test) hoặc EnViT5
+# Bộ dịch dự phòng khi AI lỗi: EnViT5 nếu có, không thì None
+def _fallback_engine() -> Engine | None:
+    return _load_mt() if _mt_ready() else None
+
+
+# Lấy bộ dịch chính: AI (TRANSLATE_ENGINE=ai và có khoá) hoặc EnViT5
 def _get_engine() -> Engine:
     with _engine_lock:
         if _engine is not None:
             return _engine
     if not is_available():
         raise TranslatorUnavailable(
-            "Chưa bật dịch trên máy chủ (thiếu mô hình EnViT5). Xem docs/dich-may-offline.md để cài."
+            "Chưa bật dịch trên máy chủ (thiếu mô hình EnViT5 hoặc khoá AI). Xem docs/dich-may-offline.md để cài."
         )
+    if _ai_ready():
+        return AiEngine()
     return _load_mt()
+
+
+# Gọi bộ dịch; bộ dịch gửi ra ngoài (AI) thì che tên/liên hệ trước và trả lại sau; AI lỗi -> EnViT5 dự phòng
+def _run_engine(engine: Engine, texts: list[str], target: str, names: tuple[str, ...]) -> tuple[list[str], Engine]:
+    """Trả (bản dịch cùng thứ tự, bộ dịch đã thực sự dùng). Chỉ ghi log số liệu, không ghi nội dung."""
+    if not getattr(engine, "online", False):
+        return engine.translate(texts, target=target), engine
+    masked = [_mask_for_ai(t, names) for t in texts]
+    started = time.monotonic()
+    try:
+        outs = engine.translate([m for m, _ in masked], target=target)
+    except ai_assist.AIError as e:
+        logging_setup.log_error(log, "TRANSLATE_AI_FAILED", "Dịch bằng AI lỗi (%s) — chuyển sang dịch máy nếu có", e,
+                                exc_info=False)
+        fallback = _fallback_engine()
+        if fallback is None:
+            raise TranslatorUnavailable(
+                "Dịch bằng AI đang lỗi và máy chủ chưa có mô hình dịch máy dự phòng. Hồ sơ giữ nguyên ngôn ngữ gốc; "
+                "vui lòng thử lại sau ít phút."
+            ) from e
+        return fallback.translate(texts, target=target), fallback
+    usage = ai_assist.last_usage()
+    log.info("Dịch AI xong: %d đoạn, %d ký tự, %.1f giây, token vào/ra %s/%s", len(texts), sum(len(t) for t in texts),
+             time.monotonic() - started, usage.get("prompt_tokens", "?"), usage.get("completion_tokens", "?"))
+    return [_unmask_from_ai(o, mp) for o, (_, mp) in zip(outs, masked)], engine
 
 
 # Khoá tra bảng thuật ngữ: bỏ hoa/thường, khoảng trắng thừa, dấu ":" "." cuối; GIỮ dấu tiếng Việt
@@ -800,26 +937,30 @@ def _pre_normalize_vi(text: str) -> str:
     return out
 
 
-# Dịch danh sách đoạn (đã khử trùng, có nhớ tạm) bằng bộ dịch; trả bản dịch theo đoạn
-def _translate_texts(engine: Engine, texts: list[str], target: str = "en") -> dict[str, str]:
+# Dịch danh sách đoạn (đã khử trùng, có nhớ tạm) bằng bộ dịch; trả (bản dịch theo đoạn, bộ dịch đã thực sự dùng)
+def _translate_texts(engine: Engine, texts: list[str], target: str = "en",
+                     names: tuple[str, ...] = ()) -> tuple[dict[str, str], Engine]:
     out: dict[str, str] = {}
     pending: list[str] = []
 
-    # Khoá nhớ tạm gồm tên bộ dịch và ngôn ngữ đích
-    def cache_key(text: str) -> str:
-        return _key(f"{engine.name}:{target}:{text}")
+    # Khoá nhớ tạm gồm tên bộ dịch: bản dịch máy dự phòng không bị dùng lại (và ghi nhãn "AI") ở lần dịch bằng AI sau
+    def cache_key(eng: Engine, text: str) -> str:
+        return _key(f"{eng.name}:{target}:{text}")
 
     with _cache_lock:
         for t in dict.fromkeys(texts):
-            hit = _cache.get(cache_key(t))
+            hit = _cache.get(cache_key(engine, t))
             if hit is not None:
                 out[t] = hit
             else:
                 pending.append(t)
+    used = engine
     if pending:
-        pieces = [(t, _split_long(_pre_normalize_vi(t) if target == "en" else t)) for t in pending]
+        whole = getattr(engine, "online", False)            # AI dịch được đoạn dài, không cần tách câu
+        pieces = [(t, [s] if whole else _split_long(s)) for t in pending
+                  for s in [_pre_normalize_vi(t) if target == "en" else t]]
         flat = [p for _, ps in pieces for p in ps]
-        translated = engine.translate(flat, target=target)
+        translated, used = _run_engine(engine, flat, target, names)
         if len(translated) != len(flat):
             raise RuntimeError("Bộ dịch trả số câu không khớp")
         it = iter(translated)
@@ -830,8 +971,8 @@ def _translate_texts(engine: Engine, texts: list[str], target: str = "en") -> di
                 parts = [next(it) for _ in ps]
                 out[t] = "" if not all(p.strip() for p in parts) else " ".join(parts)
                 if out[t]:                                   # đoạn dịch hỏng (rỗng) không nhớ, lần sau dịch lại
-                    _cache[cache_key(t)] = out[t]
-    return out
+                    _cache[cache_key(used, t)] = out[t]
+    return out, used
 
 
 # Kết quả dịch một hồ sơ
@@ -840,6 +981,8 @@ class TranslateResult:
     cv: dict
     engine: str
     items: list[dict] = field(default_factory=list)   # [{path, status, reason}] — KHÔNG chứa nội dung CV
+    online: bool = False                               # đã dịch bằng AI bên ngoài
+    fallback: bool = False                             # AI lỗi, đã dùng dịch máy dự phòng
 
     # Đếm số đoạn theo trạng thái
     def count(self, status: str) -> int:
@@ -862,10 +1005,17 @@ def _add_notes(cv: dict, result: TranslateResult, target: str = "en") -> None:
     done = result.count("translated")
     kept = result.count("kept")
     if done:
-        msg = f"Dịch máy {src_name} sang {tgt_name} {done} đoạn nội dung (offline) — cần đọc lại toàn bộ trước khi gửi khách"
+        how = "Dịch bằng AI" if result.online else "Dịch máy"
+        where = "" if result.online else " (offline)"
+        msg = f"{how} {src_name} sang {tgt_name} {done} đoạn nội dung{where} — cần đọc lại toàn bộ trước khi gửi khách"
         notes.setdefault("self_created", [])
         if msg not in notes["self_created"]:
             notes["self_created"].append(msg)
+    if result.fallback:
+        msg = "Dịch bằng AI bị lỗi nên đã dùng dịch máy offline (EnViT5) — chất lượng thấp hơn, cần đọc kỹ"
+        notes.setdefault("other", [])
+        if msg not in notes["other"]:
+            notes["other"].append(msg)
     if kept:
         msg = f"{kept} đoạn giữ nguyên {src_name} vì bản dịch không đạt kiểm tra (số liệu/độ dài) — cần tự dịch"
         notes.setdefault("other", [])
@@ -1126,7 +1276,12 @@ def translate_cv(cv: dict, target: str = "en") -> TranslateResult:
             # Mỗi đoạn tách thành các phần (dòng thông tin "a · b", tiêu đề ghép "A & B"); phần nào còn ở ngôn ngữ
             # nguồn mới đưa vào mô hình, phần đã ở ngôn ngữ đích / thông tin liên hệ giữ nguyên
             plans = {s.path: _plan(s, target) for s in to_translate}
-            translated = _translate_texts(engine, [src for plan in plans.values() for _, src in plan if src], target)
+            names = (str(cv.get("full_name") or ""),)          # tên ứng viên: che trước khi gửi AI
+            translated, used = _translate_texts(engine, [src for plan in plans.values() for _, src in plan if src],
+                                                target, names)
+            result.engine = used.name
+            result.online = bool(getattr(used, "online", False))
+            result.fallback = used is not engine
         finally:
             _slots.release()
         for slot in to_translate:
@@ -1144,7 +1299,7 @@ def translate_cv(cv: dict, target: str = "en") -> TranslateResult:
                 result.items.append({"path": slot.path, "status": "skipped", "reason": "giữ nguyên (tên riêng hoặc thuật ngữ)"})
                 continue
             if any(part and not translated[part].strip() for _, part in plan):
-                result.items.append({"path": slot.path, "status": "kept", "reason": "bản dịch rỗng"})
+                result.items.append({"path": slot.path, "status": "kept", "reason": "bản dịch rỗng hoặc mất chỗ giữ tên/liên hệ"})
                 continue
             if target == "en":
                 out = _fix_terms(_digits_back(out, src))

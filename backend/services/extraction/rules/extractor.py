@@ -9,6 +9,7 @@ Giai đoạn (mỗi giai đoạn = một bước thật trên màn hình chờ):
   check    ô số liệu, lưu ý tuyển dụng, ngôn ngữ, quét thông tin liên hệ lần cuối (analysis.py, structure/personal.py)
 Không đọc được (không phải PDF, PDF scan, chữ lỗi, không thấy mục nào) -> trả khung nhập tay kèm lý do.
 """
+import copy
 import logging
 import re
 from collections.abc import Callable
@@ -46,7 +47,7 @@ def _clean_experience_bullets(sections_list: list[dict]) -> None:
 # Nếu CV có một bảng tóm tắt kinh nghiệm (chỉ có công ty + chức danh + thời gian) và một mục chi tiết thiếu tên công ty:
 # ghép tên công ty sang mục chi tiết và giữ công việc chưa có chi tiết vào cùng một mục.
 # Trả hàm đổi đường dẫn cảnh báo/độ tin cậy ("sections[i].jobs[k]...") theo vị trí mới; không gộp -> None
-def _merge_summary_experience(sections_list: list[dict]) -> Callable[[str], str | None] | None:
+def _merge_summary_experience(sections_list: list[dict], ai_source: dict | None) -> Callable[[str], str | None] | None:
     exp_indices = [i for i, s in enumerate(sections_list) if s.get("type") == "experience" and s.get("jobs")]
     if len(exp_indices) < 2:
         return None
@@ -116,7 +117,11 @@ def _merge_summary_experience(sections_list: list[dict]) -> Callable[[str], str 
             return f"sections[{det_new}].jobs[{int(job) + shift}]{rest}"
         new_i = i - 1 if i > sum_idx else i
         return f"sections[{new_i}]" + (f".jobs[{job}]" if job is not None else "") + rest
-
+    if ai_source and isinstance(ai_source.get("sections"), list) and len(ai_source["sections"]) > max(sum_idx, det_idx):
+        _t, sum_lines = ai_source["sections"][sum_idx]
+        det_type, det_lines = ai_source["sections"][det_idx]
+        ai_source["sections"][det_idx] = (det_type, (sum_lines + det_lines) if sum_idx < det_idx else (det_lines + sum_lines))
+        ai_source["sections"].pop(sum_idx)
     return remap
 
 
@@ -214,6 +219,8 @@ class RulesExtractor:
                 return self._fallback(runs, got)
             lines, info = got
             lines, info["translated"], dropped = bilingual.clean_lines(lines)
+            # dòng chữ cho bộ thử nghiệm "hybrid" (ai_assist che thông tin cá nhân trước khi gửi); bộ luật không dùng
+            self.ai_source = {"lines": lines, "personal": set(), "header": set(), "name": None}
             run.detail = f"{info['pages']} trang, {len(lines)} dòng" + (", 2 cột" if info["two_columns"] else "") \
                 + (f", OCR tin cậy {info['ocr_conf']:.0f}%" if info.get("ocr") else "") \
                 + (f", bỏ {dropped} dòng/phần dịch tiếng Anh" if info["translated"] else "")
@@ -227,6 +234,12 @@ class RulesExtractor:
             ident = personal.Identity()
             personal.find_name_and_title(lines, sections.body_size(lines), ident)
             personal.find_original_stats(pre, ident)
+            self.ai_source.update(
+                personal={id(l) for r in raws if r.type in ("personal", "references") for l in r.lines},
+                header={id(l) for l in pre},
+                name=ident.full_name,
+                name_ids=set(ident.name_ids),
+            )
             run.detail = f"{len(raws)} mục"
             if not raws:
                 run.status = "skip"
@@ -235,10 +248,15 @@ class RulesExtractor:
         with base.stage_run(runs, self.stages[2], progress) as run:
             pid = {id(l) for l in pre} | {id(l) for r in raws if r.type == "personal" for l in r.lines}
             did = frozenset(id(l) for r in raws if r.key == "desired" for l in r.lines)
-            personal.strip_personal(pre, pid, ident, did)
+            before = {id(l) for l in pre} | {id(l) for r in raws for l in r.lines}
+            kept = {id(l) for l in personal.strip_personal(pre, pid, ident, did)}
             for r in raws:
                 r.lines = personal.strip_signature(personal.strip_personal(r.lines, pid, ident, did), ident.full_name)
                 r.lines = personal.strip_page_break_lines(r.lines, ident.full_name)
+                kept |= {id(l) for l in r.lines}
+            # dòng bộ luật đã bỏ vì là thông tin cá nhân (ngày sinh, CMND, ...) cũng không gửi AI
+            self.ai_source["personal"] |= before - kept
+            self.ai_source["header_used"] = set(ident.used) | {id(l) for l in ident.intro}
             # bỏ mục thông tin cá nhân và mục chỉ còn rỗng sau khi lọc (vd dòng chức danh bị nhận nhầm là tiêu đề,
             # bên dưới chỉ có các dòng liên hệ đã cắt) — mục rỗng không có ích trong PDF
             raws = [r for r in raws if r.type != "personal" and any(l.text.strip() for l in r.lines)]
@@ -358,6 +376,10 @@ class RulesExtractor:
         # Sắp xếp theo thứ tự chuẩn hoá (SECTION_ORDER); các mục còn lại giữ nguyên thứ tự tương đối
         raws = sorted(raws, key=lambda r: SECTION_ORDER.get(_section_group(r), len(SECTION_ORDER) + 1))
         self._removed_by_sections: set[str] = set()
+        if getattr(self, "ai_source", None) is not None:
+            # dòng của từng mục (cùng thứ tự cv["sections"]) cho bộ "hybrid" dựng lại mục; bộ luật không dùng.
+            # Chép TRƯỚC khi dựng mục: build_section sửa chữ dòng tại chỗ (ghép dòng chức danh bị ngắt)
+            self.ai_source["sections"] = [(r.type, copy.deepcopy(r.lines)) for r in raws]
         built_sections = []
         for r in raws:
             b = content.build_section(r, today, self._removed_by_sections)
@@ -367,7 +389,7 @@ class RulesExtractor:
                 conf[f"sections[{i}]" + (f".{rel}" if rel else "")] = v
             notes += [(f"sections[{i}]" + (f".{rel}" if rel else ""), m) for rel, m in b.notes]
         _clean_experience_bullets(built_sections)
-        remap = _merge_summary_experience(built_sections)
+        remap = _merge_summary_experience(built_sections, getattr(self, "ai_source", None))
         if remap:                                           # mục bảng tóm tắt đã gộp: dời cảnh báo/độ tin cậy theo
             moved = {np: v for p, v in conf.items() if (np := remap(p)) is not None}
             conf.clear()
@@ -401,6 +423,7 @@ class RulesExtractor:
 
     # Không đọc tự động được -> khung nhập tay + lý do (vẫn là một kết quả hợp lệ, không phải lỗi)
     def _fallback(self, runs: list[base.StageRun], reason: str) -> base.ExtractionResult:
+        self.ai_source = None          # khung nhập tay: không có gì để AI rà soát, không gửi chữ CV ra ngoài
         cv = manual.blank_cv(reason)
         notes, conf = manual.blank_review(cv, reason)
         return base.ExtractionResult(cv=cv, warnings=notes, confidence=conf, stages=runs,

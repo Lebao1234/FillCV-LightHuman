@@ -31,13 +31,13 @@ Keep responsibilities cleanly separated in this single-process Python monolith:
   - `extraction/`: Rule-based extractor (`rules/`), manual blank template (`manual.py`), offline OCR (`rules/ocr/tesseract.py` via `tesseract`, never PyMuPDF OCR), DOCX conversion (`docx_convert.py` via `soffice`).
   - `portrait.py`: OpenCV Haar cascade face detection + `29:38` crop/normalize (`crop_portrait`, `normalize_portrait`, `extract_photo`).
   - `pdf/`: `render.py`, `header_footer.py` (masks contact info and adds Light Human header/footer), `render_worker.py` (Chromium Playwright), `pdf_utils.py`, `labels.py`, `template/` (`template.html`, `header_footer.html`, `template.css`).
-  - `translation/nmt.py`: Offline `vi ↔ en` translation via `T5Engine` (EnViT5) in `data/models/`. Commercial-license models only (never NLLB-200).
+  - `translation/nmt.py`: Offline `vi ↔ en` translation via `T5Engine` (EnViT5, offline) or opt-in `AiEngine` (`TRANSLATE_ENGINE=ai`, masked, EnViT5 fallback) in `data/models/`. Commercial-license models only (never NLLB-200).
   - `privacy/checks.py`: PII detection + PDF quality checklist.
 - **Infrastructure (`infra/`)**: `settings.py` (defaults + env overrides; no `.env` / `python-dotenv`), `tokens.py` (single design token source), `logging_setup.py`, `storage.py`.
 
 ### 2. Privacy, Security & Resource Invariants (Non-Negotiable)
 
-- **Zero External AI/API**: Never call OpenAI, Google Translate, or any external network API. CV data must stay on the server.
+- **Zero External AI/API**: Never call OpenAI, Google Translate, or any external network API. CV data must stay on the server. Exception: `services/extraction/ai_assist.py`, the single opt-in gateway for the `hybrid` extractor and `TRANSLATE_ENGINE=ai` (masked text only, off by default, local trial only, never logs prompts/replies).
 - **No PII in Logs or Responses**: Never log CV content, candidate names, or original filenames — always use `mask_filename()` (`pdf#<sha8>`). Never return `str(e)` to users.
 - **Mandatory Error Logging**: Every `except` block in `backend/` must call `logging_setup.log_error(log, "MÃ_LỖI", "câu mô tả", ...)` (writes `[MÃ_LỖI#error_id]` to `app.log` and JSON to `data/logs/app_errors.jsonl`; API returns `error_code` + `error_id`). Set `exc_info=False` when the exception may include CV text or file paths.
 - **Semaphores, Rate Limits & Bounds**: Preserve `EXTRACT_MAX_CONCURRENT`, `TRANSLATE_MAX_CONCURRENT`, `EXTRACT_RATE_LIMIT_PER_MIN`, `RATE_LIMIT_PER_MIN`, `MAX_UPLOAD_MB` (20 MB synced with `nginx/conf.d/fillcv.conf` `client_max_body_size`), `MAX_CV_PAGES`, `RunStore` bounds, and `opencv-python-headless<5`.

@@ -2979,7 +2979,7 @@ def test_merge_summary_experience_matches_and_remaps_paths():
         ]
 
     s = secs("Truong nhom kinh doanh")
-    remap = extractor._merge_summary_experience(s)
+    remap = extractor._merge_summary_experience(s, None)
     assert [x["title"] for x in s] == ["Muc tieu", "Chi tiet", "Hoc van"]
     assert [(j["company"], j["role"]) for j in s[1]["jobs"]] == [
         ("Cong ty A", "Ke toan"), ("Cong ty B", "Thu ky"), ("", "Truong nhom kinh doanh")]
@@ -2989,7 +2989,7 @@ def test_merge_summary_experience_matches_and_remaps_paths():
     assert remap("sections[1]") is None and remap("full_name") == "full_name" and remap("") == ""
 
     s = secs("Ke toan tong hop")
-    remap = extractor._merge_summary_experience(s)
+    remap = extractor._merge_summary_experience(s, None)
     assert [(j["company"], j["role"]) for j in s[1]["jobs"]] == [("Cong ty B", "Thu ky"), ("Cong ty A", "Ke toan tong hop")]
     assert remap("sections[1].jobs[0].role") is None                    # việc bảng đã ghép vào việc chi tiết
     assert remap("sections[2].jobs[0].period") == "sections[1].jobs[1].period"
