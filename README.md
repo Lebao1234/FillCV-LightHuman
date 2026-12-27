@@ -78,13 +78,13 @@ VPS Ubuntu ── cloudflared (systemd)
 ### Cài đặt
 
 ```powershell
-# Backend (thư mục system/)
-cd system
+# Backend (thư mục backend/)
+cd backend
 python -m pip install -r requirements-dev.txt   # thư viện app + test
 python -m playwright install chromium            # bắt buộc: PDF được dựng bằng Chromium
 
-# Frontend (thư mục web/)
-cd ..\web
+# Frontend (thư mục frontend/)
+cd ..\frontend
 npm install
 ```
 
@@ -96,11 +96,11 @@ Mở 2 terminal:
 
 ```powershell
 # Terminal 1: backend API, cổng 8000
-cd system
+cd backend
 python -B -m api.server
 
 # Terminal 2: frontend Vite, cổng 5173 (tự chuyển /api sang 8000)
-cd web
+cd frontend
 npm run dev
 ```
 
@@ -358,7 +358,7 @@ Mọi lệnh chạy trên VPS, trong thư mục `/opt/fillcv-lighthuman`.
 
 ### File cấu hình
 
-Đường dẫn tính từ thư mục `system/`.
+Đường dẫn tính từ thư mục `backend/`.
 
 | File | Nội dung |
 |---|---|
@@ -366,9 +366,9 @@ Mọi lệnh chạy trên VPS, trong thư mục `/opt/fillcv-lighthuman`.
 | `config/extraction_rules.toml` | Bảng từ khoá của bộ đọc theo luật (viết không dấu): tiêu đề mục, nhãn thông tin nhạy cảm cần bỏ, nhãn dòng phụ, từ nhận ra công ty/chức danh/văn bằng. Muốn nhận thêm một cách viết thì thêm vào đây |
 | `config/pdf_labels.toml` | Nhãn cố định của PDF bằng tiếng Việt và tiếng Anh |
 | `prompts/schema.json` | Cấu trúc JSON hồ sơ (phải khớp `services/ai/models.py`) |
-| `infra/tokens.py` | Màu, chữ, khoảng cách, lề trang PDF, dùng chung cho web, mẫu PDF và footer. Sinh `web/src/tokens.css` bằng `python -m infra.tokens --write`. Xem [`docs/design-system.md`](docs/design-system.md) |
+| `infra/tokens.py` | Màu, chữ, khoảng cách, lề trang PDF, dùng chung cho web, mẫu PDF và footer. Sinh `frontend/src/tokens.css` bằng `python -m infra.tokens --write`. Xem [`docs/design-system.md`](docs/design-system.md) |
 
-Trong Docker, `system/config` và `system/assets` được mount chỉ-đọc vào container: sửa file rồi `docker compose restart` là áp dụng, không cần build lại.
+Trong Docker, `backend/config` và `backend/assets` được mount chỉ-đọc vào container: sửa file rồi `docker compose restart` là áp dụng, không cần build lại.
 
 ### Biến môi trường
 
@@ -407,10 +407,8 @@ Không đặt thì dùng mặc định. Dự án **không đọc** file `.env`; 
 | `RENDER_TIMEOUT` | `120` | Giây tối đa cho một lần Chromium dựng PDF |
 | `RENDER_MAX_CONCURRENT` | `2` | Số lượt dựng PDF cùng lúc (mỗi lượt khoảng 300–400 MB RAM) |
 | `RENDER_QUEUE_TIMEOUT` | `300` | Giây tối đa chờ tới lượt dựng PDF |
-| `CV_TRANSLATOR` | `nmt` | `nmt` = dịch máy offline trên máy chủ (cần mô hình trong `data/models`); `none` = tắt dịch (giao diện chỉ đổi nhãn) |
-| `TRANSLATE_T5_MODEL_DIR` | `data/models/envit5` | Mô hình EnViT5 dịch hai chiều (`model.bin`, `spiece.model`; OpenRAIL), được ưu tiên khi có; `off` để dùng Opus-MT |
-| `TRANSLATE_MODEL_DIR_EN_VI` | `data/models/opus-mt-en-vi` | Mô hình dịch Anh → Việt (Opus-MT en-vi, Apache-2.0); không có thì chỉ dịch Việt → Anh |
-| `TRANSLATE_MODEL_DIR` | `data/models/opus-mt-vi-en` | Thư mục mô hình dịch (`model.bin`, `source.spm`, `target.spm`) |
+| `CV_TRANSLATOR` | `nmt` | `nmt` = bật dịch; `none` = tắt dịch (giao diện chỉ đổi nhãn) |
+| `TRANSLATE_T5_MODEL_DIR` | `data/models/envit5` | Mô hình EnViT5 dịch hai chiều (`model.bin`, `spiece.model`; OpenRAIL); `off` để tắt dịch máy |
 | `TRANSLATE_MAX_CONCURRENT` | `1` | Số lượt dịch cùng lúc |
 | `TRANSLATE_QUEUE_TIMEOUT` | `120` | Giây tối đa chờ tới lượt dịch |
 | `TRANSLATE_THREADS` | `2` | Số luồng CPU của bộ dịch |
@@ -423,18 +421,18 @@ Không đặt thì dùng mặc định. Dự án **không đọc** file `.env`; 
 
 ```
 README.md  CLAUDE.md  .gitignore  .dockerignore
-Dockerfile              Dockerfile duy nhất (multi-stage: build web/ bằng Node, rồi Python + Chromium)
+Dockerfile              Dockerfile duy nhất (multi-stage: build frontend/ bằng Node, rồi Python + Chromium)
 docker-compose.yml      app + nginx
 nginx/conf.d/           cấu hình nginx (tắt đệm cho SSE, giới hạn upload, IP thật từ Cloudflare)
 .github/                CI/CD + dependabot
 docs/                   SKILL.md (quy chuẩn PDF), api.md (hợp đồng API), design-system.md, ...
 data/                   PDF đã xuất + log khi chạy (không đưa lên git)
-web/                    frontend React + Vite + Tailwind CSS v4 (JavaScript/JSX)
-system/                 backend Starlette API, core, services, infra, tests
+frontend/               frontend React + Vite + Tailwind CSS v4 (JavaScript/JSX)
+backend/                 backend Starlette API, core, services, infra, tests
 ```
 
-- **Frontend (`web/`)**: `src/App.jsx` giữ toàn bộ trạng thái phiên; `src/pages/HomePage.jsx` là trang duy nhất; `src/api/client.js` là module **duy nhất** gọi API; `src/components/` (khung đọc CV, khung PDF, thanh trạng thái...), `src/components/profile/` (form chỉnh sửa hồ sơ), `src/components/ui/` (thành phần giao diện dùng chung). `src/tokens.css` được sinh tự động từ `system/infra/tokens.py`.
-- **Backend (`system/`)**:
+- **Frontend (`frontend/`)**: `src/App.jsx` giữ toàn bộ trạng thái phiên; `src/pages/HomePage.jsx` là trang duy nhất; `src/api/client.js` là module **duy nhất** gọi API; `src/components/` (khung đọc CV, khung PDF, thanh trạng thái...), `src/components/profile/` (form chỉnh sửa hồ sơ), `src/components/ui/` (thành phần giao diện dùng chung). `src/tokens.css` được sinh tự động từ `backend/infra/tokens.py`.
+- **Backend (`backend/`)**:
   - `api/`: lớp API mỏng. `server.py` khai báo route và phục vụ bản build React; `routes/` chứa handler theo nhóm (`cv`, `pdf`, `preview`, `photo`, `system`); `state.py` giữ phiên trong RAM. Tiến độ đọc CV gửi bằng SSE.
   - `core/`: luồng nghiệp vụ (`pipeline.py`) và trạng thái nút tải PDF (`pdf_status.py`).
   - `services/`: trích xuất (`extraction/rules/`, OCR, chuyển DOCX), dựng PDF bằng Playwright (`pdf/`), ảnh chân dung (`portrait.py`), quét thông tin nhạy cảm (`privacy/`), dịch máy offline (`translation/`), cấu trúc hồ sơ (`ai/models.py`, khớp `prompts/schema.json`; tên thư mục giữ từ thời dùng AI).
@@ -448,12 +446,12 @@ system/                 backend Starlette API, core, services, infra, tests
 ### Backend
 
 ```powershell
-cd system
+cd backend
 python -B -m pytest -q                               # toàn bộ (có dựng PDF bằng Chromium thật)
 python -B -m pytest -q -m "not slow"                 # bỏ các test chạy Chromium, nhanh hơn
 python -B -m pytest -q tests/test_cv_formats_regression.py   # một file test
 python -B -m coverage run -m pytest -q; python -B -m coverage report   # độ phủ từng module
-ruff check                                           # cấu hình trong system/ruff.toml
+ruff check                                           # cấu hình trong backend/ruff.toml
 ```
 
 Luôn chạy Python với `-B` để không sinh `__pycache__` trong mã nguồn.
@@ -461,16 +459,16 @@ Luôn chạy Python với `-B` để không sinh `__pycache__` trong mã nguồn
 ### Frontend
 
 ```powershell
-cd web
+cd frontend
 npm run lint     # ESLint
 npm run test     # Vitest (chạy trong PowerShell; Git Bash báo lỗi "reading 'config'")
-npm run build    # build ra web/dist
+npm run build    # build ra frontend/dist
 ```
 
 - Test chỉ dùng dữ liệu giả: test hồi quy tự dựng PDF giả ngay trong test bằng PyMuPDF. **Không bao giờ** dùng CV thật trong test, fixture hay commit.
 - Đo bộ đọc trên một CV mà chỉ in **con số**, không in nội dung (để file CV **ngoài** thư mục dự án):
   ```powershell
-  cd system
+  cd backend
   python -B -m services.extraction.rules.measure "D:\cv\mot_cv.pdf"
   python -B -m services.extraction.rules.measure "cv_gia.pdf" --expect "dap_an.json"
   ```
@@ -549,7 +547,7 @@ Chính sách xử lý dữ liệu cá nhân: [`docs/data-privacy-policy.md`](doc
 | Frontend | [React 19](https://react.dev/) + [Vite](https://vitejs.dev/) + [Tailwind CSS v4](https://tailwindcss.com/), font Be Vietnam Pro tự host |
 | Kiểm thử frontend | [Vitest](https://vitest.dev/) + [React Testing Library](https://testing-library.com/) |
 | Đọc PDF | [PyMuPDF](https://pymupdf.readthedocs.io/); OCR bằng [Tesseract](https://github.com/tesseract-ocr/tesseract); DOCX → PDF bằng LibreOffice |
-| Dịch máy offline | [CTranslate2](https://github.com/OpenNMT/CTranslate2) + EnViT5 (VietAI, OpenRAIL, hai chiều); dự phòng Opus-MT (vi-en CC-BY 4.0, en-vi Apache-2.0) |
+| Dịch máy offline | [CTranslate2](https://github.com/OpenNMT/CTranslate2) + EnViT5 (VietAI, OpenRAIL, hai chiều) |
 | Cấu trúc dữ liệu | [Pydantic](https://docs.pydantic.dev/) |
 | Template PDF | [Jinja2](https://jinja.palletsprojects.com/) |
 | Dựng PDF | [Playwright](https://playwright.dev/python/) (Chromium) |

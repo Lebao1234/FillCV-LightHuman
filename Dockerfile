@@ -1,7 +1,7 @@
 # Dockerfile duy nhất của dự án FillCV Light Human.
 # - Build context = thư mục gốc repo (.)
 # - Multi-stage build:
-#     Stage 1: Build React web app bằng Node.js 22 -> xuất ra /web/dist
+#     Stage 1: Build React web app bằng Node.js 22 -> xuất ra /frontend/dist
 #     Stage 2: Cài thư viện Python 3.13 + Playwright Chromium
 #     Stage 3: Runtime image an toàn chạy bằng non-root user (appuser 1000)
 # - Phục vụ:
@@ -10,11 +10,11 @@
 #     3) CI/CD GitHub Actions build và kiểm thử tự động
 
 # ---- Stage 1: Build React web app ----
-FROM node:22-alpine AS web-builder
-WORKDIR /web
-COPY web/package*.json ./
+FROM node:22-alpine AS frontend-builder
+WORKDIR /frontend
+COPY frontend/package*.json ./
 RUN npm ci
-COPY web/ ./
+COPY frontend/ ./
 RUN npm run build
 
 # ---- Stage 2: Cài thư viện Python + Chromium ----
@@ -29,7 +29,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-COPY system/requirements.txt ./requirements.txt
+COPY backend/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt \
     && python -m playwright install --with-deps --only-shell chromium
 
@@ -53,9 +53,9 @@ RUN apt-get update \
 COPY --from=python-builder --chown=appuser:appuser /root/.cache/ms-playwright /home/appuser/.cache/ms-playwright
 
 # Mã nguồn backend (data/, tests, tài liệu… bị loại bởi .dockerignore ở thư mục gốc)
-COPY system/ .
+COPY backend/ .
 # Bản build web frontend
-COPY --from=web-builder /web/dist /web/dist
+COPY --from=frontend-builder /frontend/dist /frontend/dist
 
 RUN mkdir -p data/output data/logs \
     && chown -R appuser:appuser /app/data \
@@ -69,8 +69,6 @@ ENV RENDER_MAX_CONCURRENT=2
 ENV EXTRACT_MAX_CONCURRENT=2
 ENV CV_TRANSLATOR=nmt
 ENV TRANSLATE_T5_MODEL_DIR=data/models/envit5
-ENV TRANSLATE_MODEL_DIR=data/models/opus-mt-vi-en
-ENV TRANSLATE_MODEL_DIR_EN_VI=data/models/opus-mt-en-vi
 # numpy (OpenBLAS) mặc định mở số luồng = số nhân của MÁY, không theo giới hạn CPU của container: đọc dòng VietOCR
 # (line_ocr.py, ma trận nhỏ) chậm ~10 lần vì các luồng tranh nhau. 1 luồng nhanh nhất (đo: 13,7 giây so với 131 giây)
 ENV OPENBLAS_NUM_THREADS=1

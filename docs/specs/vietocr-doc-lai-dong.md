@@ -22,7 +22,7 @@ Tesseract giữ vai trò tìm bố cục và vị trí dòng/từ (phần này �
 Cách chạy, không cần torch trên máy chủ:
 - Phần CNN của VietOCR chạy bằng onnxruntime (`cnn.onnx`, khoảng 80 MB).
 - Phần transformer viết lại bằng numpy (`transformer.npz`, trọng số float16, khoảng 35 MB). Bộ giải mã có bộ nhớ đệm khoá/giá trị và giải mã nhiều dòng cùng lúc; phần đệm được che (mask) nên kết quả **giống hệt** bản torch gốc (đã đối chiếu 50/50 dòng).
-- Model tạo một lần trên máy dev bằng `system/scripts/convert_vietocr.py` (cần torch + vietocr, chỉ ở bước này) và đặt ở `data/models/vietocr/`. Thư mục `data/` không commit.
+- Model tạo một lần trên máy dev bằng `backend/scripts/convert_vietocr.py` (cần torch + vietocr, chỉ ở bước này) và đặt ở `data/models/vietocr/`. Thư mục `data/` không commit.
 
 Tốc độ đo trên CV mẫu (50 dòng), container giới hạn 2 CPU:
 

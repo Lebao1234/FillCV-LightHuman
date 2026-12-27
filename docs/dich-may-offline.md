@@ -1,5 +1,9 @@
 # Dịch máy offline (vi ↔ en)
 
+> **Cập nhật 22/12/2026: EnViT5 (`T5Engine`) là bộ dịch duy nhất, đã bỏ Opus-MT.**
+> - Opus-MT (`Ct2Engine`, `PairEngine`, `TRANSLATE_MODEL_DIR`, `TRANSLATE_MODEL_DIR_EN_VI`) đã gỡ khỏi code. Các mục
+>   "Cập nhật" cũ bên dưới giữ lại làm lịch sử đo đạc.
+
 > **Cập nhật 11/12/2026 (nhánh `test/cv-image-processing`): ưu tiên EnViT5.** App dùng
 > [VietAI/envit5-translation](https://huggingface.co/VietAI/envit5-translation) (T5-base, giấy phép OpenRAIL, một mô hình dịch
 > cả hai chiều) khi có thư mục `TRANSLATE_T5_MODEL_DIR` (mặc định `data/models/envit5`, tạo bằng
@@ -71,9 +75,9 @@
 > ngày 25/11/2026). VinAI vi2en (AGPL-3.0) vẫn chờ duyệt giấy phép.
 
 Tính năng "Dịch sang tiếng Anh" ở trang Chỉnh sửa nội dung (`/edit`) dùng **dịch máy chạy ngay trên máy chủ**:
-CTranslate2 (bộ chạy mô hình, CPU, int8) + Opus-MT `vi-en` (mô hình). CV không gửi ra ngoài, không cần internet khi chạy.
+CTranslate2 (bộ chạy mô hình, CPU, int8) + EnViT5 (một mô hình, dịch cả hai chiều). CV không gửi ra ngoài, không cần internet khi chạy.
 
-Code: `system/services/translation/nmt.py`, endpoint `POST /api/cv/translate` (xem [api.md](api.md) mục 3.2).
+Code: `backend/services/translation/nmt.py`, endpoint `POST /api/cv/translate` (xem [api.md](api.md) mục 3.2).
 
 ## Cách hoạt động
 
@@ -97,44 +101,43 @@ Bản dịch máy chỉ là **bản nháp**. Quy tắc riêng tư giữ nguyên:
 
 ## Cài đặt trên máy chủ
 
-Thư viện `ctranslate2` và `sentencepiece` đã nằm trong `system/requirements.txt` (có sẵn trong image Docker).
-**Mô hình không nằm trong image**, đặt ở `data/models/opus-mt-vi-en/` (thư mục `data/` không commit, đã mount vào container):
+Thư viện `ctranslate2` và `sentencepiece` đã nằm trong `backend/requirements.txt` (có sẵn trong image Docker).
+**Mô hình không nằm trong image**, đặt ở `data/models/envit5/` (thư mục `data/` không commit, đã mount vào container):
 
 ```
-data/models/opus-mt-vi-en/
-  model.bin  source.spm  target.spm  (+ config.json, shared_vocabulary...)
+data/models/envit5/
+  model.bin  spiece.model  (+ config.json, shared_vocabulary...)
 ```
 
-Tạo mô hình (một lần, trên máy dev; cần thêm `transformers` và `torch`, **không** cần trên máy chủ). Nếu máy dev chặn
+Tạo mô hình (một lần, trên máy dev; cần thêm `transformers<5` và `torch`, **không** cần trên máy chủ). Nếu máy dev chặn
 DLL của `torch`/`ctranslate2` (chính sách Application Control của Windows), chạy lệnh này trong container Linux
 (`docker run --rm -v "<repo>:/work" -w /work/system python:3.13-slim ...`):
 
 ```powershell
-cd system
-python -m pip install transformers torch
-python scripts/convert_opus_mt.py                    # Opus-MT: data/models/opus-mt-vi-en (int8, ~75 MB)
-python scripts/convert_opus_mt.py --preset vinai     # VinAI:   data/models/vinai-vi2en  (int8, ~0,4 GB)
+cd backend
+python -m pip install "transformers<5" torch
+python scripts/convert_opus_mt.py                    # EnViT5: data/models/envit5 (int8, ~265 MB)
 ```
 
-App tự nhận loại mô hình theo file trong thư mục (`source.spm` + `target.spm` = Opus-MT; `sentencepiece.bpe.model` = VinAI).
-Chọn mô hình bằng `TRANSLATE_MODEL_DIR` (mặc định `data/models/opus-mt-vi-en`), ví dụ `TRANSLATE_MODEL_DIR=data/models/vinai-vi2en`.
+App chỉ nhận thư mục có `model.bin` + `spiece.model` (EnViT5). Đổi chỗ đặt mô hình bằng `TRANSLATE_T5_MODEL_DIR` (mặc định
+`data/models/envit5`; `off` = không dùng dịch máy). Các preset khác của script (`opus`, `vinai`...) chỉ để đo so sánh, app không nạp.
 
-Rồi chép thư mục `opus-mt-vi-en` lên VPS vào `/opt/fillcv-lighthuman/data/models/` và khởi động lại container:
+Rồi chép thư mục `envit5` lên VPS vào `/opt/fillcv-lighthuman/data/models/` và khởi động lại container:
 
 ```bash
-scp -r data/models/opus-mt-vi-en root@<IP-VPS>:/opt/fillcv-lighthuman/data/models/
+scp -r data/models/envit5 root@<IP-VPS>:/opt/fillcv-lighthuman/data/models/
 chown -R 1000:1000 /opt/fillcv-lighthuman/data/models     # appuser của container
 docker compose restart app
 ```
 
 Kiểm tra: `GET /api/config` có `"translation": {"available": true, ...}`. Tắt hẳn: đặt `CV_TRANSLATOR=none`.
 
-Mô hình được **nạp sẵn ở nền ngay khi app khởi động** (lần dịch đầu không phải chờ nạp 15-45 giây, tránh Cloudflare Tunnel cắt kết nối ở 100 giây); đặt `TRANSLATE_PRELOAD=0` để tắt (tiết kiệm ~0,7 GB RAM với VinAI). Khi đang dịch, giao diện hiện thanh tiến độ + số giây đã chờ.
+Mô hình được **nạp sẵn ở nền ngay khi app khởi động** (lần dịch đầu không phải chờ nạp 15-45 giây, tránh Cloudflare Tunnel cắt kết nối ở 100 giây); đặt `TRANSLATE_PRELOAD=0` để tắt (tiết kiệm ~0,5 GB RAM). Khi đang dịch, giao diện hiện thanh tiến độ + số giây đã chờ.
 
-Biến môi trường: `CV_TRANSLATOR`, `TRANSLATE_PRELOAD`, `TRANSLATE_MODEL_DIR`, `TRANSLATE_MAX_CONCURRENT` (mặc định 1), `TRANSLATE_QUEUE_TIMEOUT`,
+Biến môi trường: `CV_TRANSLATOR`, `TRANSLATE_PRELOAD`, `TRANSLATE_T5_MODEL_DIR`, `TRANSLATE_MAX_CONCURRENT` (mặc định 1), `TRANSLATE_QUEUE_TIMEOUT`,
 `TRANSLATE_THREADS` (mặc định 2, chừa CPU cho Chromium) — bảng đầy đủ ở [README](../README.md).
 
-## Kết quả thử nghiệm (23/11/2026)
+## Kết quả thử nghiệm (23/11/2026 — lịch sử, trước khi chuyển sang EnViT5)
 
 Đo bằng chính code của app trong container Linux Python 3.13, giới hạn **2 CPU / 3 GB RAM, 2 luồng dịch** (mô phỏng VPS),
 trên 2 hồ sơ **giả** (khoảng 70 đoạn chữ mỗi hồ sơ). Chất lượng do người viết code đọc, **chưa phải đánh giá của nhân viên**.
@@ -160,11 +163,11 @@ Dịch máy dù tốt vẫn có thể sai nghĩa mà qua được mọi kiểm t
 
 ## Đánh giá chất lượng trước khi dùng rộng
 
-Script `system/scripts/benchmark_translation.py` đo thời gian, RAM và xuất bảng đối chiếu để người đọc chấm
+Script `backend/scripts/benchmark_translation.py` đo thời gian, RAM và xuất bảng đối chiếu để người đọc chấm
 (dùng ngay / sửa nhẹ / dịch lại):
 
 ```powershell
-cd system
+cd backend
 $env:PYTHONPATH='.'
 python scripts/benchmark_translation.py data/benchmark/*.json --dump data/benchmark/review.tsv
 ```
@@ -179,7 +182,7 @@ CV thật chỉ để trong `data/` (không commit). Ngưỡng đề xuất đ�
 ## Giấy phép
 
 - EnViT5 (VietAI): OpenRAIL; dữ liệu huấn luyện MTet/PhoMT cần xác nhận (xem đầu tài liệu).
-- Opus-MT: CC-BY 4.0 (cần ghi công Helsinki-NLP).
-- VinAI Translate (huấn luyện trên PhoMT): **AGPL-3.0** theo thông tin trên trang mô hình HuggingFace. AGPL có điều khoản về
+- Opus-MT (không còn dùng): CC-BY 4.0 (cần ghi công Helsinki-NLP).
+- VinAI Translate (chỉ từng đo thử, huấn luyện trên PhoMT): **AGPL-3.0** theo thông tin trên trang mô hình HuggingFace. AGPL có điều khoản về
   cung cấp mã nguồn cho người dùng truy cập qua mạng; áp dụng thế nào cho một công cụ nội bộ chạy mô hình này, và điều khoản
   của bộ dữ liệu PhoMT, cần **người có chuyên môn pháp lý duyệt** trước khi dùng thật. Chưa có kết luận trong tài liệu này.

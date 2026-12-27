@@ -8,7 +8,7 @@ Tài liệu này hướng dẫn đưa ứng dụng **FillCV Light Human** lên V
 
 Số đo thực tế trên container đang chạy (`docker stats`):
 - `fillcv-nginx`: **~11 MiB** RAM khi chạy.
-- `fillcv-lighthuman` (API + Opus-MT preload): **~255 MiB** RAM khi rảnh.
+- `fillcv-lighthuman` (API + dịch máy preload, số đo cũ với Opus-MT; EnViT5 thêm khoảng 0,5 GB): **~255 MiB** RAM khi rảnh.
 - Khi có 2 lượt dựng PDF đồng thời (`RENDER_MAX_CONCURRENT=2`): mỗi tiến trình Chromium tốn **~300–400 MB RAM** (tổng ~600–800 MB).
 - `RunStore` giới hạn mặc định `RUN_STORE_MAX_MB=512`, kèm Tesseract OCR (~150–250 MB khi đọc ảnh/scan).
 - Tổng đỉnh RAM lúc tải cao: **~1.5–2.2 GB** cho app + OS + `cloudflared`.
@@ -61,15 +61,14 @@ cd /opt/fillcv-lighthuman
 ```
 
 ### 3.1. Copy mô hình dịch máy offline (`data/models/`)
-Dự án chỉ dùng **Opus-MT** trên production (`opus-mt-vi-en`, `opus-mt-en-vi`), **không** đưa `data/models/` lên git. Chép từ máy dev sang VPS bằng `scp`:
+Dịch máy chỉ dùng **EnViT5** (`data/models/envit5`, Opus-MT đã bỏ từ 12/2026), **không** đưa `data/models/` lên git. Chép từ máy dev sang VPS bằng `scp`:
 
 ```powershell
 # Chạy trên máy Windows (PowerShell)
-scp -r E:\FillCV-LightHuman\data\models\opus-mt-vi-en root@<IP-VPS>:/opt/fillcv-lighthuman/data/models/
-scp -r E:\FillCV-LightHuman\data\models\opus-mt-en-vi root@<IP-VPS>:/opt/fillcv-lighthuman/data/models/
+scp -r E:\FillCV-LightHuman\data\models\envit5 root@<IP-VPS>:/opt/fillcv-lighthuman/data/models/
 ```
 
-Mỗi thư mục mô hình phải có đủ `model.bin`, `source.spm`, `target.spm`. Nếu thiếu, app vẫn chạy bình thường nhưng nút dịch trên giao diện sẽ ẩn.
+Thư mục mô hình phải có đủ `model.bin`, `spiece.model`. Nếu thiếu, app vẫn chạy bình thường nhưng nút dịch trên giao diện sẽ ẩn.
 
 ### 3.2. Cấu hình biến môi trường qua `docker-compose.override.yml`
 Dự án **không đọc file `.env`**. Tạo file `docker-compose.override.yml` ngay trên VPS (không commit):
@@ -229,7 +228,7 @@ curl -fsS http://127.0.0.1/health
 # 3. Kiểm tra luồng dựng & tải PDF bằng dữ liệu giả (fake_candidate.json)
 python3 - <<'EOF'
 import json, urllib.request
-cv = json.loads(open("system/tests/fixtures/fake_candidate.json", encoding="utf-8").read())
+cv = json.loads(open("backend/tests/fixtures/fake_candidate.json", encoding="utf-8").read())
 req = urllib.request.Request(
     "http://127.0.0.1/api/pdf/build",
     data=json.dumps({"cv": cv, "project": "SmokeTest", "position": "Ke toan truong", "lang": "vi"}).encode(),
@@ -248,10 +247,10 @@ EOF
 ## 7. Sao lưu, giám sát & quy trình cập nhật / rollback
 
 ### 7.1. Lịch sao lưu (Backup)
-Dữ liệu cần sao lưu gồm: `data/output/` (PDF + JSON đã xuất trong 30 ngày), `system/config/` (thông tin công ty, từ khóa, từ điển), `system/assets/` (logo). Thiết lập cron chạy lúc `02:00` mỗi ngày (`crontab -e`):
+Dữ liệu cần sao lưu gồm: `data/output/` (PDF + JSON đã xuất trong 30 ngày), `backend/config/` (thông tin công ty, từ khóa, từ điển), `backend/assets/` (logo). Thiết lập cron chạy lúc `02:00` mỗi ngày (`crontab -e`):
 
 ```cron
-0 2 * * * tar -czf /var/backups/fillcv-$(date +\%F).tar.gz -C /opt/fillcv-lighthuman data/output system/config system/assets && find /var/backups -name "fillcv-*.tar.gz" -mtime +14 -delete
+0 2 * * * tar -czf /var/backups/fillcv-$(date +\%F).tar.gz -C /opt/fillcv-lighthuman data/output backend/config backend/assets && find /var/backups -name "fillcv-*.tar.gz" -mtime +14 -delete
 ```
 
 ### 7.2. Giám sát cơ bản

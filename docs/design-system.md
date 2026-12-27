@@ -1,16 +1,16 @@
 # Hệ thống giao diện – Hồ sơ ứng viên Light Human
 
-Tài liệu cho người sửa giao diện web app (`web/`) và mẫu hồ sơ PDF (`template.html`).
+Tài liệu cho người sửa giao diện web app (`frontend/`) và mẫu hồ sơ PDF (`template.html`).
 
 ## Nguyên tắc
 
-1. **Một nguồn token duy nhất: [`infra/tokens.py`](../system/infra/tokens.py).** Web app (`web/src/tokens.css`), mẫu PDF (`css_vars("pdf")`) và footer PDF cùng lấy giá trị từ đây. Không viết mã màu, cỡ chữ, khoảng cách hay bo góc trực tiếp vào CSS/JSX.
+1. **Một nguồn token duy nhất: [`infra/tokens.py`](../backend/infra/tokens.py).** Web app (`frontend/src/tokens.css`), mẫu PDF (`css_vars("pdf")`) và footer PDF cùng lấy giá trị từ đây. Không viết mã màu, cỡ chữ, khoảng cách hay bo góc trực tiếp vào CSS/JSX.
 2. **Mẫu PDF theo đúng SKILL.md.** Token PDF (`css_vars("pdf")`) giữ nguyên giá trị mục 5 SKILL.md. Sửa token mà làm đổi PDF tức là đổi chuẩn hồ sơ, cần chị Trâm duyệt.
 3. **Navy là màu nhấn duy nhất, gold chỉ để trang trí.** Gold sáng (`--gold`) dùng cho vạch, chấm đầu dòng. Khi cần chữ màu vàng, dùng `--gold-text`.
 4. **Chữ trên nền phải đạt WCAG AA (≥ 4.5:1).** Mọi cặp chữ/nền đang dùng được liệt kê trong `tokens.TEXT_BG_PAIRS` và được test kiểm tra.
 5. **Không emoji.** Icon dùng SVG nét 1.5px (cờ quốc gia, ▲▼, ⚠ đều thay bằng SVG hoặc chữ).
 6. **Một họ font duy nhất: Be Vietnam Pro** (tự host bằng `@fontsource`, có subset tiếng Việt, không gọi Google Fonts). Không dùng font mono; `pre`/`code` kế thừa họ font này. PDF dùng font serif riêng theo SKILL.md.
-7. **Tailwind CSS v4 là lớp utility chính.** `web/src/index.css` ánh xạ token sang `@theme` (màu `bg-navy`, `text-muted`, cỡ chữ `text-sm`, bo góc `rounded-md`...). Không viết `style={{…}}` trong JSX và không viết mã màu/rgba trong CSS: test `web/src/test/styles.test.js` kiểm tra. CSS thành phần cũ (`styles.css`) nằm ở layer `components`, nên utility luôn ghi đè được.
+7. **Tailwind CSS v4 là lớp utility chính.** `frontend/src/index.css` ánh xạ token sang `@theme` (màu `bg-navy`, `text-muted`, cỡ chữ `text-sm`, bo góc `rounded-md`...). Không viết `style={{…}}` trong JSX và không viết mã màu/rgba trong CSS: test `frontend/src/test/styles.test.js` kiểm tra. CSS thành phần cũ (`styles.css`) nằm ở layer `components`, nên utility luôn ghi đè được.
 
 ### Tailwind và khoảng cách
 
@@ -26,9 +26,9 @@ Tài liệu cho người sửa giao diện web app (`web/`) và mẫu hồ sơ P
 ## Cách đổi một token
 
 1. Sửa giá trị trong `infra/tokens.py`.
-2. Chạy `python -m infra.tokens --write` (từ `system/`) để cập nhật tự động `web/src/tokens.css`.
+2. Chạy `python -m infra.tokens --write` (từ `backend/`) để cập nhật tự động `frontend/src/tokens.css`.
 3. Chạy `python -m infra.tokens` (ở thư mục gốc dự án), rồi dán kết quả vào phần **Bảng token** bên dưới.
-4. Chạy `python -m pytest` và `npm run build` trong `web/`. Test kiểm tra tương phản và CSS không có giá trị cứng.
+4. Chạy `python -m pytest` và `npm run build` trong `frontend/`. Test kiểm tra tương phản và CSS không có giá trị cứng.
 
 ## Bảng token
 
@@ -134,7 +134,7 @@ Chấm tròn (`border-radius:50%`) và các kích thước cố định (logo ca
 
 ## Thành phần
 
-Các thành phần dưới đây là component React ở `web/src/components/`, CSS ở `web/src/styles.css`. Một số dùng tiền tố `lh-`; thành phần mới ưu tiên utility Tailwind.
+Các thành phần dưới đây là component React ở `frontend/src/components/`, CSS ở `frontend/src/styles.css`. Một số dùng tiền tố `lh-`; thành phần mới ưu tiên utility Tailwind.
 
 ### Nhãn trạng thái (`lh-pill`)
 
@@ -257,7 +257,7 @@ Header, khối nhận diện, ô số liệu, thẻ năng lực, lộ trình, ki
 
 ## Form chỉnh sửa hồ sơ (12/2026)
 
-Thành phần dùng chung nằm ở `web/src/components/profile/parts.jsx`; kiểu ở cuối `styles.css`.
+Thành phần dùng chung nằm ở `frontend/src/components/profile/parts.jsx`; kiểu ở cuối `styles.css`.
 
 | Thành phần | Dùng cho | Quy tắc |
 |---|---|---|

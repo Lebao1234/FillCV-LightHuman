@@ -24,7 +24,7 @@ vấn đề (dòng CV nào), vì sao không sửa gọn ở chỗ có sẵn, fil
 ## Trước khi bắt đầu
 
 1. `curl -s http://127.0.0.1/health` phải ok. Nếu Docker chưa chạy: khởi động `%LOCALAPPDATA%\Programs\DockerDesktop\Docker Desktop.exe`, đợi `docker info`, rồi `docker compose up -d --build` từ gốc repo.
-2. Nếu chưa có `%LOCALAPPDATA%/fillcv-qa/fingerprint_baseline.json`: từ `system/` chạy `PYTHONIOENCODING=utf-8 PYTHONPATH=. python -B -m scripts.cv_qa.fingerprint save`.
+2. Nếu chưa có `%LOCALAPPDATA%/fillcv-qa/fingerprint_baseline.json`: từ `backend/` chạy `PYTHONIOENCODING=utf-8 PYTHONPATH=. python -B -m scripts.cv_qa.fingerprint save`.
 
 ## Với mỗi dòng `chưa test`
 

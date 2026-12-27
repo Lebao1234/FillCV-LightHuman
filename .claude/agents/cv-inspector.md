@@ -11,7 +11,7 @@ Bạn là người soát chất lượng bóc CV của FillCV-LightHuman. Trả 
 ## Các bước
 
 1. Kiểm tra app: `curl -s http://127.0.0.1/health` phải có `"status":"ok"`. Nếu không, báo lại và dừng (không tự sửa Docker).
-2. Chạy giao diện thật, từ `system/`:
+2. Chạy giao diện thật, từ `backend/`:
    `PYTHONIOENCODING=utf-8 PYTHONPATH=. python -B -m scripts.cv_qa.run_ui "<cv>" "<out>" --position "<vị trí>"`
    Script lưu `original_p*.png`, `pdf_p*.png`, `photo.jpg`, `photo_raw.jpg`, `ui.png`, `cv.json`, `build.json`, `summary.json`.
 3. Xem bằng Read từng ảnh gốc và từng trang PDF. So từng phần: họ tên, chức danh, năm sinh, mục tiêu, kinh nghiệm (công ty, vị trí, thời gian, từng gạch đầu dòng), học vấn, kỹ năng, chứng chỉ, hoạt động, giải thưởng.

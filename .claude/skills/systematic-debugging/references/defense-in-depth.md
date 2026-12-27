@@ -9,8 +9,8 @@ When fixing a bug caused by invalid CV input, OCR/PDF failure, or PII leakage, a
 ## The Four Layers in FillCV-LightHuman
 
 ### Layer 1: Boundary / Upload & API Validation
-- **Frontend (`web/src/api/client.js`):** Enforce file size/type bounds and send requests strictly through `client.js` matching `docs/api.md`.
-- **Nginx & Starlette (`nginx/conf.d/fillcv.conf`, `system/api/routes/`):** Enforce `client_max_body_size` ↔ `MAX_UPLOAD_MB`, `MAX_CV_PAGES`, rate limiters (`RATE_LIMIT_PER_MIN`, `EXTRACT_RATE_LIMIT_PER_MIN`), and semaphore timeouts.
+- **Frontend (`frontend/src/api/client.js`):** Enforce file size/type bounds and send requests strictly through `client.js` matching `docs/api.md`.
+- **Nginx & Starlette (`nginx/conf.d/fillcv.conf`, `backend/api/routes/`):** Enforce `client_max_body_size` ↔ `MAX_UPLOAD_MB`, `MAX_CV_PAGES`, rate limiters (`RATE_LIMIT_PER_MIN`, `EXTRACT_RATE_LIMIT_PER_MIN`), and semaphore timeouts.
 
 ### Layer 2: Core Pipeline & Schema Validation
 - Validate and normalize CV payloads via `core/pipeline.py` (`clean_cv`, `validate_structure`) and Pydantic schemas.

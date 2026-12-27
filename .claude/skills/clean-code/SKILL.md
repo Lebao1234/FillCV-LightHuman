@@ -79,8 +79,8 @@ metadata:
 | Obvious *what* comments inside body | Keep only meaningful *why* comments in Vietnamese |
 | Helper for one-liner | Inline the code |
 | `utils.py` / `misc.js` dumping ground | Put in domain-named module (`portrait.py`, `pdf_status.py`) |
-| TypeScript syntax in `web/` | `web/` is pure JavaScript/JSX — never add `.ts`/`.tsx` or type annotations |
-| Inline `style={{...}}` or hex in CSS | Use Tailwind v4 utilities + tokens from `infra/tokens.py` (`web/src/tokens.css`) |
+| TypeScript syntax in `frontend/` | `frontend/` is pure JavaScript/JSX — never add `.ts`/`.tsx` or type annotations |
+| Inline `style={{...}}` or hex in CSS | Use Tailwind v4 utilities + tokens from `infra/tokens.py` (`frontend/src/tokens.css`) |
 | Deep nesting | Guard clauses |
 | Magic numbers | Named constants or `infra/settings.py` / `config/*.toml` |
 
@@ -94,16 +94,16 @@ metadata:
   - Identifiers in English; UI labels, validation/error messages, PDF text, and comments in **Vietnamese**.
   - **Every** Python function/class and **every** JS function/component must have a 1-line Vietnamese `#` or `//` comment directly above it.
   - Never delete existing domain *why* comments (e.g., `opencv-python-headless<5`, `mask_filename`, OCR rules, `nmt._machine_ok`).
-- **Zero External AI/API**: Never call OpenAI, Google Translate, or any external network service. All CV extraction, OCR (`tesseract`), DOCX conversion (`soffice`), and translation (`ctranslate2` Opus-MT) run locally on the server.
-- **Privacy & Structured Error Logging (`system/`)**:
+- **Zero External AI/API**: Never call OpenAI, Google Translate, or any external network service. All CV extraction, OCR (`tesseract`), DOCX conversion (`soffice`), and translation (`ctranslate2` EnViT5) run locally on the server.
+- **Privacy & Structured Error Logging (`backend/`)**:
   - Never log CV content, candidate names, or original filenames; always use `mask_filename()` (`pdf#<sha8>`).
-  - Every `except` block in `system/` must log via `logging_setup.log_error(log, "MÃ_LỖI", "câu mô tả", ...)` — never swallow exceptions silently or use bare `log.exception`. Set `exc_info=False` when the exception may contain CV text or file paths. Never return `str(e)` to users.
+  - Every `except` block in `backend/` must log via `logging_setup.log_error(log, "MÃ_LỖI", "câu mô tả", ...)` — never swallow exceptions silently or use bare `log.exception`. Set `exc_info=False` when the exception may contain CV text or file paths. Never return `str(e)` to users.
 - **Layered Separation & Single Sources of Truth**:
-  - `system/api/routes/` stays thin and delegates to `core/pipeline.py` (never embed business logic in routes).
-  - `core/pdf_status.py` (`compute_status()`) is the sole authority for PDF download lock/status; `web/` only renders it.
-  - `web/src/api/client.js` is the sole client API module; never scatter `fetch()` in components.
-  - Sync `docs/api.md` ↔ `system/api/routes/` ↔ `web/src/api/client.js` and `system/infra/tokens.py` ↔ `web/src/tokens.css`.
-- **Clean Python Execution**: Always run Python with `-B` (`PYTHONDONTWRITEBYTECODE=1`) so `__pycache__` is not created inside `system/`.
+  - `backend/api/routes/` stays thin and delegates to `core/pipeline.py` (never embed business logic in routes).
+  - `core/pdf_status.py` (`compute_status()`) is the sole authority for PDF download lock/status; `frontend/` only renders it.
+  - `frontend/src/api/client.js` is the sole client API module; never scatter `fetch()` in components.
+  - Sync `docs/api.md` ↔ `backend/api/routes/` ↔ `frontend/src/api/client.js` and `backend/infra/tokens.py` ↔ `frontend/src/tokens.css`.
+- **Clean Python Execution**: Always run Python with `-B` (`PYTHONDONTWRITEBYTECODE=1`) so `__pycache__` is not created inside `backend/`.
 
 ---
 
@@ -116,12 +116,12 @@ metadata:
 | **What imports/calls this?** | Dependent callers or routes might break |
 | **What contract does this touch?** | `docs/api.md`, `docs/SKILL.md`, `tokens.py`, `pdf_labels.toml`, `nginx` limits |
 | **Does this touch PII or logs?** | Must use `mask_filename()` and `log_error()` |
-| **Is `web/` CSS/JSX affected?** | `styles.test.js` forbids inline `style={{}}` and hardcoded colors |
+| **Is `frontend/` CSS/JSX affected?** | `styles.test.js` forbids inline `style={{}}` and hardcoded colors |
 
 **Quick Check (example in FillCV-LightHuman):**
 ```text
-File to edit: system/infra/tokens.py
-└── Who depends on this? → web/src/tokens.css, docs/design-system.md, PDF template css_vars("pdf")
+File to edit: backend/infra/tokens.py
+└── Who depends on this? → frontend/src/tokens.css, docs/design-system.md, PDF template css_vars("pdf")
 └── Action → Run `python -B -m infra.tokens --write` and update docs/design-system.md table
 ```
 
@@ -145,11 +145,11 @@ File to edit: system/infra/tokens.py
 
 | Scope | Check | Command |
 |-------|-------|---------|
-| **Backend Lint** | Ruff lint check (uses `../.ruff_cache`) | `cd system && ruff check` |
-| **Backend Tests** | Full pytest suite | `cd system && python -B -m pytest -q` |
-| **Backend Fast** | Skip slow Chromium PDF tests | `cd system && python -B -m pytest -q -m "not slow"` |
-| **Tokens** | Regenerate `web/src/tokens.css` | `cd system && python -B -m infra.tokens --write` |
-| **Frontend** | ESLint + Vitest + Vite build | `cd web && npm run lint && npm run test && npm run build` |
+| **Backend Lint** | Ruff lint check (uses `../.ruff_cache`) | `cd backend && ruff check` |
+| **Backend Tests** | Full pytest suite | `cd backend && python -B -m pytest -q` |
+| **Backend Fast** | Skip slow Chromium PDF tests | `cd backend && python -B -m pytest -q -m "not slow"` |
+| **Tokens** | Regenerate `frontend/src/tokens.css` | `cd backend && python -B -m infra.tokens --write` |
+| **Frontend** | ESLint + Vitest + Vite build | `cd frontend && npm run lint && npm run test && npm run build` |
 | **Docker** | Rebuild and restart containers | `docker compose up -d --build` (from repo root) |
 
 ---

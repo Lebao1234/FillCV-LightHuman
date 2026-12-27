@@ -128,16 +128,16 @@ Rules for the report:
 
 When reviewing changes in `e:\FillCV-LightHuman`, always verify these project-specific invariants (never weaken or omit them):
 
-- **Stack & Language**: Python 3.13 (`system/`: Starlette + Pydantic + Playwright/Chromium + PyMuPDF + OpenCV `<5` + Tesseract + LibreOffice + CTranslate2 EnViT5/Opus-MT) and pure JavaScript/JSX (`web/`: React 19 + Vite 8 + Tailwind CSS v4 + React Router v7 + Vitest). Identifiers in English; UI copy, PDF text, and 1-line `#`/`//` header comments above functions/classes/components in **Vietnamese**.
+- **Stack & Language**: Python 3.13 (`backend/`: Starlette + Pydantic + Playwright/Chromium + PyMuPDF + OpenCV `<5` + Tesseract + LibreOffice + CTranslate2 EnViT5) and pure JavaScript/JSX (`frontend/`: React 19 + Vite 8 + Tailwind CSS v4 + React Router v7 + Vitest). Identifiers in English; UI copy, PDF text, and 1-line `#`/`//` header comments above functions/classes/components in **Vietnamese**.
 - **Zero External AI/API & Privacy (`CLAUDE.md`)**: Reject any call to OpenAI, Google Translate, or external network APIs. Never log CV text, candidate names, or original filenames (must use `mask_filename()` → `pdf#<sha8>`). Never return `str(e)` in API responses.
-- **Structured Error Logging (`system/`)**: Every `except` block in `system/` must call `logging_setup.log_error(log, "MÃ_LỖI", "câu mô tả", ...)` (no silent `pass`, no bare `log.exception`). Check `exc_info=False` when exceptions may contain CV text or paths (e.g., Pydantic `ValidationError`, `OSError`).
+- **Structured Error Logging (`backend/`)**: Every `except` block in `backend/` must call `logging_setup.log_error(log, "MÃ_LỖI", "câu mô tả", ...)` (no silent `pass`, no bare `log.exception`). Check `exc_info=False` when exceptions may contain CV text or paths (e.g., Pydantic `ValidationError`, `OSError`).
 - **Contracts & Single Sources of Truth**:
-  - **API**: `docs/api.md` ↔ `system/api/routes/` ↔ `web/src/api/client.js` (no scattered `fetch()` in components; `routes/` stays thin).
+  - **API**: `docs/api.md` ↔ `backend/api/routes/` ↔ `frontend/src/api/client.js` (no scattered `fetch()` in components; `routes/` stays thin).
   - **PDF & Labels**: `docs/SKILL.md`, `template.html` ↔ `render.render_html()`, `pdf_labels.toml` (`[text.vi]`/`[text.en]`) ↔ `t.*`, `{name}` in `footer_intro` ↔ `render_worker.footer_html()`.
-  - **Tokens & Styling**: `system/infra/tokens.py` ↔ `web/src/tokens.css` ↔ `docs/design-system.md`. No inline `style={{...}}` in JSX, no hardcoded hex/rgba in CSS, no emoji, WAI-ARIA accessibility (`<Field>`, `aria-label`, `role="status"`/`"alert"`).
+  - **Tokens & Styling**: `backend/infra/tokens.py` ↔ `frontend/src/tokens.css` ↔ `docs/design-system.md`. No inline `style={{...}}` in JSX, no hardcoded hex/rgba in CSS, no emoji, WAI-ARIA accessibility (`<Field>`, `aria-label`, `role="status"`/`"alert"`).
   - **Limits & Dependencies**: `MAX_UPLOAD_MB` synced with `nginx/conf.d/fillcv.conf` `client_max_body_size`; SSE buffering off for `/api/cv/extract`; `opencv-python-headless<5` pinned; `compute_status()` stays in `core/pdf_status.py`.
-- **Translation & OCR Rules**: Check that `nmt._machine_ok` prevents silent mixed-language PDFs, proper names/schools/contacts/tech tools are not translated, and OCR uses `rules/ocr.py` (`tesseract`), not PyMuPDF's OCR layer.
+- **Translation & OCR Rules**: Check that `nmt._machine_ok` prevents silent mixed-language PDFs, proper names/schools/contacts/tech tools are not translated, and OCR uses `rules/ocr/tesseract.py` (`tesseract`), not PyMuPDF's OCR layer.
 - **Verification Commands**:
-  - `cd system && ruff check && python -B -m pytest -q`
-  - `cd web && npm run lint && npm run test && npm run build`
+  - `cd backend && ruff check && python -B -m pytest -q`
+  - `cd frontend && npm run lint && npm run test && npm run build`
 

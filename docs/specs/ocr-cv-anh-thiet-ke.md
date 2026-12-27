@@ -35,15 +35,15 @@ CV thật chỉ nằm ngoài repo. Mọi test dùng dữ liệu tổng hợp (qu
 
 | Mã | Nguyên nhân | Vị trí code |
 |---|---|---|
-| R1 | Họ tên in hoa ngắt 2 dòng. OCR đo cỡ chữ 2 dòng lệch nhau (36.8 so với 31.2, do dấu tiếng Việt làm cao hộp chữ) nên vượt ngưỡng ghép `±1.5`. Dòng 1 thắng; dòng 2 thành chức danh; chức danh thật bị bỏ. | `personal.find_name_and_title` |
-| R2 | Tiêu đề ngắt 2 dòng không được ghép: nửa đầu "MỤC TIÊU" tự khớp bảng tiêu đề, mà hàm ghép chỉ chạy khi nửa đầu KHÔNG khớp. Cỡ chữ OCR lệch (17.1 so với 19.1) cũng vượt ngưỡng `±0.5`. | `sections._join_split_headings` |
-| R3 | Banner nền tối chữ trắng (khoảng 2.6% diện tích trang) nhỏ hơn ngưỡng mảng tối `PANEL_MIN_AREA = 4%` nên không được đảo màu → Tesseract không đọc tên vị trí. | `ocr._dark_panels` |
-| R4 | Từ đọc bù (`--psm 7`) được lưu thành dòng riêng. `_drop_overlapping_lines` thấy dòng đó nằm trong khung dòng chính nên **bỏ**, kéo theo từ đọc đúng (vd "loại", conf 93). Còn từ conf thấp của dòng chính thì đã bị xoá trước đó → chữ biến mất, khoảng trống thành `\t` làm vỡ câu và vỡ tách thẻ. | `ocr._ocr_with_recovery`, `ocr._drop_overlapping_lines` |
+| R1 | Họ tên in hoa ngắt 2 dòng. OCR đo cỡ chữ 2 dòng lệch nhau (36.8 so với 31.2, do dấu tiếng Việt làm cao hộp chữ) nên vượt ngưỡng ghép `±1.5`. Dòng 1 thắng; dòng 2 thành chức danh; chức danh thật bị bỏ. | `structure/personal.find_name_and_title` |
+| R2 | Tiêu đề ngắt 2 dòng không được ghép: nửa đầu "MỤC TIÊU" tự khớp bảng tiêu đề, mà hàm ghép chỉ chạy khi nửa đầu KHÔNG khớp. Cỡ chữ OCR lệch (17.1 so với 19.1) cũng vượt ngưỡng `±0.5`. | `structure/sections._join_split_headings` |
+| R3 | Banner nền tối chữ trắng (khoảng 2.6% diện tích trang) nhỏ hơn ngưỡng mảng tối `PANEL_MIN_AREA = 4%` nên không được đảo màu → Tesseract không đọc tên vị trí. | `ocr/tesseract._dark_panels` |
+| R4 | Từ đọc bù (`--psm 7`) được lưu thành dòng riêng. `_drop_overlapping_lines` thấy dòng đó nằm trong khung dòng chính nên **bỏ**, kéo theo từ đọc đúng (vd "loại", conf 93). Còn từ conf thấp của dòng chính thì đã bị xoá trước đó → chữ biến mất, khoảng trống thành `\t` làm vỡ câu và vỡ tách thẻ. | `ocr/tesseract._ocr_with_recovery`, `ocr/tesseract._drop_overlapping_lines` |
 | R5 | Tesseract hoàn toàn không trả về dấu chấm tròn đầu dòng ở cột phải → dòng mô tả bị nối vào dòng "Công ty \| T11/2024 - T3/2026" thành một ý hơn 30 từ, không còn là mốc công việc → 0 công việc. | `ocr` (thiếu bước nhận dấu đầu dòng theo hình) |
-| R6 | Font tròn: chữ "nay" ở cuối khoảng thời gian bị đọc thành "ngụ" → "T6/2025 - nay" không còn là khoảng thời gian. | `ocr.clean_words` |
+| R6 | Font tròn: chữ "nay" ở cuối khoảng thời gian bị đọc thành "ngụ" → "T6/2025 - nay" không còn là khoảng thời gian. | `ocr/tesseract.clean_words` |
 | R7 | Font tròn: "3"→"5", "a"→"o/ó/d", "y"→"u" với độ tin cậy cao (>90%). | giới hạn của mô hình Tesseract |
-| R8 | *(phát hiện khi sửa)* `_mask_icons` xoá nhầm từ ngắn có dấu chồng ("về"): khối mực gần vuông, cao hơn chữ bên phải nên bị coi là biểu tượng đầu dòng → chữ mất, câu vỡ bởi `\t`. | `ocr._mask_icons` |
-| R9 | *(phát hiện khi sửa)* Sau khi đọc được banner: dòng chức danh **căn giữa** thụt vào hơn dòng "Công ty \| thời gian" nên không được nhận là phần đầu công việc → công việc 2 thành "vị trí con" của công việc 1. Mép banner còn bị đọc thành "\|" đầu/cuối dòng. | `content_experience.build_experience`, `ocr.clean_words` |
+| R8 | *(phát hiện khi sửa)* `_mask_icons` xoá nhầm từ ngắn có dấu chồng ("về"): khối mực gần vuông, cao hơn chữ bên phải nên bị coi là biểu tượng đầu dòng → chữ mất, câu vỡ bởi `\t`. | `ocr/tesseract._mask_icons` |
+| R9 | *(phát hiện khi sửa)* Sau khi đọc được banner: dòng chức danh **căn giữa** thụt vào hơn dòng "Công ty \| thời gian" nên không được nhận là phần đầu công việc → công việc 2 thành "vị trí con" của công việc 1. Mép banner còn bị đọc thành "\|" đầu/cuối dòng. | `content/experience.build_experience`, `ocr/tesseract.clean_words` |
 
 Các thử nghiệm cho R7 (đều không cải thiện ổn định):
 - phóng ảnh ×1.5 và ×2;

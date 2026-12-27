@@ -1,7 +1,7 @@
 # Đặt tại: .github/workflows/ci-cd-web-app.yml  (chú ý đúng tên thư mục "workflows")
 #
-# Quy ước: mã nguồn, Dockerfile và requirements*.txt nằm trong system/; README, docs/,
-# docker-compose.yml nằm ở thư mục gốc. Các job Python chạy với working-directory: system.
+# Quy ước: mã nguồn, Dockerfile và requirements*.txt nằm trong backend/; README, docs/,
+# docker-compose.yml nằm ở thư mục gốc. Các job Python chạy với working-directory: backend.
 # Nếu đổi tên thư mục, sửa: defaults.run.working-directory, cache-dependency-path, hashFiles,
 # đường dẫn coverage.xml / data/ và context của Docker.
 #
@@ -68,7 +68,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: system
+        working-directory: backend
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -77,7 +77,7 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
-          cache-dependency-path: system/requirements*.txt
+          cache-dependency-path: backend/requirements*.txt
 
       - run: python -m pip install ruff==0.17.4
 
@@ -92,12 +92,12 @@ jobs:
   # ------------------------------------------------------------------
   # 2b. Frontend: lint, test, build web
   # ------------------------------------------------------------------
-  web:
+  frontend:
     name: Frontend (lint, test, build)
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: web
+        working-directory: frontend
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -106,7 +106,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: web/package-lock.json
+          cache-dependency-path: frontend/package-lock.json
 
       - run: npm ci
 
@@ -128,7 +128,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: system
+        working-directory: backend
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -137,7 +137,7 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
-          cache-dependency-path: system/requirements*.txt
+          cache-dependency-path: backend/requirements*.txt
 
       - run: python -m pip install -r requirements-dev.txt
 
@@ -154,7 +154,7 @@ jobs:
         if: always()
         with:
           name: coverage-xml
-          path: system/coverage.xml
+          path: backend/coverage.xml
           if-no-files-found: ignore
           retention-days: 7
 
@@ -166,7 +166,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: system
+        working-directory: backend
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -175,7 +175,7 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
-          cache-dependency-path: system/requirements*.txt
+          cache-dependency-path: backend/requirements*.txt
 
       - name: Font và công cụ PDF (SKILL.md yêu cầu Liberation Serif, scan_pdf cần pdftotext/pdffonts)
         run: |
@@ -187,7 +187,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('system/requirements*.txt') }}
+          key: playwright-${{ runner.os }}-${{ hashFiles('backend/requirements*.txt') }}
 
       - run: python -m playwright install --with-deps chromium
 
@@ -200,8 +200,8 @@ jobs:
         with:
           name: render-output
           path: |
-            system/data/
-            system/tests/_output/
+            backend/data/
+            backend/tests/_output/
           if-no-files-found: ignore
           retention-days: 3
 
@@ -213,7 +213,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: system
+        working-directory: backend
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -233,7 +233,7 @@ jobs:
   # ------------------------------------------------------------------
   docker:
     name: Build và đẩy ảnh Docker
-    needs: [hygiene, lint, test, render, web]
+    needs: [hygiene, lint, test, render, frontend]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

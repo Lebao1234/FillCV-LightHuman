@@ -1,6 +1,6 @@
 # Hợp đồng API (API Contract) — FillCV Light Human
 
-Tài liệu này là **nguồn sự thật duy nhất** về hợp đồng giao tiếp giữa Server (Starlette API) và Client (`web/src/api/client.js`).
+Tài liệu này là **nguồn sự thật duy nhất** về hợp đồng giao tiếp giữa Server (Starlette API) và Client (`frontend/src/api/client.js`).
 Mọi endpoint đều tuân thủ các quy tắc bảo mật từ [CLAUDE.md](file:///e:/FillCV-LightHuman/CLAUDE.md):
 - Không ghi nội dung CV, tên file, họ tên ứng viên vào log hay câu báo lỗi.
 - Thông báo lỗi trả về cho client là các câu tiếng Việt viết sẵn, lịch sự, dễ hiểu.
@@ -51,8 +51,8 @@ Mọi endpoint đều tuân thủ các quy tắc bảo mật từ [CLAUDE.md](fi
     "available": true,
     "source": "vi",
     "target": "en",
-    "engine": "opus-mt-vi-en",
-    "targets": ["en"],
+    "engine": "envit5",
+    "targets": ["en", "vi"],
     "online": false
   }
 }
@@ -213,18 +213,18 @@ Các mã chỉ xuất hiện trong log (không trả cho giao diện): `RENDER_T
 }
 ```
 
-### 3.2. Dịch nội dung hồ sơ sang tiếng Anh (dịch máy offline)
+### 3.2. Dịch nội dung hồ sơ Việt ↔ Anh (dịch máy offline)
 * **Endpoint:** `POST /api/cv/translate`
-* **Mô tả:** Dịch phần chữ tự do của hồ sơ từ tiếng Việt sang tiếng Anh bằng dịch máy **chạy ngay trên máy chủ** (CTranslate2 + Opus-MT, không gọi dịch vụ ngoài). Hồ sơ được dọn + kiểm tra cấu trúc (như 3.1) trước khi dịch. Chỉ dịch: chức danh mục tiêu, đoạn văn, gạch đầu dòng, thẻ năng lực (tên + ý), chức danh trong lộ trình/công việc/người tham chiếu, tên vị trí con, dòng phụ, nhóm việc, tên văn bằng. **Không dịch:** họ tên, tên công ty (chỉ đổi loại hình doanh nghiệp), tên trường, người tham chiếu (tên/công ty), thời gian (chỉ đổi "Nay" ↔ "Present"), thông tin liên hệ, tên công cụ kỹ thuật. Thẻ kỹ năng, tiêu đề mục, dòng thông tin, giá trị ô số liệu: tra bảng cố định (`pdf_labels.toml`, `translation_glossary.toml`) trước, không có trong bảng và còn ở ngôn ngữ nguồn thì dịch máy. Thuật ngữ trong bảng cố định được tra trước; đoạn không có dấu tiếng Việt bị bỏ qua. Mỗi đoạn dịch xong phải qua kiểm tra (số liệu giữ nguyên, không rỗng, độ dài hợp lý) — không đạt thì **giữ tiếng Việt** và báo trong `items`. Có đoạn được dịch thì `model_notes.self_created` được thêm một dòng nhắc phải đọc lại.
+* **Mô tả:** Dịch phần chữ tự do của hồ sơ giữa tiếng Việt và tiếng Anh (theo `target`) bằng dịch máy **chạy ngay trên máy chủ** (CTranslate2 + EnViT5, không gọi dịch vụ ngoài). Hồ sơ được dọn + kiểm tra cấu trúc (như 3.1) trước khi dịch. Chỉ dịch: chức danh mục tiêu, đoạn văn, gạch đầu dòng, thẻ năng lực (tên + ý), chức danh trong lộ trình/công việc/người tham chiếu, tên vị trí con, dòng phụ, nhóm việc, tên văn bằng. **Không dịch:** họ tên, tên công ty (chỉ đổi loại hình doanh nghiệp), tên trường, người tham chiếu (tên/công ty), thời gian (chỉ đổi "Nay" ↔ "Present"), thông tin liên hệ, tên công cụ kỹ thuật. Thẻ kỹ năng, tiêu đề mục, dòng thông tin, giá trị ô số liệu: tra bảng cố định (`pdf_labels.toml`, `translation_glossary.toml`) trước, không có trong bảng và còn ở ngôn ngữ nguồn thì dịch máy. Thuật ngữ trong bảng cố định được tra trước; đoạn không có dấu tiếng Việt bị bỏ qua. Mỗi đoạn dịch xong phải qua kiểm tra (số liệu giữ nguyên, không rỗng, độ dài hợp lý) — không đạt thì **giữ tiếng Việt** và báo trong `items`. Có đoạn được dịch thì `model_notes.self_created` được thêm một dòng nhắc phải đọc lại.
 * **Content-Type:** `application/json`
 * **Request JSON:** `{"cv": { ... }, "run_id": "tuỳ chọn, chỉ để gắn log", "target": "en"}`
-  * `target`: ngôn ngữ đích, `"en"` (mặc định, dịch Việt → Anh) hoặc `"vi"` (dịch Anh → Việt). Phải nằm trong `translation.targets` của `/api/config`: chỉ có mô hình Opus-MT vi-en thì `["en"]`; có thêm mô hình en-vi (`TRANSLATE_MODEL_DIR_EN_VI`) thì `["en", "vi"]`. Dịch chạy offline trên máy chủ nên `translation.online` luôn `false`. Chiều `"vi"`: đoạn đã có dấu tiếng Việt bị bỏ qua; bảng thuật ngữ được tra ngược; đoạn bộ dịch trả y nguyên (tên riêng, thuật ngữ) tính là `skipped`.
-* **Lỗi thêm:** `400` khi `target` không phải `en`/`vi`; `503` khi chưa có mô hình cho chiều được yêu cầu hoặc mô hình không nạp được.
+  * `target`: ngôn ngữ đích, `"en"` (mặc định, dịch Việt → Anh) hoặc `"vi"` (dịch Anh → Việt). Phải nằm trong `translation.targets` của `/api/config` (EnViT5 dịch hai chiều: `["en", "vi"]`). `translation.online` luôn là `false` vì dịch chạy ngay trên máy chủ. Chiều `"vi"`: đoạn đã có dấu tiếng Việt bị bỏ qua; bảng thuật ngữ được tra ngược; đoạn bộ dịch trả y nguyên (tên riêng, thuật ngữ) tính là `skipped`.
+* **Lỗi thêm:** `400` khi `target` không phải `en`/`vi`; `503` khi chưa có bộ dịch hoặc mô hình không nạp được.
 * **Response `200 OK`:**
 ```json
 {
   "cv": { ... },
-  "engine": "opus-mt-vi-en (CTranslate2 int8)",
+  "engine": "envit5 (CTranslate2 int8)",
   "target": "en",
   "summary": {"translated": 31, "glossary": 4, "kept": 2, "skipped": 6},
   "items": [
